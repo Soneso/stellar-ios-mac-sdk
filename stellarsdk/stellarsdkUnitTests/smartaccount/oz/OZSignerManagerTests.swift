@@ -1060,7 +1060,8 @@ final class OZSignerManagerTests: XCTestCase {
         let result = try await manager.addNewPasskeySigner(
             contextRuleId: 2,
             userName: "heidi",
-            selectedSigners: [.wallet(accountId: validGAddr1)]
+            selectedSigners: [.wallet(accountId: validGAddr1)],
+            resolveContextRuleIds: { _, _ in [42] }
         )
 
         XCTAssertEqual(
@@ -1073,6 +1074,10 @@ final class OZSignerManagerTests: XCTestCase {
         XCTAssertEqual(result.transactionResult.hash, "feedface")
         XCTAssertEqual(recorder.invocations.count, 1, "on-chain add-signer must route through the multi-signer submitter once")
         XCTAssertEqual(provider.registerCalls.count, 1)
+        let resolver = try XCTUnwrap(recorder.invocations.first?.resolveContextRuleIds)
+        let resolverEntry = try OZPipelineFixtures.addressCredentialsAuthEntry(contractAddress: validContractC2)
+        let ids = try await resolver(resolverEntry, 0)
+        XCTAssertEqual(ids, [UInt32(42)], "The multi-signer submitter must receive the callback")
     }
 }
 

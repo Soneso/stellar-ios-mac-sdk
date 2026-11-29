@@ -790,7 +790,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///
     /// After a headless connect the single-passkey paths
     /// (``OZTransactionOperations/submit(hostFunction:auth:forceMethod:resolveContextRuleIds:)``,
-    /// ``OZTransactionOperations/transfer(tokenContract:recipient:amount:decimals:forceMethod:)``,
+    /// ``OZTransactionOperations/transfer(tokenContract:recipient:amount:decimals:forceMethod:resolveContextRuleIds:)``,
     /// ``OZTransactionOperations/contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``,
     /// ``OZTransactionOperations/executeAndSubmit(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``,
     /// and any manager call left at the default empty `selectedSigners`) are NOT

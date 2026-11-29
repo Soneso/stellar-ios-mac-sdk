@@ -279,42 +279,6 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         )
     }
 
-    // MARK: - Sibling-Manager Submission Entry Point
-
-    /// Three-argument overload consumed by sibling managers
-    /// (signer / policy / context-rule) when one of their state-changing
-    /// methods is invoked with a non-empty `selectedSigners` list.
-    ///
-    /// Routes through the four-argument
-    /// ``submitWithMultipleSigners(hostFunction:selectedSigners:forceMethod:resolveContextRuleIds:)``
-    /// with `resolveContextRuleIds = nil` so sibling managers do not need to
-    /// know about the context-rule resolver override.
-    ///
-    /// Declared in the main class body (not an extension) so test doubles can
-    /// override this overload.
-    ///
-    /// - Parameters:
-    ///   - hostFunction: Host function being authorized.
-    ///   - selectedSigners: Signers participating in the ceremony. Must be
-    ///     non-empty.
-    ///   - forceMethod: Optional submission-method override.
-    /// - Returns: The on-chain submission outcome.
-    /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
-    ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
-    ///           ``SmartAccountConfigurationException``.
-    internal func submitWithMultipleSigners(
-        hostFunction: HostFunctionXDR,
-        selectedSigners: [OZSelectedSigner],
-        forceMethod: OZSubmissionMethod?
-    ) async throws -> OZTransactionResult {
-        return try await submitWithMultipleSigners(
-            hostFunction: hostFunction,
-            selectedSigners: selectedSigners,
-            forceMethod: forceMethod,
-            resolveContextRuleIds: nil
-        )
-    }
-
     // MARK: - Shared Multi-Signer Submission Pipeline
 
     /// Shared multi-signer signing pipeline.
@@ -325,7 +289,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// resource fees reflect the real signature payload size, and submits the
     /// final envelope through ``OZTransactionOperations/submitMultiSignerTransaction(hostFunction:signedAuthEntries:signedTransaction:simulation:forceMethod:)``.
     ///
-    /// Caller-facing entry points (``multiSignerTransfer(tokenContract:recipient:amount:selectedSigners:forceMethod:resolveContextRuleIds:)``,
+    /// Caller-facing entry points (``multiSignerTransfer(tokenContract:recipient:amount:decimals:selectedSigners:forceMethod:resolveContextRuleIds:)``,
     /// ``multiSignerContractCall(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``,
     /// ``multiSignerExecuteAndSubmit(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``)
     /// build the host function and delegate to this method. Sibling managers
@@ -479,7 +443,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
                 resolvedContextRuleIds = try await kit.contextRuleManagerProtocol.resolveContextRuleIdsForEntry(
                     entry: workingEntry,
                     signers: smartAccountSigners,
-                    contextRules: contextRules
+                    contextRules: contextRules,
+                    latestLedger: signingState.latestLedger
                 )
             }
 

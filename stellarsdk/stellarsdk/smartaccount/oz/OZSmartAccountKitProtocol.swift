@@ -124,12 +124,14 @@ internal protocol OZContextRuleManagerProtocol: AnyObject, Sendable {
     ///   - entry: The authorization entry being signed.
     ///   - signers: The signer values participating in the current ceremony.
     ///   - contextRules: Pre-fetched rule view, supplied to avoid repeated RPC calls.
+    ///   - latestLedger: The latest ledger of the signing operation, or `nil` to keep expired rules.
     /// - Returns: Identifiers of every rule whose root authorizes the entry.
     /// - Throws: ``SmartAccountValidationException`` when no rule matches the supplied signer set.
     func resolveContextRuleIdsForEntry(
         entry: SorobanAuthorizationEntryXDR,
         signers: [any OZSmartAccountSigner],
-        contextRules: [OZParsedContextRule]
+        contextRules: [OZParsedContextRule],
+        latestLedger: UInt32?
     ) async throws -> [UInt32]
 
     /// Returns the raw `SCValXDR` representation of every active context rule, used
@@ -157,7 +159,7 @@ internal protocol OZContextRuleManagerProtocol: AnyObject, Sendable {
     ///
     /// - Parameter scVal: The raw `SCValXDR` payload returned by the contract.
     /// - Returns: A typed view over the rule's signers, signer ids, policies,
-    ///   policy ids, name, and expiration ledger.
+    ///   policy ids, name, and the last ledger at which the rule applies.
     /// - Throws: ``SmartAccountValidationException`` when the payload is malformed.
     func parseContextRule(_ scVal: SCValXDR) throws -> OZParsedContextRule
 }

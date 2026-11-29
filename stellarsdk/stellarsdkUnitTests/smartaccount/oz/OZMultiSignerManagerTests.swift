@@ -14,7 +14,7 @@ import XCTest
 /// live Soroban server. Validation order in
 /// ``OZMultiSignerManager/multiSignerExecuteAndSubmit(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``
 /// and
-/// ``OZMultiSignerManager/multiSignerTransfer(tokenContract:recipient:amount:selectedSigners:forceMethod:resolveContextRuleIds:)``
+/// ``OZMultiSignerManager/multiSignerTransfer(tokenContract:recipient:amount:decimals:selectedSigners:forceMethod:resolveContextRuleIds:)``
 /// (mirrored in the test structure):
 ///
 /// 1. ``OZSmartAccountKitProtocol/requireConnected()`` — throws
@@ -514,7 +514,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
     }
 
     // ========================================================================
-    // OZMultiSignerManager — construction + protocol conformance (2 cases)
+    // OZMultiSignerManager: construction from a kit
     // ========================================================================
 
     /// The manager must be constructable directly from any
@@ -526,24 +526,6 @@ final class OZMultiSignerManagerTests: XCTestCase {
         let kit = MockOZSmartAccountKit(config: try buildConfig())
         let manager = OZMultiSignerManager(kit: kit)
         XCTAssertNotNil(manager)
-    }
-
-    /// The manager exposes the three-argument
-    /// ``OZMultiSignerManager/submitWithMultipleSigners(hostFunction:selectedSigners:forceMethod:)``
-    /// overload consumed by sibling managers (signer / policy / context-rule)
-    /// when one of their state-changing methods is invoked with a non-empty
-    /// `selectedSigners` list. The kit exposes the same instance via
-    /// ``OZSmartAccountKitProtocol/multiSignerManager`` so sibling managers
-    /// reach it through the kit reference they already hold.
-    func test_manager_exposesSiblingManagerSubmissionEntryPoint() throws {
-        let kit = MockOZSmartAccountKit(config: try buildConfig())
-        let manager = OZMultiSignerManager(kit: kit)
-        // why: bind to a function-value of the expected three-argument
-        // signature so the compiler verifies the overload exists on the
-        // type. The test does not invoke the function because doing so
-        // would require a connected kit and a live RPC backend; the
-        // compile-time type check is the contract lock.
-        let _: (HostFunctionXDR, [OZSelectedSigner], OZSubmissionMethod?) async throws -> OZTransactionResult = manager.submitWithMultipleSigners
     }
 
     // ========================================================================
@@ -4238,6 +4220,41 @@ extension OZMultiSignerManagerTests {
 
         XCTAssertEqual(adapter.digests.count, 1)
         return (try XCTUnwrap(adapter.digests.first), try await signaturePayload(entry), script)
+    }
+
+    /// The multi-signer pipeline passes the latest ledger of the signing read to the rule resolution.
+    func test_submitWithMultipleSigners_withoutResolver_passesTheLatestLedgerOfTheSigningReadToRuleResolution() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let adapter = try OZRecordingEd25519Adapter()
+        let (kit, manager, _) = try digestKit(script: script, ed25519Adapter: adapter)
+        let stub = try XCTUnwrap(kit.contextRuleManagerProtocol as? StubContextRuleManager)
+        stub.resolveContextRuleIdsResult = [0]
+        let entry = try smartAccountEntry()
+        script.enqueueSimulate(authEntries: [entry])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: OZAuthDigestWasm.v080, latestLedger: digestLedger)
+        script.enqueueSimulateError("stop after signing")
+
+        do {
+            _ = try await manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [.ed25519(verifierAddress: pipelineTargetContract, publicKey: adapter.publicKey)],
+                resolveContextRuleIds: nil
+            )
+            XCTFail("expected the scripted re-simulation failure")
+        } catch let error as SmartAccountTransactionException.SimulationFailed {
+            XCTAssertTrue(error.message.contains("stop after signing"), "unexpected message: \(error.message)")
+        }
+
+        XCTAssertEqual(
+            stub.resolveLatestLedgers,
+            [UInt32(digestLedger)],
+            "Rule resolution must judge expiry against the ledger of the signing read"
+        )
     }
 
     func test_submitWithMultipleSigners_ed25519Signer_v08Wallet_signsThePreimageDigest() async throws {

@@ -14,7 +14,7 @@ import Foundation
 /// kinds (passkey-backed external signers, Stellar G-address wallet signers, and Ed25519 external signers).
 /// `OZSelectedSigner` is the single tagged-union shape passed by callers to manager
 /// methods that take a `selectedSigners` parameter (for example
-/// ``OZPolicyManager/addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:)``).
+/// ``OZPolicyManager/addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:resolveContextRuleIds:)``).
 ///
 /// When the supplied list is empty, manager methods route through the single-signer
 /// submission path bound to the connected passkey credential. When the list is
@@ -93,12 +93,12 @@ public enum OZSelectedSigner: Sendable, Hashable {
 /// Soroban host's strict map-key ordering requirement.
 ///
 /// Most callers should prefer the convenience methods on ``OZPolicyManager``
-/// (``OZPolicyManager/addSimpleThreshold(contextRuleId:policyAddress:threshold:selectedSigners:forceMethod:)``,
-/// ``OZPolicyManager/addWeightedThreshold(contextRuleId:policyAddress:signerWeights:threshold:selectedSigners:forceMethod:)``,
-/// ``OZPolicyManager/addSpendingLimit(contextRuleId:policyAddress:spendingLimit:periodLedgers:selectedSigners:forceMethod:)``)
+/// (``OZPolicyManager/addSimpleThreshold(contextRuleId:policyAddress:threshold:selectedSigners:forceMethod:resolveContextRuleIds:)``,
+/// ``OZPolicyManager/addWeightedThreshold(contextRuleId:policyAddress:signerWeights:threshold:selectedSigners:forceMethod:resolveContextRuleIds:)``,
+/// ``OZPolicyManager/addSpendingLimit(contextRuleId:policyAddress:spendingLimit:periodLedgers:decimals:selectedSigners:forceMethod:resolveContextRuleIds:)``)
 /// which build the matching `OZPolicyInstallParams` value internally. Callers that
 /// need to install a custom policy contract construct the `SCValXDR` directly and
-/// pass it to ``OZPolicyManager/addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:)``.
+/// pass it to ``OZPolicyManager/addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:resolveContextRuleIds:)``.
 ///
 /// Example:
 /// ```swift
@@ -388,7 +388,7 @@ public struct OZSignerWeightEntry: Sendable {
 ///
 /// Built-in conveniences: ``addSimpleThreshold``, ``addWeightedThreshold``,
 /// ``addSpendingLimit``. For custom policy contracts, pass encoded `SCValXDR`
-/// install params to ``addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:)``.
+/// install params to ``addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:resolveContextRuleIds:)``.
 ///
 /// All state-changing methods accept an optional `selectedSigners` list. An
 /// empty list routes through the single-signer path (connected passkey);
@@ -409,7 +409,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     let kit: OZSmartAccountKitProtocol
 
     /// Context-rule parser consulted by
-    /// ``removePolicyByAddress(contextRuleId:policyAddress:selectedSigners:forceMethod:)``
+    /// ``removePolicyByAddress(contextRuleId:policyAddress:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// to resolve a policy contract address to its numeric on-chain id with a
     /// single-rule fetch (instead of paginating every rule). Optional so the
     /// manager can be constructed and unit-tested without instantiating the
@@ -432,10 +432,10 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// A simple threshold policy authorizes when at least `threshold` of the
     /// context rule's signers have signed. All signers carry equal weight (one
     /// vote each); for weighted voting use
-    /// ``addWeightedThreshold(contextRuleId:policyAddress:signerWeights:threshold:selectedSigners:forceMethod:)``.
+    /// ``addWeightedThreshold(contextRuleId:policyAddress:signerWeights:threshold:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     ///
     /// Encodes the parameters and delegates to
-    /// ``addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:)``.
+    /// ``addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     ///
     /// - Parameters:
     ///   - contextRuleId: The context-rule identifier the policy is being added
@@ -450,6 +450,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///     multi-signer path.
     ///   - forceMethod: Optional submission-method override. When `nil` the
     ///     kit's configured default is used.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountValidationException`` when validation fails;
     ///   ``SmartAccountWalletException`` when no wallet is connected;
@@ -460,7 +461,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         policyAddress: String,
         threshold: UInt32,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         let params = OZPolicyInstallParams.simpleThreshold(threshold: threshold)
         let installParams = try params.toScVal()
@@ -469,7 +471,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
             policyAddress: policyAddress,
             installParams: installParams,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -480,7 +483,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// `signerWeights` contributes its assigned vote weight when it authorizes.
     ///
     /// Encodes the parameters and delegates to
-    /// ``addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:)``.
+    /// ``addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     ///
     /// - Parameters:
     ///   - contextRuleId: The context-rule identifier the policy is being added
@@ -491,8 +494,9 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///   - threshold: Minimum summed weight required to authorize. Must be
     ///     greater than zero.
     ///   - selectedSigners: Optional multi-signer participants list (see
-    ///     ``addSimpleThreshold(contextRuleId:policyAddress:threshold:selectedSigners:forceMethod:)``).
+    ///     ``addSimpleThreshold(contextRuleId:policyAddress:threshold:selectedSigners:forceMethod:resolveContextRuleIds:)``).
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountValidationException`` for invalid input;
     ///   ``SmartAccountWalletException`` for missing connection;
@@ -503,7 +507,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         signerWeights: [OZSignerWeightEntry],
         threshold: UInt32,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         let params = OZPolicyInstallParams.weightedThreshold(
             signerWeights: signerWeights,
@@ -515,7 +520,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
             policyAddress: policyAddress,
             installParams: installParams,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -544,6 +550,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///     parameter and therefore does not fetch the scale automatically.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountValidationException`` for invalid input;
     ///   ``SmartAccountWalletException`` for missing connection;
@@ -555,7 +562,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         periodLedgers: UInt32,
         decimals: Int = 7,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         // Convert the decimal string to base units using the same routine the
         // transaction-operations layer uses for token transfers. The result is a
@@ -584,7 +592,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
             policyAddress: policyAddress,
             installParams: installParams,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -592,7 +601,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///
     /// The id is assigned by the smart-account contract when the policy is
     /// installed and surfaces on the parsed context rule's `policyIds` field.
-    /// Use ``removePolicyByAddress(contextRuleId:policyAddress:selectedSigners:forceMethod:)``
+    /// Use ``removePolicyByAddress(contextRuleId:policyAddress:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// when only the policy contract address is known — that overload resolves
     /// the id internally with one extra RPC round trip.
     ///
@@ -602,6 +611,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///   - policyId: Numeric policy identifier assigned at installation time.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException`` for missing connection;
     ///   ``SmartAccountTransactionException`` for submission failures.
@@ -609,7 +619,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         contextRuleId: UInt32,
         policyId: UInt32,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
 
@@ -622,7 +633,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         return try await routeSubmission(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -630,7 +642,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// address.
     ///
     /// Convenience overload that resolves the on-chain numeric policy id
-    /// internally before delegating to ``removePolicy(contextRuleId:policyId:selectedSigners:forceMethod:)``.
+    /// internally before delegating to ``removePolicy(contextRuleId:policyId:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     /// One extra RPC round trip is performed to fetch the context rule and
     /// locate the policy address within the rule's `policies` list.
     ///
@@ -641,6 +653,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///     against the rule's installed policies.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException`` for missing connection;
     ///   ``SmartAccountValidationException`` when `policyAddress` is malformed or absent
@@ -649,13 +662,14 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///
     /// - Note: The Swift name differs from the underlying contract method to
     ///   distinguish this overload at the call site from the id-based
-    ///   ``removePolicy(contextRuleId:policyId:selectedSigners:forceMethod:)``.
+    ///   ``removePolicy(contextRuleId:policyId:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     ///   The `byAddress` suffix keeps the call site self-documenting.
     public func removePolicyByAddress(
         contextRuleId: UInt32,
         policyAddress: String,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         try requireContractAddress(policyAddress, fieldName: "policyAddress")
 
@@ -667,7 +681,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
             contextRuleId: contextRuleId,
             policyId: policyId,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -675,10 +690,10 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// parameters.
     ///
     /// This is the generic method that
-    /// ``addSimpleThreshold(contextRuleId:policyAddress:threshold:selectedSigners:forceMethod:)``,
-    /// ``addWeightedThreshold(contextRuleId:policyAddress:signerWeights:threshold:selectedSigners:forceMethod:)``,
+    /// ``addSimpleThreshold(contextRuleId:policyAddress:threshold:selectedSigners:forceMethod:resolveContextRuleIds:)``,
+    /// ``addWeightedThreshold(contextRuleId:policyAddress:signerWeights:threshold:selectedSigners:forceMethod:resolveContextRuleIds:)``,
     /// and
-    /// ``addSpendingLimit(contextRuleId:policyAddress:spendingLimit:periodLedgers:selectedSigners:forceMethod:)``
+    /// ``addSpendingLimit(contextRuleId:policyAddress:spendingLimit:periodLedgers:decimals:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// delegate to. Use this method directly when installing a custom policy
     /// contract that is not covered by the convenience methods.
     ///
@@ -691,6 +706,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///     on the matching enum case.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException`` for missing connection;
     ///   ``SmartAccountValidationException`` when `policyAddress` is malformed;
@@ -700,7 +716,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         policyAddress: String,
         installParams: SCValXDR,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
         try requireContractAddress(policyAddress, fieldName: "policyAddress")
@@ -715,7 +732,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         return try await routeSubmission(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 

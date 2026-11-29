@@ -18,10 +18,9 @@ import Foundation
 /// override is returned in place of the lazily-constructed real manager so
 /// every sibling-manager submission flows through this recorder.
 ///
-/// Use the ``invocations`` array to assert what was forwarded to the
-/// three-argument
-/// ``submitWithMultipleSigners(hostFunction:selectedSigners:forceMethod:)``
-/// overload (the one sibling managers consume). The fixture returns
+/// Use the ``invocations`` array to assert what was forwarded to
+/// ``submitWithMultipleSigners(hostFunction:selectedSigners:forceMethod:resolveContextRuleIds:)``,
+/// the method sibling managers call. The fixture returns
 /// ``defaultResult`` from every call unless a per-test override is enqueued
 /// via ``queuedResults`` or ``throwOnSubmit`` is set.
 final class MockOZMultiSignerManager: OZMultiSignerManager, @unchecked Sendable {
@@ -37,6 +36,9 @@ final class MockOZMultiSignerManager: OZMultiSignerManager, @unchecked Sendable 
 
         /// Submission-method override, if any.
         let forceMethod: OZSubmissionMethod?
+
+        /// Context-rule resolver override, if any.
+        let resolveContextRuleIds: OZResolveContextRuleIds?
     }
 
     private let queue = DispatchQueue(label: "MockOZMultiSignerManager.state")
@@ -64,22 +66,23 @@ final class MockOZMultiSignerManager: OZMultiSignerManager, @unchecked Sendable 
     /// failure.
     var throwOnSubmit: Error?
 
-    /// Recording override of the three-argument sibling-manager entry point.
+    /// Recording override of the sibling-manager entry point.
     ///
     /// Captures the call and returns the next canned result (or the default
-    /// when the queue is empty). The four-argument
+    /// when the queue is empty). The signing pipeline behind
     /// ``OZMultiSignerManager/submitWithMultipleSigners(hostFunction:selectedSigners:forceMethod:resolveContextRuleIds:)``
-    /// is left to the real implementation so direct unit tests of the
-    /// multi-signer pipeline are not affected by this fixture.
+    /// does not run on this fixture.
     override func submitWithMultipleSigners(
         hostFunction: HostFunctionXDR,
         selectedSigners: [OZSelectedSigner],
-        forceMethod: OZSubmissionMethod?
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         let invocation = Invocation(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
         return try queue.sync { () -> OZTransactionResult in
             _invocations.append(invocation)

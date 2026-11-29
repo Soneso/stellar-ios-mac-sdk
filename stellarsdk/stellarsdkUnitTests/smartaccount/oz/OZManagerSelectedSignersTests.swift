@@ -930,4 +930,82 @@ final class OZManagerSelectedSignersTests: XCTestCase {
             "transports list must propagate verbatim through the routing hop"
         )
     }
+
+    /// Every submitting manager method hands `resolveContextRuleIds` to the multi-signer submitter.
+    func test_submittingMethods_selectedSignersAndResolver_handTheCallbackToTheMultiSignerSubmitter() async throws {
+        let signer = try OZDelegatedSigner(address: validAccountAddress)
+        let rule = OZParsedContextRule(
+            id: 0,
+            contextType: .defaultRule,
+            name: "rule-0",
+            signers: [signer],
+            signerIds: [7],
+            policies: [validVerifierAddress],
+            policyIds: [9],
+            validUntil: nil
+        )
+        let parser = FixedRuleParser(rule: rule)
+        let entry = try OZPipelineFixtures.addressCredentialsAuthEntry(contractAddress: validContractId)
+        let selected = multiSigners
+        var passkeyPublicKey = Data(count: 65)
+        passkeyPublicKey[0] = 0x04
+        let publicKey = passkeyPublicKey
+
+        typealias Call = (MockOZSmartAccountKit, @escaping OZResolveContextRuleIds) async throws -> Void
+        let cases: [(name: String, call: Call)] = [
+            ("addPasskey", { kit, r in _ = try await kit.signerManager.addPasskey(contextRuleId: 0, publicKey: publicKey, credentialId: Data(count: 16), selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addDelegated", { kit, r in _ = try await kit.signerManager.addDelegated(contextRuleId: 0, address: self.validAccountAddress, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addEd25519", { kit, r in _ = try await kit.signerManager.addEd25519(contextRuleId: 0, verifierAddress: self.validVerifierAddress, publicKey: Data(repeating: 0x22, count: 32), selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removeSigner", { kit, r in _ = try await kit.signerManager.removeSigner(contextRuleId: 0, signerId: 1, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removeSignerBySigner", { kit, r in _ = try await kit.signerManager.removeSignerBySigner(contextRuleId: 0, signer: signer, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addSimpleThreshold", { kit, r in _ = try await kit.policyManager.addSimpleThreshold(contextRuleId: 0, policyAddress: self.validVerifierAddress, threshold: 1, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addWeightedThreshold", { kit, r in _ = try await kit.policyManager.addWeightedThreshold(contextRuleId: 0, policyAddress: self.validVerifierAddress, signerWeights: [OZSignerWeightEntry(signer: signer, weight: 1)], threshold: 1, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addSpendingLimit", { kit, r in _ = try await kit.policyManager.addSpendingLimit(contextRuleId: 0, policyAddress: self.validVerifierAddress, spendingLimit: "10", periodLedgers: 100, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removePolicy", { kit, r in _ = try await kit.policyManager.removePolicy(contextRuleId: 0, policyId: 1, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removePolicyByAddress", { kit, r in _ = try await kit.policyManager.removePolicyByAddress(contextRuleId: 0, policyAddress: self.validVerifierAddress, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addPolicy", { kit, r in _ = try await kit.policyManager.addPolicy(contextRuleId: 0, policyAddress: self.validVerifierAddress, installParams: .void, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addContextRule", { kit, r in _ = try await self.contextRuleManager(for: kit).addContextRule(contextType: .defaultRule, name: "rule", signers: [signer], selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("updateName", { kit, r in _ = try await self.contextRuleManager(for: kit).updateName(id: 1, name: "rule", selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("updateValidUntil", { kit, r in _ = try await self.contextRuleManager(for: kit).updateValidUntil(id: 1, validUntil: 2000, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removeContextRule", { kit, r in _ = try await self.contextRuleManager(for: kit).removeContextRule(id: 1, selectedSigners: selected, resolveContextRuleIds: r) })
+        ]
+
+        for testCase in cases {
+            let kit = try connectedKit(contextRuleParser: parser)
+            kit.policyManagerOverride = OZPolicyManager(kit: kit, contextRuleParser: parser)
+            let recordingSubmitter = MockOZMultiSignerManager(kit: kit)
+            kit.multiSignerManagerOverride = recordingSubmitter
+
+            do {
+                try await testCase.call(kit) { _, _ in [42] }
+            } catch {
+                XCTFail("\(testCase.name): \(error)")
+                continue
+            }
+            guard recordingSubmitter.invocations.count == 1,
+                  let resolver = recordingSubmitter.invocations[0].resolveContextRuleIds else {
+                XCTFail("\(testCase.name): the multi-signer submitter received no callback")
+                continue
+            }
+            let ids = try await resolver(entry, 0)
+            XCTAssertEqual(ids, [UInt32(42)], "\(testCase.name): the multi-signer submitter must receive the callback")
+        }
+    }
+}
+
+/// Parser stub that returns one fixed rule for every lookup.
+private final class FixedRuleParser: OZContextRuleParser {
+    private let rule: OZParsedContextRule
+
+    init(rule: OZParsedContextRule) {
+        self.rule = rule
+    }
+
+    func getContextRule(contextRuleId: UInt32) async throws -> SCValXDR {
+        SCValXDR.void
+    }
+
+    func parseContextRule(_ scVal: SCValXDR) throws -> OZParsedContextRule {
+        rule
+    }
 }

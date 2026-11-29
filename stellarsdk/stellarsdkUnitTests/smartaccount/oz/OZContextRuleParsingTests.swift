@@ -10,7 +10,7 @@ import XCTest
 
 /// Unit tests for ``OZContextRuleManager/parseContextRule(scVal:)``,
 /// ``OZContextRuleType/toScVal()``, the ``OZParsedContextRule`` data shape, and
-/// ``OZContextRuleManager/addContextRule(contextType:name:validUntil:signers:policies:selectedSigners:forceMethod:)``
+/// ``OZContextRuleManager/addContextRule(contextType:name:validUntil:signers:policies:selectedSigners:forceMethod:resolveContextRuleIds:)``
 /// input validation.
 ///
 /// These tests exercise the parser, encoder, and validation paths without

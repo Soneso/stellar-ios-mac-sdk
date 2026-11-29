@@ -366,6 +366,7 @@ final class StubContextRuleManager: OZContextRuleManagerProtocol, @unchecked Sen
     var listRulesResult: [OZParsedContextRule] = []
     var resolveContextRuleIdsResult: [UInt32] = []
     var getAllContextRulesResult: [SCValXDR] = []
+    var resolveLatestLedgers: [UInt32?] = []
 
     var throwOnListContextRules: SmartAccountException?
     var throwOnResolveContextRuleIdsForEntry: SmartAccountException?
@@ -379,8 +380,10 @@ final class StubContextRuleManager: OZContextRuleManagerProtocol, @unchecked Sen
     func resolveContextRuleIdsForEntry(
         entry: SorobanAuthorizationEntryXDR,
         signers: [any OZSmartAccountSigner],
-        contextRules: [OZParsedContextRule]
+        contextRules: [OZParsedContextRule],
+        latestLedger: UInt32?
     ) async throws -> [UInt32] {
+        resolveLatestLedgers.append(latestLedger)
         if let hook = throwOnResolveContextRuleIdsForEntry { throw hook }
         return resolveContextRuleIdsResult
     }

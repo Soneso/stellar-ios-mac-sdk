@@ -150,8 +150,8 @@ extension OZManagerHelpers {
     /// - Parameters:
     ///   - contractId: The connected smart account (`C…`).
     ///   - authEntries: The auth entries of the simulation.
-    /// - Returns: The digest scheme of the wallet's code, `nil` without a wallet entry, and
-    ///   the signature expiration ledger.
+    /// - Returns: The digest scheme of the wallet's code, `nil` without a wallet entry, the
+    ///   signature expiration ledger, and the latest ledger of the read.
     /// - Throws: ``SmartAccountValidationException`` when an added signer is refused;
     ///   `SmartAccountTransactionException.SigningFailed` when an added signer is malformed
     ///   or the returned entry is not a contract instance;
@@ -173,14 +173,16 @@ extension OZManagerHelpers {
             let latestLedger = try await fetchLatestLedger()
             return OZSigningOperationState(
                 authDigestScheme: nil,
-                expirationLedger: try signatureExpirationLedger(latestLedger: latestLedger.sequence)
+                expirationLedger: try signatureExpirationLedger(latestLedger: latestLedger.sequence),
+                latestLedger: latestLedger.sequence
             )
         }
 
         let read = try await readAuthDigestScheme(contractId: contractId)
         return OZSigningOperationState(
             authDigestScheme: read.scheme,
-            expirationLedger: try signatureExpirationLedger(latestLedger: read.latestLedger)
+            expirationLedger: try signatureExpirationLedger(latestLedger: read.latestLedger),
+            latestLedger: read.latestLedger
         )
     }
 
@@ -287,19 +289,22 @@ extension OZManagerHelpers {
     func routeSubmission(
         hostFunction: HostFunctionXDR,
         selectedSigners: [OZSelectedSigner],
-        forceMethod: OZSubmissionMethod?
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?
     ) async throws -> OZTransactionResult {
         if selectedSigners.isEmpty {
             return try await kit.transactionOperations.submit(
                 hostFunction: hostFunction,
                 auth: [],
-                forceMethod: forceMethod
+                forceMethod: forceMethod,
+                resolveContextRuleIds: resolveContextRuleIds
             )
         }
         return try await kit.multiSignerManager.submitWithMultipleSigners(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 }
@@ -315,6 +320,9 @@ struct OZSigningOperationState: Sendable {
 
     /// The ledger at which the signatures expire.
     let expirationLedger: UInt32
+
+    /// The latest ledger the signing read reported; expired context rules are judged against it.
+    let latestLedger: UInt32
 
     /// Whether the signing pipelines sign `entry` for the smart account `contractId`:
     /// `ADDRESS` or `ADDRESS_V2` credentials of its address.

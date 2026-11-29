@@ -278,20 +278,19 @@ final class OZCrossManagerFlowTests: XCTestCase {
         }
     }
 
-    /// `resolveContextRuleIdsForEntry` arbitrates Tier 1 / 2 / 3 matching
-    /// against the supplied parsed-rule set in the same order across SDK
-    /// ports. The probe verifies that an exact-match Tier 1 case wins over
-    /// the broader Tier 2 / 3 fallbacks.
+    /// `resolveContextRuleIdsForEntry` arbitrates the exact-match and rule-subset tiers
+    /// against the supplied parsed-rule set in the same order across SDK ports. The probe
+    /// verifies that an exact match on a specific rule wins.
     ///
     /// Models a smart account with two rules:
     /// 1. A specific `CallContract` rule for `secondaryContractId` with a
     ///    single delegated signer.
-    /// 2. A Default rule with the same delegated signer.
+    /// 2. A Default rule with another delegated signer.
     ///
     /// An auth entry whose root invocation calls `secondaryContractId.foo()`
     /// with the delegated signer present must resolve to rule 1 (exact match)
     /// rather than rule 0 (Default fallback).
-    func test_crossSDK_resolveContextRuleIdsForEntry_threeTierAlgorithm_identicalArbitration() async throws {
+    func test_crossSDK_resolveContextRuleIdsForEntry_exactMatchOnSpecificRule_winsOverDefault() async throws {
         let kit = MockOZSmartAccountKit(config: try buildConfig())
         kit.setConnectedState(
             credentialId: "test-credential-id",
@@ -304,10 +303,9 @@ final class OZCrossManagerFlowTests: XCTestCase {
             address: "GBGWONUYEPTSADFMLRQSPRAPTWMGX5PMQXXHGSBVRF2KLUNVZT57SLVW"
         )
 
-        // The Default rule carries a DIFFERENT signer set so the three-tier
-        // algorithm cannot match it on signer identity. The specific
-        // `CallContract` rule carries the active signer so it wins Tier 1
-        // exact-match arbitration.
+        // The Default rule carries a different signer set, so no tier matches it on
+        // signer identity. The specific `CallContract` rule carries the active signer
+        // and wins the exact-match tier.
         let defaultRule = OZParsedContextRule(
             id: 0,
             contextType: .defaultRule,
@@ -345,7 +343,8 @@ final class OZCrossManagerFlowTests: XCTestCase {
         let resolved = try await manager.resolveContextRuleIdsForEntry(
             entry: entry,
             signers: [signer],
-            contextRules: [defaultRule, specificRule]
+            contextRules: [defaultRule, specificRule],
+            latestLedger: nil
         )
         // The specific rule should win Tier 1 arbitration over the Default
         // fallback because its `CallContract` discriminant exactly matches

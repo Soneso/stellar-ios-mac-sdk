@@ -127,7 +127,7 @@ final class OZContextRuleExternalRefTests: XCTestCase {
         _ entry: SorobanAuthorizationEntryXDR,
         rules: [OZParsedContextRule]
     ) async throws -> [UInt32] {
-        return try await manager().resolveContextRuleIdsForEntry(entry: entry, signers: [], contextRules: rules)
+        return try await manager().resolveContextRuleIdsForEntry(entry: entry, signers: [], contextRules: rules, latestLedger: nil)
     }
 
     private func assertNoRuleMatches(

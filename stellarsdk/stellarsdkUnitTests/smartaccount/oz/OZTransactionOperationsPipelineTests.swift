@@ -2765,6 +2765,46 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         }
     }
 
+    /// The single-signer pipeline passes the latest ledger of the signing read to the rule resolution.
+    func test_submit_withoutResolver_passesTheLatestLedgerOfTheSigningReadToRuleResolution() async throws {
+        let h = try await buildPipelineHarness()
+        enqueueDeployerAccount(deployer: h.deployer)
+        let entry = try OZPipelineFixtures.addressCredentialsAuthEntry(
+            contractAddress: contractA
+        )
+        script.enqueueSimulate(authEntries: [entry])
+        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 1000)
+        h.provider.enqueueAuthenticate(
+            RecordingWebAuthnFixtures.authenticationResult(
+                credentialId: try Data(base64URLEncoded: credentialIdB64Url)
+            )
+        )
+        script.enqueueSimulate(authEntries: [], minResourceFee: 200)
+        script.setSendSuccess(
+            status: SendTransactionResponse.STATUS_PENDING,
+            hash: "cb-hash"
+        )
+        script.enqueueGetTransactionResponse(
+            status: GetTransactionResponse.STATUS_SUCCESS,
+            ledger: 1001
+        )
+
+        let hostFn = HostFunctionXDR.invokeContract(
+            InvokeContractArgsXDR(
+                contractAddress: try SCAddressXDR(contractId: contractA),
+                functionName: "op",
+                args: []
+            )
+        )
+        let result = try await h.txOps.submit(
+            hostFunction: hostFn,
+            auth: []
+        )
+        XCTAssertTrue(result.success, "expected success: \(result.error ?? "no error")")
+        let stub = try XCTUnwrap(h.kit.contextRuleManagerProtocol as? StubContextRuleManager)
+        XCTAssertEqual(stub.resolveLatestLedgers, [1000], "Rule resolution must judge expiry against the ledger of the signing read")
+    }
+
     // ========================================================================
     // signAuthEntriesPass: WebAuthn non-typed error wrapping
     // ========================================================================
@@ -4409,7 +4449,10 @@ extension OZTransactionOperationsPipelineTests {
         return entry
     }
 
-    private func challenge(executable: ContractExecutableXDR) async throws -> (Data, Data) {
+    private func challenge(
+        executable: ContractExecutableXDR,
+        call: ((PipelineHarness) async throws -> OZTransactionResult)? = nil
+    ) async throws -> (Data, Data) {
         let h = try await buildPipelineHarness()
         let entry = try scriptUntilSigning(h)
         try script.setWalletInstanceResponse(contractId: contractA, executable: executable, latestLedger: 1000)
@@ -4419,11 +4462,15 @@ extension OZTransactionOperationsPipelineTests {
         script.enqueueSimulateError("stop after signing")
 
         do {
-            _ = try await h.txOps.submit(
-                hostFunction: try digestHostFunction(),
-                auth: [],
-                resolveContextRuleIds: { [digestRuleIds] _, _ in digestRuleIds }
-            )
+            if let call {
+                _ = try await call(h)
+            } else {
+                _ = try await h.txOps.submit(
+                    hostFunction: try digestHostFunction(),
+                    auth: [],
+                    resolveContextRuleIds: { [digestRuleIds] _, _ in digestRuleIds }
+                )
+            }
             XCTFail("expected the scripted re-simulation failure")
         } catch let error as SmartAccountTransactionException.SimulationFailed {
             XCTAssertTrue(error.message.contains("stop after signing"), "unexpected message: \(error.message)")
@@ -4514,5 +4561,69 @@ extension OZTransactionOperationsPipelineTests {
         XCTAssertEqual(try script.walletInstanceReadCount(contractId: contractA), 0)
         XCTAssertEqual(script.getLatestLedgerCallCount, 1)
         XCTAssertEqual(h.provider.authenticateCalls.count, 0)
+    }
+
+    /// Runs `call` with a callback that returns rule ID 42 and asserts that the passkey
+    /// challenge binds that ID.
+    private func assertResolverChallenge(
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ call: @escaping (PipelineHarness, @escaping OZResolveContextRuleIds) async throws -> OZTransactionResult
+    ) async throws {
+        let (boundChallenge, payload) = try await self.challenge(executable: OZAuthDigestWasm.v080) { h in
+            try await call(h) { _, _ in [42] }
+        }
+        XCTAssertEqual(
+            boundChallenge,
+            try OZIndependentAuthDigest.preimageDigest(account: contractA, signaturePayload: payload, contextRuleIds: [42]),
+            "Challenge must bind the rule IDs of the callback",
+            file: file,
+            line: line
+        )
+    }
+
+    /// `transfer` passes the callback on to the signing pipeline.
+    func test_transfer_withResolver_challengeBindsTheCallbackRuleIds() async throws {
+        try await assertResolverChallenge { h, resolver in
+            try await h.txOps.transfer(
+                tokenContract: self.contractB,
+                recipient: self.contractB,
+                amount: "1",
+                decimals: 7,
+                resolveContextRuleIds: resolver
+            )
+        }
+    }
+
+    /// `OZSignerManager.removeSigner` passes the callback on to the signing pipeline.
+    func test_signerManagerRemoveSigner_withResolver_challengeBindsTheCallbackRuleIds() async throws {
+        try await assertResolverChallenge { h, resolver in
+            try await OZSignerManager(kit: h.kit).removeSigner(
+                contextRuleId: 0,
+                signerId: 1,
+                resolveContextRuleIds: resolver
+            )
+        }
+    }
+
+    /// `OZPolicyManager.removePolicy` passes the callback on to the signing pipeline.
+    func test_policyManagerRemovePolicy_withResolver_challengeBindsTheCallbackRuleIds() async throws {
+        try await assertResolverChallenge { h, resolver in
+            try await OZPolicyManager(kit: h.kit).removePolicy(
+                contextRuleId: 0,
+                policyId: 1,
+                resolveContextRuleIds: resolver
+            )
+        }
+    }
+
+    /// `OZContextRuleManager.removeContextRule` passes the callback on to the signing pipeline.
+    func test_contextRuleManagerRemoveContextRule_withResolver_challengeBindsTheCallbackRuleIds() async throws {
+        try await assertResolverChallenge { h, resolver in
+            try await OZContextRuleManager(kit: h.kit).removeContextRule(
+                id: 1,
+                resolveContextRuleIds: resolver
+            )
+        }
     }
 }

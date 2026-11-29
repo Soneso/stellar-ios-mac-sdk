@@ -123,6 +123,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///     ``fetchTokenDecimals(tokenContract:)``. Supply it to avoid the extra
     ///     RPC round trip when the scale is already known.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected`` when no wallet is connected;
     ///   ``SmartAccountValidationException`` for invalid inputs or self-transfer;
@@ -133,7 +134,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         recipient: String,
         amount: String,
         decimals: Int? = nil,
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
         try requireStellarAddress(recipient, fieldName: "recipient")
@@ -170,7 +172,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             target: tokenContract,
             targetFn: "transfer",
             targetArgs: targetArgs,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -301,7 +304,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// Submits a host function through the full simulate / sign / re-simulate /
     /// submit pipeline.
     ///
-    /// This is the low-level entry point used by ``transfer(tokenContract:recipient:amount:forceMethod:)``,
+    /// This is the low-level entry point used by ``transfer(tokenContract:recipient:amount:decimals:forceMethod:resolveContextRuleIds:)``,
     /// ``contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``,
     /// and ``executeAndSubmit(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``.
     /// Callers that need to construct a host function manually use this method
@@ -536,7 +539,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 resolvedContextRuleIds = try await kit.contextRuleManagerProtocol.resolveContextRuleIdsForEntry(
                     entry: entry,
                     signers: [signer],
-                    contextRules: contextRules
+                    contextRules: contextRules,
+                    latestLedger: signingState.latestLedger
                 )
             }
 

@@ -84,7 +84,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
 
     let kit: OZSmartAccountKitProtocol
 
-    /// Context-rule parser consulted when ``removeSignerBySigner(contextRuleId:signer:selectedSigners:forceMethod:)``
+    /// Context-rule parser consulted when ``removeSignerBySigner(contextRuleId:signer:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// needs to resolve a signer value to its on-chain numeric identifier.
     ///
     /// Optional so the manager can be constructed and unit-tested without
@@ -94,13 +94,13 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// failure deeper in the resolution path.
     private let contextRuleParser: OZContextRuleParser?
 
-    /// WebAuthn provider override used by ``addNewPasskeySigner(contextRuleId:userName:selectedSigners:forceMethod:)``
+    /// WebAuthn provider override used by ``addNewPasskeySigner(contextRuleId:userName:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// when the caller wants to drive the registration ceremony through an
     /// adapter other than the one configured on the kit. When `nil`, the
     /// provider from the kit configuration is used.
     private let webauthnProviderOverride: WebAuthnProvider?
 
-    /// Credential manager used by ``addNewPasskeySigner(contextRuleId:userName:selectedSigners:forceMethod:)``
+    /// Credential manager used by ``addNewPasskeySigner(contextRuleId:userName:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// to persist the new credential in the `pending` deployment state. When
     /// `nil`, the credential manager exposed on the kit is used.
     ///
@@ -133,7 +133,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// platform's WebAuthn API, persisting the credential locally as
     /// `pending`, emitting an ``OZSmartAccountEvent/credentialCreated(credential:)``
     /// event, and adding the resulting public key as a signer on the
-    /// smart-account contract. Use ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:)``
+    /// smart-account contract. Use ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// directly when the credential identifier and public key are already in
     /// hand.
     ///
@@ -150,7 +150,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///    ``OZCredentialManagerProtocol/createPendingCredential(credentialId:publicKey:contractId:nickname:transports:deviceType:backedUp:)``.
     /// 6. Emits ``OZSmartAccountEvent/credentialCreated(credential:)``.
     /// 7. Adds the passkey signer on-chain by delegating to
-    ///    ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:)``.
+    ///    ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     ///
     /// The on-chain addition step requires authorization from an existing
     /// signer on the supplied context rule. The user is therefore prompted for
@@ -167,6 +167,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///     on-chain authorization ceremony. Empty (default) routes through
     ///     single-signer submission with the connected passkey credential.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZAddPasskeySignerResult`` carrying the credential id,
     ///   the public key, and the on-chain transaction outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected`` when no wallet is connected;
@@ -179,7 +180,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         contextRuleId: UInt32,
         userName: String,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZAddPasskeySignerResult {
         let connected = try kit.requireConnected()
 
@@ -254,7 +256,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             publicKey: registrationResult.publicKey,
             credentialId: registrationResult.credentialId,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
 
         return OZAddPasskeySignerResult(
@@ -288,6 +291,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///     empty.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountValidationException`` for invalid input;
     ///   ``SmartAccountWalletException`` for missing connection;
@@ -297,7 +301,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         publicKey: Data,
         credentialId: Data,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         _ = try kit.requireConnected()
 
@@ -331,7 +336,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             contextRuleId: contextRuleId,
             signer: signer,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -354,6 +360,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   - address: Stellar account (`G…`) strkey of the signer.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountValidationException/InvalidInput`` when `address`
     ///   is the shared default deployer or the wallet itself;
@@ -366,7 +373,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         contextRuleId: UInt32,
         address: String,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         _ = try kit.requireConnected()
 
@@ -376,7 +384,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             contextRuleId: contextRuleId,
             signer: signer,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -398,6 +407,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///     bytes).
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountValidationException`` for invalid input;
     ///   ``SmartAccountWalletException/NotConnected`` when no wallet is connected;
@@ -407,7 +417,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         verifierAddress: String,
         publicKey: Data,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         _ = try kit.requireConnected()
 
@@ -420,7 +431,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             contextRuleId: contextRuleId,
             signer: signer,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -430,7 +442,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///
     /// The id is assigned by the smart-account contract when the signer is
     /// added and surfaces on ``OZParsedContextRule/signerIds`` after the rule
-    /// is fetched. Use ``removeSignerBySigner(contextRuleId:signer:selectedSigners:forceMethod:)``
+    /// is fetched. Use ``removeSignerBySigner(contextRuleId:signer:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// when only the signer value is known — that overload performs one extra
     /// RPC round trip to resolve the id internally.
     ///
@@ -447,6 +459,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   - signerId: Numeric signer identifier assigned at addition time.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected`` when no wallet is
     ///   connected; ``SmartAccountTransactionException`` for submission failures.
@@ -454,7 +467,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         contextRuleId: UInt32,
         signerId: UInt32,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
 
@@ -467,7 +481,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         return try await routeSubmission(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -475,7 +490,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///
     /// Convenience overload that resolves the on-chain numeric signer id
     /// internally before delegating to
-    /// ``removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:)``.
+    /// ``removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     /// Fetches the target context rule (single RPC call), parses it through
     /// the kit's context-rule parser, locates the signer by equality, and
     /// uses the positionally-aligned identifier.
@@ -486,6 +501,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   - signer: The signer value to match against the rule's signer list.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected`` when no wallet is
     ///   connected; ``SmartAccountValidationException`` when the signer is not found on
@@ -496,13 +512,14 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///
     /// - Note: The Swift name differs from the underlying contract method to
     ///   distinguish this overload at the call site from the id-based
-    ///   ``removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:)``.
+    ///   ``removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     ///   The `BySigner` suffix keeps the call site self-documenting.
     public func removeSignerBySigner(
         contextRuleId: UInt32,
         signer: any OZSmartAccountSigner,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         _ = try kit.requireConnected()
 
@@ -543,7 +560,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             contextRuleId: contextRuleId,
             signerId: signerId,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -565,6 +583,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   - selectedSigners: Multi-signer participants. Empty selects
     ///     single-signer routing.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected`` when no wallet is
     ///   connected; ``SmartAccountValidationException`` when the signer's key data
@@ -576,7 +595,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         contextRuleId: UInt32,
         signer: any OZSmartAccountSigner,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
 
@@ -591,7 +611,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         return try await routeSubmission(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 

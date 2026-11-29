@@ -174,7 +174,7 @@ public struct OZParsedContextRule: Sendable, Hashable {
     /// Positionally-aligned policy IDs corresponding to ``policies``.
     public let policyIds: [UInt32]
 
-    /// Optional ledger number when this rule expires (`nil` = never expires).
+    /// The last ledger at which the rule applies (`nil` = never expires).
     public let validUntil: UInt32?
 
     public init(
@@ -375,5 +375,26 @@ public enum OZBuilders {
     ) -> [any OZSmartAccountSigner] {
         let allSigners = rules.flatMap { $0.signers }
         return OZSmartAccountBuilders.collectUniqueSigners(signers: allSigners)
+    }
+}
+
+// MARK: - Printed form of a context rule type
+
+extension OZContextRuleType: CustomStringConvertible {
+
+    /// A short key that error messages use to name a context: `Default`,
+    /// `CallContract:<contract address>`, `CreateContract:<WASM hash in lowercase hex>` and
+    /// `CreateContractExternalRef:<owner>:<tag>`.
+    public var description: String {
+        switch self {
+        case .defaultRule:
+            return "Default"
+        case .callContract(let contractAddress):
+            return "CallContract:\(contractAddress)"
+        case .createContract(let wasmHash):
+            return "CreateContract:\(wasmHash.base16EncodedString())"
+        case .createContractExternalRef(let owner, let tag):
+            return "CreateContractExternalRef:\(owner):\(tag)"
+        }
     }
 }

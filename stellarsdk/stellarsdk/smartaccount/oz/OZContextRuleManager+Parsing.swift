@@ -180,7 +180,7 @@ extension OZContextRuleManager {
             policyIds = []
         }
 
-        // valid_until (Option<U32> — Void = nil, U32 = expires-at-ledger)
+        // valid_until (Option<U32>: Void = nil, U32 = the last ledger at which the rule applies)
         let validUntil: UInt32?
         if let validUntilScVal = fields[ContextRuleField.validUntil] {
             switch validUntilScVal {
