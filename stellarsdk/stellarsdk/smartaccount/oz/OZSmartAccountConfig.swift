@@ -141,7 +141,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     ///
     /// The contract assigns monotonically increasing IDs to context rules. When rules
     /// are removed, their IDs leave gaps. Iterating from ID `0` up to this value finds
-    /// all active rules. Increase if the account has had many add / remove cycles.
+    /// the stored rules below it. Increase if the account has had many add / remove cycles.
     public let maxContextRuleScanId: UInt32
 
     /// Policies installed on the new wallet's default context rule at deploy time,

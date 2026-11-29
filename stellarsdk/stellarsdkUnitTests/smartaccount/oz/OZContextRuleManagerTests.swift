@@ -376,7 +376,7 @@ final class OZContextRuleManagerTests: XCTestCase {
         let (kit, manager) = try connectedKitWithScriptedServer()
         let deployer = try await kit.getDeployer()
 
-        // count query — 1 active rule.
+        // count query: 1 stored rule.
         script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
         script.enqueueSimulate(resultXdr: SCValXDR.u32(1).xdrEncoded ?? "")
 
@@ -1494,7 +1494,7 @@ final class OZContextRuleManagerTests: XCTestCase {
         let (kit, manager) = try connectedKitWithScriptedServer()
         let deployer = try await kit.getDeployer()
 
-        // count query — 1 active rule.
+        // count query: 1 stored rule.
         script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
         script.enqueueSimulate(resultXdr: SCValXDR.u32(1).xdrEncoded ?? "")
 
@@ -1516,7 +1516,7 @@ final class OZContextRuleManagerTests: XCTestCase {
         }
     }
 
-    /// The active rule count comes from the RPC simulation. A count of
+    /// The stored rule count comes from the RPC simulation. A count of
     /// `UInt32.max` with a scan bound of 3 must visit ids 0 to 2 only and
     /// collect the rules found there: the scan bound caps both the loop and
     /// the storage reserved for the result, which the returned array's

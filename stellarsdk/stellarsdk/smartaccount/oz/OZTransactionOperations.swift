@@ -61,11 +61,11 @@ public struct OZTransactionResult: Sendable, Equatable, Hashable {
 /// Callback that resolves the context rule identifiers to bind into the auth
 /// digest for a single authorization entry during the signing loop.
 ///
-/// The callback is invoked once per matching auth entry. The first argument
-/// carries the authorization entry being signed; the second is the entry's index
-/// in the simulation-supplied list. The returned identifiers replace the
-/// automatic context-rule resolution that otherwise runs against the connected
-/// signer set.
+/// The callback is invoked once per auth entry of the connected smart account;
+/// source-account entries and entries of other addresses skip it. The first
+/// argument carries the authorization entry being signed; the second is the
+/// entry's index in the simulation-supplied list. The returned identifiers replace
+/// the automatic context-rule resolution that otherwise runs against the signer set.
 ///
 /// Errors thrown from the callback propagate to the caller of ``OZTransactionOperations/submit(hostFunction:auth:forceMethod:resolveContextRuleIds:)``.
 public typealias OZResolveContextRuleIds = @Sendable (
@@ -417,10 +417,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// and entries with `sourceAccount` credentials are returned unchanged.
     ///
     /// Validates the signers the smart account entries add, reads the wallet's
-    /// code and the latest ledger, and fetches the active context-rule set once
+    /// code and the latest ledger, and fetches the stored context-rule set once
     /// before the loop, so no passkey is asked before a refusal or a failed read
-    /// and the per-entry signing pass does not perform N redundant RPC round
-    /// trips.
+    /// and rule resolution does not repeat the fetch per entry. A credential
+    /// missing from local storage still scans the rules again.
     ///
     /// - Parameters:
     ///   - simulatedAuthEntries: Entries returned from the initial simulation.
@@ -453,9 +453,9 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
         let expiration = signingState.expirationLedger
 
-        // why: pre-fetch the active context rules ONCE so the signer pass
-        // does not perform N additional RPC calls; the rule set is stable
-        // throughout the signing pass.
+        // why: pre-fetch the stored context rules ONCE; rule resolution reuses
+        // them for every entry, as the rule set is stable throughout the signing
+        // pass. A credential missing from local storage still scans the rules.
         let contextRules = try await kit.contextRuleManagerProtocol.listContextRules(maxScanId: nil)
 
         var signedAuthEntries: [SorobanAuthorizationEntryXDR] = []
@@ -510,7 +510,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             }
 
             // why: storage hit short-circuits the on-chain lookup; otherwise
-            // the active context rules are scanned for an External signer whose
+            // the stored context rules are scanned for an External signer whose
             // key suffix matches the decoded credential id.
             let stored: OZStoredCredential? = await safeGetCredential(
                 credentialId: credentialId

@@ -747,7 +747,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// performs a single-rule fetch + parse — exactly one RPC simulation. When
     /// no parser is available (unit-test paths that wire the manager without
     /// the parser), the method falls back to `listContextRules()` which scans
-    /// the full rule set.
+    /// the rules up to the scan bound.
     ///
     /// - Parameters:
     ///   - contextRuleId: Identifier of the rule containing the policy.

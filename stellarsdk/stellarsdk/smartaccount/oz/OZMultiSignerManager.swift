@@ -167,7 +167,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// authorization, bypassing the smart account's `execute` indirection.
     ///
     /// Builds a host function that invokes `target.targetFn(targetArgs)`
-    /// directly. Context rules of type `CallContract(target)` match the
+    /// directly. A `CallContract(target)` rule or a Default rule matches the
     /// authorization, allowing contract-specific multi-signer rules to apply.
     ///
     /// This is the multi-signer counterpart to
@@ -360,7 +360,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         )
         let expirationLedger = signingState.expirationLedger
 
-        // Step 3a: pre-fetch the active context rules ONCE so the auth-entry
+        // Step 3a: pre-fetch the stored context rules ONCE so the auth-entry
         // loop does not perform N additional RPC calls.
         let contextRules = try await kit.contextRuleManagerProtocol.listContextRules(maxScanId: nil)
 

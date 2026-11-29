@@ -103,14 +103,14 @@ internal protocol OZCredentialManagerProtocol: AnyObject, Sendable {
 
 /// Context-rule introspection surface consumed by transaction operations.
 ///
-/// Wallet operations pre-fetch the active context rule set before iterating
+/// Wallet operations pre-fetch the stored context rule set before iterating
 /// authorization entries so the auth-entry signing loop avoids `N+1` RPC round
 /// trips. The raw `SCValXDR` accessor supports inline credential-id discovery
 /// for entries whose verifier key data is only available on-chain.
 internal protocol OZContextRuleManagerProtocol: AnyObject, Sendable {
 
-    /// Returns the parsed view of every active context rule on the connected smart
-    /// account contract.
+    /// Returns the parsed view of the stored context rules on the connected smart
+    /// account contract, up to the scan bound.
     ///
     /// - Returns: Parsed context rules in ascending rule-id order.
     /// - Throws: ``SmartAccountTransactionException`` on simulation failure, ``SmartAccountIndexerException``
@@ -125,8 +125,8 @@ internal protocol OZContextRuleManagerProtocol: AnyObject, Sendable {
     ///   - signers: The signer values participating in the current ceremony.
     ///   - contextRules: Pre-fetched rule view, supplied to avoid repeated RPC calls.
     ///   - latestLedger: The latest ledger of the signing operation, or `nil` to keep expired rules.
-    /// - Returns: Identifiers of every rule whose root authorizes the entry.
-    /// - Throws: ``SmartAccountValidationException`` when no rule matches the supplied signer set.
+    /// - Returns: One rule identifier per invocation context of the entry.
+    /// - Throws: ``SmartAccountValidationException`` when no unique rule matches a context.
     func resolveContextRuleIdsForEntry(
         entry: SorobanAuthorizationEntryXDR,
         signers: [any OZSmartAccountSigner],
@@ -134,10 +134,10 @@ internal protocol OZContextRuleManagerProtocol: AnyObject, Sendable {
         latestLedger: UInt32?
     ) async throws -> [UInt32]
 
-    /// Returns the raw `SCValXDR` representation of every active context rule, used
+    /// Returns the raw `SCValXDR` representation of the stored context rules, used
     /// for low-level credential-id lookups when local storage is not authoritative.
     ///
-    /// - Returns: Raw `Map` ScVal representation of each active rule.
+    /// - Returns: Raw `Map` ScVal representation of each stored rule up to the scan bound.
     /// - Throws: ``SmartAccountTransactionException`` on simulation failure.
     func getAllContextRules(maxScanId: UInt32?) async throws -> [SCValXDR]
 

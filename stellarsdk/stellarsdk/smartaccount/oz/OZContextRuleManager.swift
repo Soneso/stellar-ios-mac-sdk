@@ -234,7 +234,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     /// This is a read-only operation that issues a simulated invocation
     /// against the connected contract.
     ///
-    /// - Returns: The active rule count parsed as `UInt32`.
+    /// - Returns: The stored rule count, expired rules included, parsed as `UInt32`.
     /// - Throws:
     ///   - ``SmartAccountWalletException/NotConnected`` when no wallet is connected.
     ///   - ``SmartAccountTransactionException`` when the simulation fails.
@@ -263,7 +263,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         return count
     }
 
-    /// Retrieves every active context rule on the connected contract as raw
+    /// Retrieves the stored context rules of the connected contract as raw
     /// `SCValXDR` map payloads, with an optional per-call scan upper bound
     /// override.
     ///
@@ -276,13 +276,13 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     /// is removed its slot becomes empty but the identifier is never reused,
     /// creating gaps. This method iterates identifiers from zero upward,
     /// skipping gaps reported as ``SmartAccountTransactionException/SimulationFailed`` by
-    /// the underlying simulation, until either the active rule count has been
+    /// the underlying simulation, until either the stored rule count has been
     /// collected or the effective scan upper bound is reached.
     ///
     /// - Parameter maxScanId: Per-call scan upper bound override. When `nil`,
     ///   the kit configuration's ``OZSmartAccountConfig/maxContextRuleScanId``
     ///   is used.
-    /// - Returns: One raw `SCValXDR` per active context rule in ascending id
+    /// - Returns: One raw `SCValXDR` per collected context rule in ascending id
     ///   order.
     /// - Throws:
     ///   - ``SmartAccountWalletException/NotConnected`` when no wallet is connected.
@@ -303,7 +303,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         var id: UInt32 = 0
         while id < effectiveScanId {
             try Task.checkCancellation()
-            // why: stop as soon as the active rules have been collected — the
+            // why: stop as soon as the stored rules have been collected: the
             // count fetched at the start of the scan is the authoritative
             // termination signal.
             if UInt32(result.count) >= activeCount { break }
@@ -319,7 +319,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         return result
     }
 
-    /// Returns the parsed view of every active context rule on the connected
+    /// Returns the parsed view of the stored context rules on the connected
     /// smart account contract, with an optional per-call scan upper bound
     /// override.
     ///

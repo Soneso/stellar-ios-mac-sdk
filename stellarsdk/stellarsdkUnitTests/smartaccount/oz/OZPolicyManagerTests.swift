@@ -996,7 +996,7 @@ final class OZPolicyManagerTests: XCTestCase {
         }
     }
 
-    /// Fallback path (no parser wired): the manager scans every rule via
+    /// Fallback path (no parser wired): the manager scans the rules up to the scan bound via
     /// `listContextRules`. When the requested context-rule id is absent from
     /// the returned set, a `contextRuleId`-tagged not-found error is surfaced.
     func test_removePolicyByAddress_fallback_ruleNotFound_throws() async throws {
