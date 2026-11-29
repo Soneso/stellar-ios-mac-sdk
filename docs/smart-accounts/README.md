@@ -319,7 +319,7 @@ let result = try await kit.policyManager.addPolicy(
 
 ### Multi-Signer Operations
 
-When a context rule requires multiple signers, use `kit.multiSignerManager` to coordinate signatures. `multiSignerTransfer()` handles token transfers; `multiSignerContractCall()` handles arbitrary external contract calls (e.g., governance votes, multisig swaps), authorized through the matching call-contract context rule; and `multiSignerExecuteAndSubmit()` routes a call through the smart account's `execute` entry point.
+When a context rule requires multiple signers, use `kit.multiSignerManager` to coordinate signatures. `multiSignerTransfer()` handles token transfers. `multiSignerContractCall()` handles arbitrary external contract calls, such as governance votes or multisig swaps, authorized through the matching context rule. `multiSignerExecuteAndSubmit()` routes a call through the smart account's `execute` entry point.
 
 All three signer kinds — passkey (`OZSelectedSigner.passkey`), delegated wallet (`OZSelectedSigner.wallet`), and Ed25519 external (`OZSelectedSigner.ed25519`) — may be mixed in the same `selectedSigners` list. Wallet and Ed25519 signers resolve through the kit-owned `kit.externalSigners` manager: register an in-memory key at runtime (`kit.externalSigners.addFromSecret(...)` / `kit.externalSigners.addEd25519FromRawKey(...)`) or supply an adapter at kit construction (`externalWallet` / `externalEd25519Adapter`).
 

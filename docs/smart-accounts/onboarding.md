@@ -116,11 +116,11 @@ Each context rule stores:
 - A name (human-readable string)
 - A list of signers (up to 15)
 - A list of policies (up to 5)
-- An optional expiration ledger number, useful for temporary authorization grants. After that ledger the contract rejects the rule; automatic resolution ignores the expiration, so choose or create a rule that has not expired.
+- An optional `validUntil` ledger number, the last ledger at which the rule applies, useful for temporary authorization grants. Automatic resolution leaves out a rule whose `validUntil` lies before the latest ledger. The contract rejects a call that names such a rule through `resolveContextRuleIds` with error 3002 (`UnvalidatedContext`). `listContextRules()` still returns expired rules.
 
 Each context rule supports up to 15 signers and 5 policies.
 
-When a transaction requires authorization, the contract checks one rule per authorization context, the rule the client names. The SDK resolves the rule ids automatically or takes them from your `resolveContextRuleIds` callback, and signs them with the payload. A Default rule matches any context.
+When a transaction requires authorization, the contract checks one rule per authorization context, the rule the client names. The SDK resolves the rule ids automatically or takes them from your `resolveContextRuleIds` callback, and signs them with the payload. A Default rule matches any context. Automatic resolution uses the only unexpired rule for a context. Among several, it takes the rule with exactly the signers that sign, else the one fully signed rule without policies. When it cannot choose one rule, the call throws `SmartAccountValidationException.InvalidInput`. `transfer`, `contractCall`, the multi-signer methods, and every manager method that submits a transaction take the optional `resolveContextRuleIds` parameter. Provide a callback when automatic resolution cannot choose one rule or to bypass auto-resolution. The [OZResolveContextRuleIds](api-reference.md#ozresolvecontextruleids) reference lists the full rules and the error messages.
 
 SDK methods:
 ```swift

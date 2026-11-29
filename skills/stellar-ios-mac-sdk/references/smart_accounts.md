@@ -721,7 +721,8 @@ public func transfer(
     recipient: String,       // G-address or C-address
     amount: String,          // decimal string, up to `decimals` places
     decimals: Int? = nil,    // token scale; nil = fetch decimals() on-chain
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 

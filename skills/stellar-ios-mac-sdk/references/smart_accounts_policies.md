@@ -51,7 +51,7 @@ Smart Account (C-address)
         +-- Policies: [WeightedThreshold(weights, 80)]
 ```
 
-When a transaction runs, the contract checks one rule per authorization context, the rule the client names. That rule's type must match the invocation or be `defaultRule`. The SDK resolves the rule ids automatically or takes them from a `resolveContextRuleIds` callback. A rule without policies passes when all its signers have signed; on a rule with policies, the policies decide.
+When a transaction runs, the contract checks one rule per authorization context, the rule the client names. That rule's type must match the invocation or be `defaultRule`. The SDK resolves the rule ids automatically or takes them from a `resolveContextRuleIds` callback (see [OZResolveContextRuleIds (advanced)](#ozresolvecontextruleids-advanced)). A rule without policies passes when all its signers have signed; on a rule with policies, the policies decide.
 
 **Single-passkey vs multi-signer.** Every state-changing manager method takes an optional `selectedSigners: [OZSelectedSigner]` parameter (default `[]`):
 
@@ -87,7 +87,7 @@ Rule limits: `OZConstants.maxSigners` (15) signers, `OZConstants.maxPolicies` (5
 - Delegated signers (Stellar `G…` accounts, authorized through the host's built-in `require_auth`).
 - Ed25519 signers (32-byte Ed25519 keys, verified through a verifier contract).
 
-Every state-changing method below takes `selectedSigners: [OZSelectedSigner] = []` and `forceMethod: OZSubmissionMethod? = nil`.
+Every state-changing method of this section takes `selectedSigners: [OZSelectedSigner] = []`, `forceMethod: OZSubmissionMethod? = nil`, and `resolveContextRuleIds: OZResolveContextRuleIds? = nil`.
 
 ### addNewPasskeySigner — register and add in one step
 
@@ -98,7 +98,8 @@ public func addNewPasskeySigner(
     contextRuleId: UInt32,
     userName: String,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZAddPasskeySignerResult
 
 public struct OZAddPasskeySignerResult: Sendable, Hashable {
@@ -137,7 +138,8 @@ public func addPasskey(
     publicKey: Data,            // 65 bytes, first byte 0x04
     credentialId: Data,         // raw bytes, NOT Base64URL
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -167,7 +169,8 @@ public func addDelegated(
     contextRuleId: UInt32,
     address: String,            // G-address of an account; a C-address is refused
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -191,7 +194,8 @@ public func addEd25519(
     verifierAddress: String,    // C-address of the Ed25519 verifier
     publicKey: Data,            // 32 bytes
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -217,7 +221,8 @@ public func removeSigner(
     contextRuleId: UInt32,
     signerId: UInt32,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -255,7 +260,8 @@ public func removeSignerBySigner(
     contextRuleId: UInt32,
     signer: any OZSmartAccountSigner,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -419,7 +425,8 @@ public func addContextRule(
     signers: [any OZSmartAccountSigner],
     policies: [String: SCValXDR] = [:],    // C-address -> install params
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -493,7 +500,7 @@ let rules = try await kit.contextRuleManager.listContextRules()
 for rule in rules {
     print("Rule #\(rule.id): \(rule.name) (\(rule.contextType))")
     print("  signers: \(rule.signers.count)  policies: \(rule.policies.count)")
-    if let until = rule.validUntil { print("  expires at ledger \(until)") }
+    if let until = rule.validUntil { print("  valid until ledger \(until)") }
 }
 ```
 
@@ -508,7 +515,8 @@ public func updateName(
     id: UInt32,
     name: String,                          // non-empty
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -525,7 +533,8 @@ public func updateValidUntil(
     id: UInt32,
     validUntil: UInt32?,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -544,7 +553,7 @@ _ = try await kit.contextRuleManager.updateValidUntil(id: 1, validUntil: inAWeek
 _ = try await kit.contextRuleManager.updateValidUntil(id: 1, validUntil: nil)
 ```
 
-After `validUntil` the contract rejects the rule (3002). Automatic resolution ignores the expiration, so remove or update an expired rule. Expired rules persist on-chain until `removeContextRule`.
+`validUntil` is the last ledger at which the rule applies. Automatic resolution leaves out a rule whose `validUntil` lies before the latest ledger. A call that names such a rule through `resolveContextRuleIds` fails in the contract with 3002 (`UnvalidatedContext`). Expired rules persist on-chain until `removeContextRule`, and `listContextRules()` still returns them.
 
 ### removeContextRule
 
@@ -552,7 +561,8 @@ After `validUntil` the contract rejects the rule (3002). Automatic resolution ig
 public func removeContextRule(
     id: UInt32,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -587,7 +597,7 @@ For signer ROTATION specifically, the ordering is add-new THEN remove-old (never
 
 `kit.policyManager` (`OZPolicyManager`) installs and removes policies on a context rule. A policy is a separate, already-deployed Soroban contract; one deployment serves every smart account on the network. You supply the policy `C-address` and per-account install parameters. A rule may carry up to `OZConstants.maxPolicies` (5) policies, and every attached policy must be satisfied.
 
-All state-changing methods take `selectedSigners: [OZSelectedSigner] = []` and `forceMethod: OZSubmissionMethod? = nil`.
+All state-changing methods take `selectedSigners: [OZSelectedSigner] = []`, `forceMethod: OZSubmissionMethod? = nil`, and `resolveContextRuleIds: OZResolveContextRuleIds? = nil`.
 
 ### Which install path to use
 
@@ -699,7 +709,8 @@ public func addSimpleThreshold(
     policyAddress: String,                 // C-address of the SimpleThreshold policy
     threshold: UInt32,                     // > 0
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -731,7 +742,8 @@ public func addWeightedThreshold(
     signerWeights: [OZSignerWeightEntry],    // non-empty
     threshold: UInt32,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 
 public struct OZSignerWeightEntry: Sendable {
@@ -783,7 +795,8 @@ public func addSpendingLimit(
     periodLedgers: UInt32,                  // window in ledgers (~5 s each)
     decimals: Int = 7,                      // token scale; default 7
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -846,7 +859,8 @@ public func addPolicy(
     policyAddress: String,
     installParams: SCValXDR,               // policy-specific SCVal map
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -905,7 +919,8 @@ public func removePolicy(
     contextRuleId: UInt32,
     policyId: UInt32,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -925,7 +940,8 @@ public func removePolicyByAddress(
     contextRuleId: UInt32,
     policyAddress: String,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -1207,7 +1223,14 @@ public typealias OZResolveContextRuleIds = @Sendable (
 ) async throws -> [UInt32]
 ```
 
-The pipeline picks which rule ids each auth entry should invoke automatically, using `OZContextRuleManager.resolveContextRuleIdsForEntry(...)`. Supply this callback when auto-resolution is ambiguous or to force a specific choice.
+`resolveContextRuleIds` is an optional `OZResolveContextRuleIds` parameter, default `nil`, on `transfer`, `contractCall`, `executeAndSubmit`, `submit`, and the four multi-signer methods. Every signer, policy, and context-rule method that submits a transaction takes it too. Provide a callback when automatic resolution cannot choose one rule or to bypass auto-resolution.
+
+Without the callback, automatic resolution picks one rule for each invocation context of an auth entry. On `transfer`, `contractCall`, `executeAndSubmit`, `submit`, and a manager method called without `selectedSigners` or with an empty list, the connected passkey signs. On the multi-signer methods and a manager method called with a non-empty `selectedSigners`, the `selectedSigners` sign.
+
+- It leaves out a rule whose `validUntil` lies before the latest ledger. `listContextRules()` still returns such a rule. A call that names it through the callback fails in the contract with 3002 (`UnvalidatedContext`).
+- When exactly one rule for the context remains, it uses that rule, whatever its signers.
+- With several rules for the context, two steps compare the rules with the signers that sign. The first step looks for a rule whose signers are exactly those signers. The second looks for a rule without policies whose signers are all among them. The first step that leaves exactly one rule decides.
+- A Default rule matches any operation. Each step leaves out the Default rules when a specific rule qualifies in the same step. A later step can still choose a Default rule.
 
 ```swift
 // Force every auth entry to use rule 2
@@ -1221,7 +1244,25 @@ _ = try await kit.multiSignerManager.multiSignerTransfer(
 )
 ```
 
-When auto-resolution cannot find a unique rule it throws `SmartAccountValidationException.InvalidInput`, typically with one of: no rule matches the context type (add a matching rule or a Default), the selected signers match multiple rules (disambiguate with `resolveContextRuleIds`), or no single rule contains every selected signer (restrict the selection to one rule's signers or pass `resolveContextRuleIds`).
+Rule selection fails in two cases, both with `SmartAccountValidationException.InvalidInput`. The message names the context in the printed form of `OZContextRuleType` (`CustomStringConvertible`): `Default`, `CallContract:<contract address>`, `CreateContract:<WASM hash in lowercase hex>`, or `CreateContractExternalRef:<owner>:<tag>`.
+
+When no rule for the context remains, add an unexpired rule for the context or an unexpired Default rule. Automatic resolution reads only the rules whose id is less than `maxContextRuleScanId` of the kit configuration. Raise that value or pass the rule's id through `resolveContextRuleIds` to use a rule with a larger id.
+
+```text
+Invalid input for contextRuleIds: No context rule matches <context>. Add a rule for this context type or a Default rule.
+```
+
+When rules for the context were left out as expired, the message ends with one more sentence:
+
+```text
+Automatic resolution left out the rules that expired before ledger <ledger>: <ids>.
+```
+
+When several rules remain and no step leaves exactly one, pass the id of the intended unexpired rule through `resolveContextRuleIds`.
+
+```text
+Invalid input for contextRuleIds: Unable to resolve a unique context rule for <context>. Pass the rule IDs through resolveContextRuleIds. Matched <n> rules: <ids>.
+```
 
 ### External wallet and custody requirements
 
