@@ -764,7 +764,7 @@ public typealias OZResolveContextRuleIds = @Sendable (
 ) async throws -> [UInt32]
 ```
 
-Callback used to override the automatic context-rule resolution that runs during the signing loop. Invoked once per matching auth entry. The first argument carries the authorization entry being signed; the second is the entry's index in the simulation-supplied list. The returned identifiers replace the resolution that otherwise runs against the connected signer set. Errors thrown from the callback propagate to the caller of `submit(...)`.
+Callback used to override the automatic context-rule resolution that runs during the signing loop. Invoked once per auth entry of the connected smart account; source-account entries and entries of other addresses skip it. The first argument carries the authorization entry being signed; the second is the entry's index in the simulation-supplied list. The returned identifiers replace the resolution that otherwise runs against the signer set. Errors thrown from the callback propagate to the caller of `submit(...)`.
 
 `transfer`, `contractCall`, `executeAndSubmit`, `submit`, and the four multi-signer methods take the callback as the optional `resolveContextRuleIds` parameter, default `nil`. So does every method of `OZSignerManager`, `OZPolicyManager`, and `OZContextRuleManager` that submits a transaction. Provide a callback when automatic resolution cannot choose one rule or to bypass auto-resolution.
 
@@ -1172,7 +1172,7 @@ public func addContextRule(
 ) async throws -> OZTransactionResult
 ```
 
-Adds a new context rule. `contextType` selects the matching policy (default rule, call-contract, create-contract, or create-contract from an executable reference). `name` is the human-readable rule name (non-empty, at most `OZConstants.maxNameSize` UTF-8 bytes). `validUntil` is the last ledger at which the rule applies (`nil` for non-expiring). `signers` lists the signers authorized by the rule; each external signer's key data is limited to `OZConstants.maxExternalKeySize` bytes, and a delegated signer must be a `G…` account other than the shared default deployer. `policies` maps policy contract addresses (`C…` strkey) to their installation parameters encoded as `SCValXDR`; map keys are sorted into the Soroban host's `ScMap` key order before submission.
+Adds a new context rule. `contextType` selects the operations the rule matches (default rule, call-contract, create-contract, or create-contract from an executable reference). `name` is the human-readable rule name (non-empty, at most `OZConstants.maxNameSize` UTF-8 bytes). `validUntil` is the last ledger at which the rule applies (`nil` for non-expiring). `signers` lists the signers authorized by the rule; each external signer's key data is limited to `OZConstants.maxExternalKeySize` bytes, and a delegated signer must be a `G…` account other than the shared default deployer. `policies` maps policy contract addresses (`C…` strkey) to their installation parameters encoded as `SCValXDR`; map keys are sorted into the Soroban host's `ScMap` key order before submission.
 
 **Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountValidationException.InvalidInput`, `SmartAccountValidationException.InvalidAddress`, `SmartAccountTransactionException`.
 
@@ -1202,7 +1202,7 @@ Returns the number of context rules currently configured on the connected smart 
 public func getAllContextRules(maxScanId: UInt32? = nil) async throws -> [SCValXDR]
 ```
 
-Retrieves every stored context rule as raw `SCValXDR` map payloads in ascending id order. The contract assigns monotonically increasing identifiers; removed rules leave numeric gaps. The method iterates identifiers from zero upward and skips gaps reported as `SmartAccountTransactionException.SimulationFailed`. It stops when it has collected the stored rule count or reaches the effective scan upper bound. Pass `maxScanId: nil` (the default) to use `config.maxContextRuleScanId`, or a per-call upper bound.
+Retrieves the stored context rules as raw `SCValXDR` map payloads in ascending id order. The contract assigns monotonically increasing identifiers; removed rules leave numeric gaps. The method iterates identifiers from zero upward and skips gaps reported as `SmartAccountTransactionException.SimulationFailed`. It stops when it has collected the stored rule count or reaches the effective scan upper bound. Pass `maxScanId: nil` (the default) to use `config.maxContextRuleScanId`, or a per-call upper bound.
 
 **Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountTransactionException`, `SmartAccountValidationException`.
 
@@ -1212,7 +1212,7 @@ Retrieves every stored context rule as raw `SCValXDR` map payloads in ascending 
 public func listContextRules(maxScanId: UInt32? = nil) async throws -> [OZParsedContextRule]
 ```
 
-Returns the parsed view of every stored context rule, expired rules included. Internally calls `getAllContextRules(...)` and parses each entry through the internal context-rule parser.
+Returns the parsed view of the stored context rules up to the scan bound, expired rules included. Internally calls `getAllContextRules(...)` and parses each entry through the internal context-rule parser.
 
 **Throws**: Same as `getAllContextRules(...)`.
 
@@ -1520,7 +1520,7 @@ public func multiSignerContractCall(
 ) async throws -> OZTransactionResult
 ```
 
-Multi-signer counterpart to `OZTransactionOperations.contractCall(...)`. Builds a host function that invokes `target.targetFn(targetArgs)` directly so a context rule of type `callContract(target)` matches the authorization, allowing contract-specific multi-signer rules to apply.
+Multi-signer counterpart to `OZTransactionOperations.contractCall(...)`. Builds a host function that invokes `target.targetFn(targetArgs)` directly. A `callContract(target)` rule or a Default rule matches the authorization, so contract-specific multi-signer rules apply.
 
 **Throws**: `SmartAccountWalletException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountConfigurationException`.
 

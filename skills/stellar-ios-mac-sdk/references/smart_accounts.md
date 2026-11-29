@@ -766,7 +766,7 @@ Throws `SmartAccountWalletException.NotConnected` when no wallet is connected, `
 
 ### contractCall
 
-Calls an arbitrary function on an external contract, authorized by the smart account via `require_auth` (context-rule type `CallContract(target)`).
+Calls an arbitrary function on an external contract, authorized by the smart account through `require_auth` under a matching `CallContract(target)` rule or a Default rule.
 
 ```swift
 public func contractCall(

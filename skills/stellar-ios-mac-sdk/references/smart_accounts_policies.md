@@ -1011,7 +1011,7 @@ _ = try await kit.multiSignerManager.multiSignerExecuteAndSubmit(
 
 - **Any state-changing manager method with a non-empty `selectedSigners`** — signer/policy/context-rule edits routed through the multi-signer pipeline.
 - **`multiSignerTransfer`** — SEP-41 `transfer` on a token contract, authorized by multiple signers.
-- **`multiSignerContractCall`** — arbitrary contract call authorized directly under a `callContract(target)` rule.
+- **`multiSignerContractCall`** — arbitrary contract call authorized directly under a matching context rule, such as a `callContract(target)` rule or a Default rule.
 - **`multiSignerExecuteAndSubmit`** — arbitrary contract call routed through the smart account's own `execute(target, target_fn, target_args)` entry point; the target contract sees the smart account as the invoker.
 
 ### OZSelectedSigner
@@ -1035,7 +1035,7 @@ The `ed25519` arm is handled end-to-end: the pipeline validates the signing sour
 
 Collection semantics: signatures are collected sequentially in the order supplied. Each `passkey` triggers exactly one OS WebAuthn prompt; each `wallet` triggers one external-wallet signing request; each `ed25519` signs through `kit.externalSigners`. Sequential collection enables fail-fast on user cancellation.
 
-> **keyData non-nil rule.** Routing is by emptiness only: `selectedSigners: []` runs the single-signer path (connected passkey, one prompt); ANY non-empty list routes through the multi-signer pipeline — including a one-element list holding only the connected passkey, which does NOT collapse back to the fast path. In a multi-signer ceremony every `passkey` selector MUST carry non-`nil` `keyData`: the pipeline reconstructs external signers once per call (not per entry), so a `nil`-keyData passkey entry fails at runtime even when the credential is otherwise valid.
+> **keyData non-nil rule.** Manager routing is by emptiness only: on a signer, policy, or context-rule method, `selectedSigners: []` runs the single-signer path: the connected passkey signs, with one authorization prompt per auth entry. ANY non-empty list routes through the multi-signer pipeline. A one-element list holding only the connected passkey does NOT collapse back to the fast path. `multiSignerTransfer`, `multiSignerContractCall`, and `multiSignerExecuteAndSubmit` reject an empty list. In a multi-signer ceremony every `passkey` selector MUST carry non-`nil` `keyData`. The pipeline reconstructs external signers once per call, not per entry. A `nil`-keyData passkey entry therefore fails at runtime even when the credential is otherwise valid.
 
 ```swift
 // Always supply keyData from the on-chain signer record for a multi-signer passkey.
@@ -1132,7 +1132,7 @@ if result.success { print("Multi-sig transfer ok: \(result.hash ?? "n/a")") }
 
 ### multiSignerContractCall
 
-Direct call to an external contract, authorized under a `callContract(target)` rule.
+Direct call to an external contract, authorized under a matching context rule, such as a `callContract(target)` rule or a Default rule.
 
 ```swift
 public func multiSignerContractCall(
@@ -1559,7 +1559,7 @@ When the smart-account contract rejects a call, the on-chain error code is surfa
 | 3224 | HistoryCapacityExceeded | Transfer history exceeds the per-account/rule cap |
 | 3225 | AlreadyInstalled | Policy already installed on this rule |
 | 3226 | LessThanZero | `transfer` amount argument is negative |
-| 3227 | OnlyCallContractAllowed | Policy installed on a Default or `createContract` rule; only `callContract` rules are supported |
+| 3227 | OnlyCallContractAllowed | Policy installed on a Default, `createContract`, or `createContractExternalRef` rule; only `callContract` rules are supported |
 
 ### Handling pattern
 

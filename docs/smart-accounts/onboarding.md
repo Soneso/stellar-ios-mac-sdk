@@ -141,7 +141,7 @@ try await kit.contextRuleManager.addContextRule(
     selectedSigners: ruleSigners
 )
 
-// Get count of active rules
+// Get count of stored rules, expired rules included
 let count = try await kit.contextRuleManager.getContextRulesCount()
 
 // Get a specific rule by ID
