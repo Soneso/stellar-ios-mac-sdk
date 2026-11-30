@@ -72,7 +72,7 @@ final class OZSignerManagerTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier
         )
     }
@@ -676,7 +676,7 @@ final class OZSignerManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
             webauthnProvider: provider,
             storage: storage
@@ -779,7 +779,7 @@ final class OZSignerManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
             webauthnProvider: provider
         )
@@ -812,7 +812,7 @@ final class OZSignerManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
             webauthnProvider: provider,
             storage: failingStorage
@@ -910,7 +910,7 @@ final class OZSignerManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
             webauthnProvider: provider
         )
@@ -1038,7 +1038,7 @@ final class OZSignerManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
             webauthnProvider: provider,
             storage: storage

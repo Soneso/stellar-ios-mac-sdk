@@ -134,6 +134,42 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         try await caseD(v070WithV080Policy)
     }
 
+    func testCodeIdentity_refusesUnacceptedBuild_thenAcceptsListedBuild() async throws {
+        let deployer = try await fundedAccount()
+        let ed25519Key = try KeyPair.generateRandomKeyPair()
+        let publicKey = Data(ed25519Key.publicKey.bytes)
+        let walletId = try await deployWallet(
+            deployer,
+            v070,
+            [try OZExternalSigner.ed25519(verifierAddress: ed25519Verifier, publicKey: publicKey)]
+        )
+
+        try await withKit(v080, deployer) { kit in
+            do {
+                _ = try await kit.walletOperations.connectToContract(contractId: walletId)
+                XCTFail("expected SmartAccountWalletException.CodeNotAccepted")
+            } catch let error as SmartAccountWalletException.CodeNotAccepted {
+                XCTAssertEqual(error.code, .walletCodeNotAccepted)
+                XCTAssertEqual(error.contractId, walletId)
+                XCTAssertEqual(error.actualWasmHash, self.v070.wasmHash)
+                XCTAssertEqual(error.acceptedWasmHashes, [self.v080.wasmHash])
+            }
+            XCTAssertFalse(kit.isConnected)
+        }
+
+        try await withKit(
+            v080,
+            deployer,
+            authDigestSchemes: [v070.wasmHash: .legacyConcat],
+            acceptedWasmHashes: [v080.wasmHash, v070.wasmHash]
+        ) { kit in
+            let connected = try await kit.walletOperations.connectToContract(contractId: walletId)
+            XCTAssertEqual(connected.contractId, walletId)
+            XCTAssertTrue(kit.isConnected)
+            XCTAssertEqual(kit.contractId, walletId)
+        }
+    }
+
     // ========================================================================
     // MARK: - Relayer proxy and indexer
     // ========================================================================
@@ -520,8 +556,11 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         _ deployer: KeyPair,
         webauthnProvider: WebAuthnProvider? = nil,
         relayerUrl: String? = nil,
+        authDigestSchemes: [String: OZAuthDigestScheme]? = nil,
+        acceptedWasmHashes: [String]? = nil,
         _ body: (OZSmartAccountKit) async throws -> T
     ) async throws -> T {
+        let schemes = authDigestSchemes ?? (build.wasmHash == v070.wasmHash ? [v070.wasmHash: .legacyConcat] : [:])
         let kit = OZSmartAccountKit.create(config: try OZSmartAccountConfig(
             rpcUrl: rpcUrl,
             networkPassphrase: network.passphrase,
@@ -529,7 +568,9 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
             webauthnVerifierAddress: webauthnVerifier,
             deployerKeypair: deployer,
             relayerUrl: relayerUrl,
-            webauthnProvider: webauthnProvider
+            webauthnProvider: webauthnProvider,
+            authDigestSchemes: schemes,
+            acceptedWasmHashes: acceptedWasmHashes
         ))
         do {
             let value = try await body(kit)

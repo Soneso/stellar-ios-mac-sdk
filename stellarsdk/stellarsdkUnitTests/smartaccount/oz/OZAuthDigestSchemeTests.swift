@@ -38,15 +38,17 @@ final class OZAuthDigestSchemeTests: XCTestCase {
 
     private func config(
         authDigestSchemes: [String: OZAuthDigestScheme] = [:],
+        acceptedWasmHashes: [String]? = nil,
         signatureExpirationLedgers: Int = StellarProtocolConstants.ledgersPerHour
     ) throws -> OZSmartAccountConfig {
         return try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: otherContract,
             signatureExpirationLedgers: signatureExpirationLedgers,
-            authDigestSchemes: authDigestSchemes
+            authDigestSchemes: authDigestSchemes,
+            acceptedWasmHashes: acceptedWasmHashes
         )
     }
 
@@ -54,7 +56,7 @@ final class OZAuthDigestSchemeTests: XCTestCase {
         return OZSmartAccountConfig.Builder(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: otherContract
         )
     }
@@ -99,26 +101,60 @@ final class OZAuthDigestSchemeTests: XCTestCase {
 
     // MARK: - Tables
 
-    func test_authDigestScheme_builtInV080Build_isPreimage() throws {
-        let config = try config()
-        XCTAssertEqual(config.authDigestScheme(forWasmHashHex: OZAuthDigestWasm.v080Hex), .preimageV1)
-        XCTAssertEqual(config.authDigestScheme(forWasmHashHex: OZAuthDigestWasm.v080Hex.uppercased()), .preimageV1)
+    func test_authDigestScheme_builtInBuilds_resolveInAnyCase() throws {
+        let lower = try config(acceptedWasmHashes: [
+            OZAuthDigestWasm.defaultLegacyHex,
+            OZAuthDigestWasm.v073Hex,
+            OZAuthDigestWasm.v080Hex
+        ])
+        XCTAssertEqual(lower.acceptedCodeSchemes[OZAuthDigestWasm.defaultLegacyHex], .legacyConcat)
+        XCTAssertEqual(lower.acceptedCodeSchemes[OZAuthDigestWasm.v073Hex], .legacyConcat)
+        XCTAssertEqual(lower.acceptedCodeSchemes[OZAuthDigestWasm.v080Hex], .preimageV1)
+
+        let upper = try config(acceptedWasmHashes: [
+            OZAuthDigestWasm.defaultLegacyHex.uppercased(),
+            OZAuthDigestWasm.v073Hex.uppercased(),
+            OZAuthDigestWasm.v080Hex.uppercased()
+        ])
+        XCTAssertEqual(upper.acceptedCodeSchemes[OZAuthDigestWasm.defaultLegacyHex], .legacyConcat)
+        XCTAssertEqual(upper.acceptedCodeSchemes[OZAuthDigestWasm.v073Hex], .legacyConcat)
+        XCTAssertEqual(upper.acceptedCodeSchemes[OZAuthDigestWasm.v080Hex], .preimageV1)
     }
 
-    func test_authDigestScheme_unmappedHash_isLegacy() throws {
-        XCTAssertEqual(try config().authDigestScheme(forWasmHashHex: ownBuildHex), .legacyConcat)
+    func test_authDigestScheme_unmappedHash_throwsInvalidConfig() {
+        assertInvalidConfig(
+            { try self.config(acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, self.ownBuildHex]) },
+            contains: "acceptedWasmHashes entry \(ownBuildHex) has no digest scheme"
+        )
     }
 
     func test_authDigestScheme_configuredOwnBuild_isPreimageInAnyCase() throws {
-        let config = try config(authDigestSchemes: [ownBuildHex.uppercased(): .preimageV1])
-        XCTAssertEqual(config.authDigestScheme(forWasmHashHex: ownBuildHex), .preimageV1)
-        XCTAssertEqual(config.authDigestScheme(forWasmHashHex: ownBuildHex.uppercased()), .preimageV1)
-        XCTAssertEqual(config.authDigestScheme(forWasmHashHex: OZAuthDigestWasm.v080Hex), .preimageV1)
+        let lowerAccepted = try config(
+            authDigestSchemes: [ownBuildHex.uppercased(): .preimageV1],
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, ownBuildHex, OZAuthDigestWasm.v080Hex]
+        )
+        XCTAssertEqual(lowerAccepted.acceptedCodeSchemes[ownBuildHex], .preimageV1)
+        XCTAssertEqual(lowerAccepted.acceptedCodeSchemes[OZAuthDigestWasm.v080Hex], .preimageV1)
+
+        let upperAccepted = try config(
+            authDigestSchemes: [ownBuildHex: .preimageV1],
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, ownBuildHex.uppercased()]
+        )
+        XCTAssertEqual(upperAccepted.acceptedCodeSchemes[ownBuildHex], .preimageV1)
     }
 
     func test_authDigestScheme_configuredOverrideOfBuiltIn_isLegacy() throws {
-        let config = try config(authDigestSchemes: [OZAuthDigestWasm.v080Hex: .legacyConcat])
-        XCTAssertEqual(config.authDigestScheme(forWasmHashHex: OZAuthDigestWasm.v080Hex), .legacyConcat)
+        let lowerOverride = try config(
+            authDigestSchemes: [OZAuthDigestWasm.v080Hex: .legacyConcat],
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        )
+        XCTAssertEqual(lowerOverride.acceptedCodeSchemes[OZAuthDigestWasm.v080Hex], .legacyConcat)
+
+        let upperOverride = try config(
+            authDigestSchemes: [OZAuthDigestWasm.v080Hex.uppercased(): .legacyConcat],
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex.uppercased()]
+        )
+        XCTAssertEqual(upperOverride.acceptedCodeSchemes[OZAuthDigestWasm.v080Hex], .legacyConcat)
     }
 
     func test_config_invalidAuthDigestSchemesKey_throwsInInitAndBuild() {
@@ -137,15 +173,21 @@ final class OZAuthDigestSchemeTests: XCTestCase {
         assertInvalidConfig({ try self.config(authDigestSchemes: conflicting) }, contains: expected)
         assertInvalidConfig({ try self.builder().authDigestSchemes(conflicting).build() }, contains: expected)
 
-        let agreeing = try config(authDigestSchemes: [lower: .preimageV1, upper: .preimageV1])
-        XCTAssertEqual(agreeing.authDigestScheme(forWasmHashHex: lower), .preimageV1)
+        let agreeing = try config(
+            authDigestSchemes: [lower: .preimageV1, upper: .preimageV1],
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, lower]
+        )
+        XCTAssertEqual(agreeing.acceptedCodeSchemes[lower], .preimageV1)
     }
 
     func test_builder_authDigestSchemes_reachesTheConfig() throws {
         let schemes: [String: OZAuthDigestScheme] = [ownBuildHex: .preimageV1]
-        let built = try builder().authDigestSchemes(schemes).build()
+        let built = try builder()
+            .authDigestSchemes(schemes)
+            .acceptedWasmHashes([OZAuthDigestWasm.defaultLegacyHex, ownBuildHex])
+            .build()
         XCTAssertEqual(built.authDigestSchemes, schemes)
-        XCTAssertEqual(built.authDigestScheme(forWasmHashHex: ownBuildHex), .preimageV1)
+        XCTAssertEqual(built.acceptedCodeSchemes[ownBuildHex], .preimageV1)
         XCTAssertEqual(try builder().build().authDigestSchemes, [:])
     }
 
@@ -167,7 +209,7 @@ final class OZAuthDigestSchemeTests: XCTestCase {
     func test_prepare_readsThePersistentInstanceOfTheWallet() async throws {
         try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.v080, latestLedger: signingLedger)
 
-        let state = try await prepare(try config())
+        let state = try await prepare(try config(acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]))
 
         XCTAssertEqual(state.authDigestScheme, .preimageV1)
         XCTAssertEqual(state.expirationLedger, UInt32(signingLedger + StellarProtocolConstants.ledgersPerHour))
@@ -178,46 +220,78 @@ final class OZAuthDigestSchemeTests: XCTestCase {
 
     func test_prepare_configuredHash_followsTheConfig() async throws {
         try script.setWalletInstanceResponse(contractId: wallet, executable: try wasm(ownBuildHex))
-        let ownBuild = try await prepare(try config(authDigestSchemes: [ownBuildHex: .preimageV1]))
+        let ownBuild = try await prepare(try config(
+            authDigestSchemes: [ownBuildHex: .preimageV1],
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, ownBuildHex]
+        ))
         XCTAssertEqual(ownBuild.authDigestScheme, .preimageV1)
 
         try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.v080)
-        let overridden = try await prepare(try config(authDigestSchemes: [OZAuthDigestWasm.v080Hex: .legacyConcat]))
+        let overridden = try await prepare(try config(
+            authDigestSchemes: [OZAuthDigestWasm.v080Hex: .legacyConcat],
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        ))
         XCTAssertEqual(overridden.authDigestScheme, .legacyConcat)
     }
 
-    func test_prepare_unmappedHash_isLegacy() async throws {
+    func test_prepare_unmappedHash_throwsCodeNotAccepted() async throws {
         try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.unmapped)
-        let state = try await prepare(try config())
-        XCTAssertEqual(state.authDigestScheme, .legacyConcat)
+        do {
+            _ = try await prepare(try config())
+            XCTFail("expected CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.contractId, wallet)
+            XCTAssertEqual(error.actualWasmHash, String(repeating: "0", count: 64))
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
     }
 
-    func test_prepare_externalReferenceExecutable_isLegacy() async throws {
+    func test_prepare_externalReferenceExecutable_throwsCodeNotAccepted() async throws {
         let reference = ContractExecutableExternalRefXDR(
             executableOwner: try SCAddressXDR(contractId: otherContract),
             tag: "v1"
         )
         try script.setWalletInstanceResponse(contractId: wallet, executable: .externalRef(reference))
-        let state = try await prepare(try config())
-        XCTAssertEqual(state.authDigestScheme, .legacyConcat)
+        do {
+            _ = try await prepare(try config())
+            XCTFail("expected CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.contractId, wallet)
+            XCTAssertNil(error.actualWasmHash)
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
     }
 
-    func test_prepare_stellarAssetExecutable_isLegacy() async throws {
+    func test_prepare_stellarAssetExecutable_throwsCodeNotAccepted() async throws {
         try script.setWalletInstanceResponse(contractId: wallet, executable: .token)
-        let state = try await prepare(try config())
-        XCTAssertEqual(state.authDigestScheme, .legacyConcat)
+        do {
+            _ = try await prepare(try config())
+            XCTFail("expected CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.contractId, wallet)
+            XCTAssertNil(error.actualWasmHash)
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
     }
 
-    func test_prepare_responseWithoutEntries_isLegacyAtTheReportedLedger() async throws {
+    func test_prepare_responseWithoutEntries_throwsSigningFailed() async throws {
         try script.setWalletInstanceRead(
             contractId: wallet,
             payload: OZPipelineFixtures.emptyGetLedgerEntriesResponse(latestLedger: 4242)
         )
 
-        let state = try await prepare(try config())
-
-        XCTAssertEqual(state.authDigestScheme, .legacyConcat)
-        XCTAssertEqual(state.expirationLedger, UInt32(4242 + StellarProtocolConstants.ledgersPerHour))
+        do {
+            _ = try await prepare(try config())
+            XCTFail("expected SigningFailed")
+        } catch let error as SmartAccountTransactionException.SigningFailed {
+            XCTAssertTrue(
+                error.message.contains("Smart account \(wallet) has no contract instance entry, so its code cannot be checked before signing"),
+                "unexpected message: \(error.message)"
+            )
+        }
         XCTAssertEqual(script.getLatestLedgerCallCount, 0)
     }
 
@@ -318,10 +392,10 @@ final class OZAuthDigestSchemeTests: XCTestCase {
     }
 
     func test_prepare_upgradeBetweenOperations_changesTheScheme() async throws {
-        let operations = helpers(try config())
+        let operations = helpers(try config(acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]))
         let entries = [try walletEntry()]
 
-        try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.unmapped)
+        try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.defaultLegacy)
         let before = try await operations.prepareSigningOperation(contractId: wallet, authEntries: entries)
         try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.v080)
         let after = try await operations.prepareSigningOperation(contractId: wallet, authEntries: entries)
@@ -350,7 +424,10 @@ final class OZAuthDigestSchemeTests: XCTestCase {
         ]
 
         for (index, (arms, entries)) in operations.enumerated() {
-            let state = try await prepare(try config(), entries: entries)
+            let state = try await prepare(
+                try config(acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]),
+                entries: entries
+            )
 
             XCTAssertEqual(state.authDigestScheme, .preimageV1, arms)
             XCTAssertEqual(try script.walletInstanceReadCount(contractId: wallet), index + 1, arms)

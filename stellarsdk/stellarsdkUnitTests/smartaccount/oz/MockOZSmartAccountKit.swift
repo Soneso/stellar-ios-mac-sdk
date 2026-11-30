@@ -207,6 +207,33 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
         stateLock.unlock()
     }
 
+    func dropRefusedWallet(contractId: String) async {
+        let cleared = clearConnectedStateIfMatching(contractId: contractId)
+        do {
+            try await removeSessionIfFor(contractId: contractId)
+        } catch {}
+        if cleared {
+            events.emit(.walletDisconnected(contractId: contractId))
+        }
+    }
+
+    func removeSessionIfFor(contractId: String) async throws {
+        if let session = try await storage.getSession(), session.contractId == contractId {
+            try await storage.clearSession()
+        }
+    }
+
+    private func clearConnectedStateIfMatching(contractId: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard connectedContractId == contractId else {
+            return false
+        }
+        connectedCredentialId = nil
+        connectedContractId = nil
+        return true
+    }
+
     // MARK: - Test helpers
 
     /// Returns the current connected state without throwing. Used by tests.

@@ -153,11 +153,13 @@ extension OZManagerHelpers {
     /// - Returns: The digest scheme of the wallet's code, `nil` without a wallet entry, the
     ///   signature expiration ledger, and the latest ledger of the read.
     /// - Throws: ``SmartAccountValidationException`` when an added signer is refused;
-    ///   `SmartAccountTransactionException.SigningFailed` when an added signer is malformed
-    ///   or the returned entry is not a contract instance;
-    ///   `SmartAccountTransactionException.SubmissionFailed` when the RPC reports an error;
-    ///   `SmartAccountTransactionException.SimulationFailed` when the latest ledger is not a
-    ///   `UInt32` ledger sequence or the expiration overflows `UInt32`.
+    ///   `SmartAccountTransactionException.SigningFailed` if an added signer is malformed,
+    ///   the RPC returns no instance entry, or the entry cannot be read as a contract
+    ///   instance; `SmartAccountWalletException.CodeNotAccepted` if the smart account runs
+    ///   code that is not accepted; `SmartAccountTransactionException.SubmissionFailed` when
+    ///   the RPC reports an error; `SmartAccountTransactionException.SimulationFailed` when
+    ///   the latest ledger is not a `UInt32` ledger sequence or the expiration overflows
+    ///   `UInt32`.
     func prepareSigningOperation(
         contractId: String,
         authEntries: [SorobanAuthorizationEntryXDR]
@@ -186,14 +188,9 @@ extension OZManagerHelpers {
         )
     }
 
-    /// Reads the WASM hash the smart account `contractId` runs and maps it to its digest
-    /// scheme through ``OZSmartAccountConfig/authDigestScheme(forWasmHashHex:)``.
-    ///
-    /// One `getLedgerEntries` request for the persistent contract instance entry. A WASM
-    /// executable maps through the configured and built-in tables; an external reference, a
-    /// Stellar Asset executable or a missing entry signs with
-    /// ``OZAuthDigestScheme/legacyConcat``. An RPC error throws and is never read as a
-    /// missing entry.
+    /// Reads the WASM hash the smart account `contractId` runs and returns its digest scheme.
+    /// One `getLedgerEntries` request. Throws the signing error for a missing or unreadable
+    /// instance entry and the code identity error for code that is not accepted.
     private func readAuthDigestScheme(
         contractId: String
     ) async throws -> (scheme: OZAuthDigestScheme, latestLedger: UInt32) {
@@ -218,7 +215,9 @@ extension OZManagerHelpers {
         }
 
         guard let entry = response.entries.first else {
-            return (scheme: .legacyConcat, latestLedger: latestLedger)
+            throw SmartAccountTransactionException.signingFailed(
+                reason: "Smart account \(contractId) has no contract instance entry, so its code cannot be checked before signing"
+            )
         }
 
         let data: LedgerEntryDataXDR
@@ -237,13 +236,36 @@ extension OZManagerHelpers {
             )
         }
 
-        // Only a WASM executable carries a hash; an external reference and the Stellar Asset
-        // executable do not.
-        guard case .wasm(let wasmHash) = instance.executable else {
-            return (scheme: .legacyConcat, latestLedger: latestLedger)
-        }
-        let scheme = kit.config.authDigestScheme(forWasmHashHex: wasmHash.wrapped.base16EncodedString())
+        let scheme = try resolveAcceptedAuthDigestScheme(
+            contractId: contractId,
+            executable: instance.executable
+        )
         return (scheme: scheme, latestLedger: latestLedger)
+    }
+
+    /// Returns the digest scheme of the code the smart account runs. Throws the code identity
+    /// error when the executable is not a WASM hash or its hash is not accepted. Makes no
+    /// request.
+    func resolveAcceptedAuthDigestScheme(
+        contractId: String,
+        executable: ContractExecutableXDR?
+    ) throws -> OZAuthDigestScheme {
+        guard case .wasm(let wasmHash) = executable else {
+            throw SmartAccountWalletException.codeNotAccepted(
+                contractId: contractId,
+                actualWasmHash: nil,
+                acceptedWasmHashes: kit.config.acceptedWasmHashes
+            )
+        }
+        let wasmHashHex = wasmHash.wrapped.base16EncodedString().lowercased()
+        guard let scheme = kit.config.acceptedCodeSchemes[wasmHashHex] else {
+            throw SmartAccountWalletException.codeNotAccepted(
+                contractId: contractId,
+                actualWasmHash: wasmHashHex,
+                acceptedWasmHashes: kit.config.acceptedWasmHashes
+            )
+        }
+        return scheme
     }
 
     /// Adds the configured signature expiration window to `latestLedger`.

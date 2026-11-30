@@ -285,7 +285,11 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///     ``OZConstants/maxPolicies``.
     /// - Returns: ``OZCreateWalletResult`` describing the new wallet.
     /// - Throws: ``WebAuthnException``, ``SmartAccountValidationException``,
-    ///   ``SmartAccountTransactionException``, ``SmartAccountCredentialException``, ``SmartAccountStorageException``.
+    ///   ``SmartAccountTransactionException``, ``SmartAccountCredentialException``,
+    ///   ``SmartAccountStorageException``. ``SmartAccountWalletException/CodeNotAccepted``
+    ///   if the deployed account runs code that is not in
+    ///   ``OZSmartAccountConfig/acceptedWasmHashes``; checked when funding waits for the
+    ///   deployed instance.
     public func createWallet(
         userName: String = "Smart Account User",
         autoSubmit: Bool = false,
@@ -554,9 +558,12 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             // which fails whenever testnet propagation is slower than the guess
             // and the funding flow then simulates against a not-yet-applied
             // contract.
-            try await transactionOperations.waitForContractVisibleToRpc(
+            let instanceEntry = try await transactionOperations.waitForContractVisibleToRpc(
                 contractId: contractId
             )
+            // The connected state was set before the deployment; a refused
+            // wallet must not stay connected.
+            try await checkAcceptedCode(contractId: contractId, entry: instanceEntry)
             _ = try await transactionOperations.fundWallet(
                 nativeTokenContract: tokenContract,
                 forceMethod: forceMethod
@@ -588,8 +595,12 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// - Returns: ``OZConnectWalletResult`` or `nil`.
     /// - Throws: ``WebAuthnException`` (prompt path), ``SmartAccountWalletException`` (no
     ///   contract resolved), ``SmartAccountValidationException`` (options validation),
-    ///   ``SmartAccountTransactionException`` (RPC failure), ``SmartAccountIndexerException`` (indexer
-    ///   transport failure).
+    ///   ``SmartAccountTransactionException`` (RPC failure), ``SmartAccountIndexerException``
+    ///   (indexer transport failure). ``SmartAccountWalletException/CodeNotAccepted`` if the
+    ///   smart account runs code that is not in ``OZSmartAccountConfig/acceptedWasmHashes``,
+    ///   or no WASM code. A session restore does not throw in that case or for a missing
+    ///   wallet: it clears the stored session and continues as for a wallet that is not
+    ///   on-chain.
     public func connectWallet(
         options: OZConnectWalletOptions = OZConnectWalletOptions()
     ) async throws -> OZConnectWalletResult? {
@@ -625,9 +636,14 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                             identifier: session.contractId
                         )
                     }
-                } catch let error as SmartAccountWalletException.NotFound {
-                    _ = error
-                    await safeClearSession()
+                } catch where error is SmartAccountWalletException.NotFound
+                    || error is SmartAccountWalletException.CodeNotAccepted {
+                    // A wallet whose code is not accepted is treated like a
+                    // missing one. The session is cleared and the caller sees
+                    // the error on the next explicit connect.
+                    do {
+                        try await kit.removeSessionIfFor(contractId: session.contractId)
+                    } catch {}
                     // fall through
                 }
                 // Any other exception propagates so transient RPC failures do
@@ -746,7 +762,10 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
         // End-of-cascade verify. Redundant for the derivation / N=1 paths;
         // mandatory for the storage-hit path (PENDING credential).
-        try await verifyContractExists(contractId: finalContractId)
+        // The address alone does not identify the code. An upgrade or a
+        // deployment by another party can put other code at it.
+        let instanceEntry = try await verifyContractExists(contractId: finalContractId)
+        try await checkAcceptedCode(contractId: finalContractId, entry: instanceEntry)
 
         // best-effort: delete transitional credential after on-chain confirm
         do {
@@ -798,20 +817,23 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// headless guard. Operate through `kit.multiSignerManager` or the sibling
     /// managers with an explicit non-empty `selectedSigners` list.
     ///
-    /// The contract address is validated and its on-chain existence is verified
-    /// before the connected state is set.
+    /// The contract address is validated. Its on-chain existence and its code are
+    /// verified before the connected state is set.
     ///
     /// - Parameter contractId: Smart account contract address (`C…` strkey).
     /// - Returns: ``OZConnectToContractResult`` carrying the verified `contractId`.
     /// - Throws: ``SmartAccountValidationException/InvalidAddress`` when `contractId`
     ///   is not a valid contract address; ``SmartAccountWalletException/NotFound``
     ///   when no contract instance exists at the address;
-    ///   ``SmartAccountTransactionException`` when the RPC existence check fails for
-    ///   transport reasons.
+    ///   ``SmartAccountWalletException/CodeNotAccepted`` if the smart account runs
+    ///   code that is not in ``OZSmartAccountConfig/acceptedWasmHashes``, or no WASM
+    ///   code; ``SmartAccountTransactionException`` when the RPC existence check
+    ///   fails for transport reasons.
     public func connectToContract(contractId: String) async throws -> OZConnectToContractResult {
         try requireContractAddress(contractId, fieldName: "contractId")
 
-        try await verifyContractExists(contractId: contractId)
+        let instanceEntry = try await verifyContractExists(contractId: contractId)
+        try await checkAcceptedCode(contractId: contractId, entry: instanceEntry)
 
         // Drop any pre-existing passkey session so a later silent
         // `connectWallet()` restore cannot resurrect a state that contradicts
@@ -967,7 +989,10 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///     it. Maximum ``OZConstants/maxPolicies``.
     /// - Returns: ``OZDeployPendingResult`` describing the deployment.
     /// - Throws: ``SmartAccountCredentialException``, ``SmartAccountValidationException``,
-    ///   ``SmartAccountTransactionException``.
+    ///   ``SmartAccountTransactionException``. ``SmartAccountWalletException/CodeNotAccepted``
+    ///   if the deployed account runs code that is not in
+    ///   ``OZSmartAccountConfig/acceptedWasmHashes``; checked when funding waits for the
+    ///   deployed instance.
     public func deployPendingCredential(
         credentialId: String,
         autoSubmit: Bool = true,
@@ -1112,9 +1137,12 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             // which fails whenever testnet propagation is slower than the guess
             // and the funding flow then simulates against a not-yet-applied
             // contract.
-            try await transactionOperations.waitForContractVisibleToRpc(
+            let instanceEntry = try await transactionOperations.waitForContractVisibleToRpc(
                 contractId: contractId
             )
+            // The connected state was set before the deployment; a refused
+            // wallet must not stay connected.
+            try await checkAcceptedCode(contractId: contractId, entry: instanceEntry)
             _ = try await transactionOperations.fundWallet(
                 nativeTokenContract: tokenContract,
                 forceMethod: forceMethod
@@ -1273,7 +1301,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         }
 
         // End-of-cascade on-chain verify.
-        try await verifyContractExists(contractId: finalContractId)
+        let instanceEntry = try await verifyContractExists(contractId: finalContractId)
+        try await checkAcceptedCode(contractId: finalContractId, entry: instanceEntry)
 
         do {
             try await credentialManager.deleteCredential(credentialId: credentialId)
@@ -1302,24 +1331,23 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
     /// Verifies the supplied contract address has a live instance ledger entry.
     ///
-    /// Three outcomes:
-    /// - An entry is returned: the method returns normally (the contract may be
-    ///   live or archived; archived entries are returned by Soroban RPC as
-    ///   regular entries with an archive marker).
     /// - The address is malformed or RPC reports "not found": throws
     ///   ``SmartAccountWalletException/NotFound``.
     /// - The RPC call fails for transport reasons: the original
     ///   ``SmartAccountTransactionException`` is re-thrown so the caller knows the lookup
     ///   was inconclusive.
-    private func verifyContractExists(contractId: String) async throws {
+    ///
+    /// - Returns: The instance entry.
+    @discardableResult
+    private func verifyContractExists(contractId: String) async throws -> LedgerEntry {
         let response = await kit.sorobanServer.getContractData(
             contractId: contractId,
             key: .ledgerKeyContractInstance,
             durability: ContractDataDurability.persistent
         )
         switch response {
-        case .success:
-            return
+        case .success(let entry):
+            return entry
         case .failure(let error):
             // SorobanServer.getContractData returns `.failure(.requestFailed(...))`
             // when the contract id is malformed (Address conversion failed) or
@@ -1338,6 +1366,31 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                     cause: error
                 )
             }
+        }
+    }
+
+    /// Checks the code of the instance entry. On a refusal it disconnects the
+    /// kit from the contract and removes its stored session. A decode failure
+    /// is a failed lookup: it says nothing about the code.
+    private func checkAcceptedCode(contractId: String, entry: LedgerEntry) async throws {
+        let entryData: LedgerEntryDataXDR
+        do {
+            entryData = try LedgerEntryDataXDR(fromBase64: entry.xdr)
+        } catch {
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: "Contract lookup failed for \(contractId): failed to decode the instance entry",
+                cause: error
+            )
+        }
+        let executable = entryData.contractData?.val.contractInstance?.executable
+        do {
+            _ = try resolveAcceptedAuthDigestScheme(
+                contractId: contractId,
+                executable: executable
+            )
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            await kit.dropRefusedWallet(contractId: contractId)
+            throw error
         }
     }
 

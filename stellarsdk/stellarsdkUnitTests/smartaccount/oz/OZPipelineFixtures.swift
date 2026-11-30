@@ -483,10 +483,12 @@ extension MockSorobanServerScript {
         durability: ContractDataDurability = .persistent,
         latestLedger: Int = 1000
     ) throws {
+        let resolvedValue = valueXdr
+            ?? .contractInstance(SCContractInstanceXDR(executable: OZAuthDigestWasm.defaultLegacy))
         guard let payload = try OZPipelineFixtures.validGetContractDataResponse(
             contractId: contractId,
             keyXdr: keyXdr,
-            valueXdr: valueXdr,
+            valueXdr: resolvedValue,
             durability: durability,
             latestLedger: latestLedger
         ) else {
@@ -503,15 +505,12 @@ extension MockSorobanServerScript {
         ingestGetLedgerEntriesResponse(payload: payload)
     }
 
-    /// Answers the read of the wallet's code that a signing operation makes
-    /// before it asks any signer: the persistent instance entry of
-    /// `contractId`, running `executable`, reported at `latestLedger`. The
-    /// all-zero default WASM hash is mapped by no table, so the wallet signs
-    /// the legacy digest. Other `getLedgerEntries` reads keep their scripted
-    /// responses.
+    /// Answers the read of the wallet's code: the persistent instance entry of
+    /// `contractId`, running `executable`, reported at `latestLedger`. Other
+    /// `getLedgerEntries` reads keep their scripted responses.
     func setWalletInstanceResponse(
         contractId: String,
-        executable: ContractExecutableXDR = .wasm(WrappedData32(Data(count: 32))),
+        executable: ContractExecutableXDR = OZAuthDigestWasm.defaultLegacy,
         latestLedger: Int = 1000
     ) throws {
         guard let payload = try OZPipelineFixtures.validGetContractDataResponse(
@@ -524,6 +523,28 @@ extension MockSorobanServerScript {
         setGetLedgerEntriesResponse(
             forKey: try OZTransactionOperations.contractInstanceLedgerKey(contractId: contractId),
             payload: payload
+        )
+    }
+
+    /// Answers the read of the wallet's code: the instance key of `contractId`
+    /// returns the base64 entry XDR `rawEntryXdr` as given, reported at
+    /// `latestLedger`. Other `getLedgerEntries` reads keep their scripted responses.
+    func setWalletInstanceResponse(
+        contractId: String,
+        rawEntryXdr: String,
+        latestLedger: Int = 1000
+    ) throws {
+        let key = try OZTransactionOperations.contractInstanceLedgerKey(contractId: contractId)
+        setGetLedgerEntriesResponse(
+            forKey: key,
+            payload: [
+                "latestLedger": NSNumber(value: latestLedger),
+                "entries": [[
+                    "key": key,
+                    "xdr": rawEntryXdr,
+                    "lastModifiedLedgerSeq": NSNumber(value: latestLedger)
+                ]]
+            ]
         )
     }
 
@@ -596,6 +617,22 @@ enum OZIndependentAuthDigest {
 /// The WASM hashes the scheme tests script as the code a wallet runs.
 enum OZAuthDigestWasm {
 
+    /// The stellar-contracts 1e513890 build the built-in table maps to `legacyConcat`.
+    static let defaultLegacyHex = "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a"
+
+    /// The stellar-contracts 1e513890 build as an executable.
+    static var defaultLegacy: ContractExecutableXDR {
+        return .wasm(WrappedData32(try! Data(base16Encoded: defaultLegacyHex)))
+    }
+
+    /// The stellar-accounts 0.7.3 build the built-in table maps to `legacyConcat`.
+    static let v073Hex = "203e2970d9fed24fb5fca2e0aeebb3c1e4648b76dd6601567178e6474c9fec6f"
+
+    /// The stellar-accounts 0.7.3 build as an executable.
+    static var v073: ContractExecutableXDR {
+        return .wasm(WrappedData32(try! Data(base16Encoded: v073Hex)))
+    }
+
     /// The stellar-accounts 0.8.0 build the built-in table maps to `preimageV1`.
     static let v080Hex = "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1"
 
@@ -604,7 +641,7 @@ enum OZAuthDigestWasm {
         return .wasm(WrappedData32(try! Data(base16Encoded: v080Hex)))
     }
 
-    /// An all-zero hash that no table maps, so the wallet signs the legacy digest.
+    /// An all-zero hash that no table maps.
     static let unmapped: ContractExecutableXDR = .wasm(WrappedData32(Data(count: 32)))
 }
 

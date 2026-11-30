@@ -188,7 +188,7 @@ final class OZSessionLifecycleTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://soroban-testnet.stellar.org",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
         )
 
@@ -200,7 +200,7 @@ final class OZSessionLifecycleTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://soroban-testnet.stellar.org",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
             sessionExpiryMs: oneDayMs
         )
@@ -218,7 +218,7 @@ final class OZSessionLifecycleTests: XCTestCase {
     private let validRpcUrl = "https://soroban-testnet.stellar.org"
     private let validVerifier =
         "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
-    private let validWasmHash = "a" + String(repeating: "0", count: 63)
+    private let validWasmHash = "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a"
 
     private func makeKit(
         storage: OZStorageAdapter? = nil

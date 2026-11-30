@@ -36,7 +36,7 @@ final class OZContextRuleExternalRefTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: owner
         )
     }
@@ -433,11 +433,12 @@ final class OZContextRuleExternalRefTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: owner,
             deployerKeypair: deployer,
             webauthnProvider: provider,
-            storage: storage
+            storage: storage,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
         )
         let kit = OZSmartAccountKit(
             config: config,

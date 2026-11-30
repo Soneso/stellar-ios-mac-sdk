@@ -50,7 +50,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             storage: storage
         )
@@ -692,7 +692,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA
         )
         let kit = _CredentialManagerTestKit(config: config, storage: failingStorage)
@@ -823,7 +823,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA
         )
         let kit = _CredentialManagerTestKit(config: config, storage: throwingStorage)
@@ -848,7 +848,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA
         )
         let kit = _CredentialManagerTestKit(config: config, storage: throwingStorage)
@@ -1160,7 +1160,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA
         )
         let kit = _CredentialManagerTestKit(config: config, storage: storage)
@@ -1177,7 +1177,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA
         )
         let kit = _CredentialManagerTestKit(
@@ -1744,6 +1744,18 @@ private final class _CredentialManagerTestKit: OZSmartAccountKitProtocol, @unche
     }
 
     func setConnectedState(credentialId: String?, contractId: String) {}
+
+    func dropRefusedWallet(contractId: String) async {
+        do {
+            try await removeSessionIfFor(contractId: contractId)
+        } catch {}
+    }
+
+    func removeSessionIfFor(contractId: String) async throws {
+        if let session = try await _storage.getSession(), session.contractId == contractId {
+            try await _storage.clearSession()
+        }
+    }
 }
 
 // MARK: - _TypedThrowingStorage

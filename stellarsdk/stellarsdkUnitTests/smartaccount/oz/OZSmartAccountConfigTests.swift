@@ -14,7 +14,7 @@ final class OZSmartAccountConfigTests: XCTestCase {
 
     private let validRpcUrl = "https://soroban-testnet.stellar.org"
     private let validPassphrase = Network.testnet.passphrase
-    private let validWasmHash = "a" + String(repeating: "0", count: 63)
+    private let validWasmHash = "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a"
     private let validVerifier = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
 
     private func makeValidConfig(
@@ -174,6 +174,20 @@ final class OZSmartAccountConfigTests: XCTestCase {
                 rpcUrl: validRpcUrl,
                 networkPassphrase: validPassphrase,
                 accountWasmHash: "abcdef",
+                webauthnVerifierAddress: validVerifier
+            )
+        ) { error in
+            XCTAssertTrue(error is SmartAccountConfigurationException.InvalidConfig)
+        }
+    }
+
+    func testAccountWasmHash_unmappedHash_throwsInvalidConfig() {
+        let unmappedHash = String(repeating: "f", count: 64)
+        XCTAssertThrowsError(
+            try OZSmartAccountConfig(
+                rpcUrl: validRpcUrl,
+                networkPassphrase: validPassphrase,
+                accountWasmHash: unmappedHash,
                 webauthnVerifierAddress: validVerifier
             )
         ) { error in
@@ -1141,6 +1155,224 @@ final class OZSmartAccountConfigTests: XCTestCase {
         XCTAssertEqual(config1, config2)
         XCTAssertEqual(Set([config1, config2]).count, 1)
         XCTAssertNotEqual(config1, other)
+    }
+
+    // MARK: - acceptedWasmHashes
+
+    private func assertInvalidConfigDetail(
+        _ expression: () throws -> OZSmartAccountConfig,
+        detail expectedDetail: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertThrowsError(try expression(), file: file, line: line) { error in
+            guard let invalid = error as? SmartAccountConfigurationException.InvalidConfig else {
+                return XCTFail("expected InvalidConfig, got \(error)", file: file, line: line)
+            }
+            XCTAssertEqual(
+                invalid.message,
+                "Invalid configuration: \(expectedDetail)",
+                file: file,
+                line: line
+            )
+        }
+    }
+
+    func test_acceptedWasmHashes_default_isLowercaseAccountWasmHashAlone() throws {
+        let lower = try makeValidConfig()
+        XCTAssertEqual(lower.acceptedWasmHashes, [validWasmHash])
+
+        let upper = try makeValidConfig(accountWasmHash: validWasmHash.uppercased())
+        XCTAssertEqual(upper.acceptedWasmHashes, [validWasmHash])
+    }
+
+    func test_acceptedWasmHashes_emptyList_throwsInvalidConfig() {
+        assertInvalidConfigDetail(
+            {
+                try OZSmartAccountConfig(
+                    rpcUrl: self.validRpcUrl,
+                    networkPassphrase: self.validPassphrase,
+                    accountWasmHash: self.validWasmHash,
+                    webauthnVerifierAddress: self.validVerifier,
+                    acceptedWasmHashes: []
+                )
+            },
+            detail: "acceptedWasmHashes must not be empty; omit it to accept only accountWasmHash"
+        )
+    }
+
+    func test_acceptedWasmHashes_invalidEntries_throwInvalidConfig() {
+        let tooShort = String(repeating: "a", count: 63)
+        let nonHex = String(repeating: "g", count: 64)
+        for bad in [tooShort, nonHex] {
+            assertInvalidConfigDetail(
+                {
+                    try OZSmartAccountConfig(
+                        rpcUrl: self.validRpcUrl,
+                        networkPassphrase: self.validPassphrase,
+                        accountWasmHash: self.validWasmHash,
+                        webauthnVerifierAddress: self.validVerifier,
+                        acceptedWasmHashes: [self.validWasmHash, bad]
+                    )
+                },
+                detail: "acceptedWasmHashes entry must be a 64-character hex string (SHA-256 of WASM), got: \(bad)"
+            )
+        }
+    }
+
+    func test_acceptedWasmHashes_normalizesCaseAndCollapsesDuplicates() throws {
+        let v073Upper = OZAuthDigestWasm.v073Hex.uppercased()
+        let mixed = String(OZAuthDigestWasm.v080Hex.enumerated().map { idx, ch in
+            idx.isMultiple(of: 2) ? Character(ch.uppercased()) : ch
+        })
+        let config = try OZSmartAccountConfig(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash,
+            webauthnVerifierAddress: validVerifier,
+            acceptedWasmHashes: [
+                v073Upper,
+                validWasmHash.uppercased(),
+                OZAuthDigestWasm.v073Hex,
+                mixed,
+                OZAuthDigestWasm.v080Hex
+            ]
+        )
+        XCTAssertEqual(
+            config.acceptedWasmHashes,
+            [OZAuthDigestWasm.v073Hex, validWasmHash, OZAuthDigestWasm.v080Hex]
+        )
+    }
+
+    func test_acceptedWasmHashes_withoutAccountWasmHash_throwsInvalidConfig() {
+        assertInvalidConfigDetail(
+            {
+                try OZSmartAccountConfig(
+                    rpcUrl: self.validRpcUrl,
+                    networkPassphrase: self.validPassphrase,
+                    accountWasmHash: self.validWasmHash.uppercased(),
+                    webauthnVerifierAddress: self.validVerifier,
+                    acceptedWasmHashes: [OZAuthDigestWasm.v073Hex]
+                )
+            },
+            detail: "acceptedWasmHashes must contain accountWasmHash (\(validWasmHash))"
+        )
+    }
+
+    func test_acceptedWasmHashes_unmappedEntry_throwsUntilMappedInAuthDigestSchemes() throws {
+        let customHash = String(repeating: "f", count: 64)
+        assertInvalidConfigDetail(
+            {
+                try OZSmartAccountConfig(
+                    rpcUrl: self.validRpcUrl,
+                    networkPassphrase: self.validPassphrase,
+                    accountWasmHash: self.validWasmHash,
+                    webauthnVerifierAddress: self.validVerifier,
+                    acceptedWasmHashes: [self.validWasmHash, customHash]
+                )
+            },
+            detail: "acceptedWasmHashes entry \(customHash) has no digest scheme; add it to authDigestSchemes"
+        )
+
+        let mapped = try OZSmartAccountConfig(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash,
+            webauthnVerifierAddress: validVerifier,
+            authDigestSchemes: [customHash: .preimageV1],
+            acceptedWasmHashes: [validWasmHash, customHash]
+        )
+        XCTAssertEqual(mapped.acceptedWasmHashes, [validWasmHash, customHash])
+        XCTAssertEqual(mapped.acceptedCodeSchemes[customHash], .preimageV1)
+    }
+
+    func test_builtInAuthDigestSchemes_threeBuildsConstructWithoutAuthDigestSchemes() throws {
+        let legacy1 = try makeValidConfig(accountWasmHash: OZAuthDigestWasm.defaultLegacyHex)
+        let legacy2 = try makeValidConfig(accountWasmHash: OZAuthDigestWasm.v073Hex)
+        let preimage = try makeValidConfig(accountWasmHash: OZAuthDigestWasm.v080Hex)
+
+        XCTAssertEqual(legacy1.acceptedCodeSchemes[OZAuthDigestWasm.defaultLegacyHex], .legacyConcat)
+        XCTAssertEqual(legacy2.acceptedCodeSchemes[OZAuthDigestWasm.v073Hex], .legacyConcat)
+        XCTAssertEqual(preimage.acceptedCodeSchemes[OZAuthDigestWasm.v080Hex], .preimageV1)
+    }
+
+    func test_builder_acceptedWasmHashes_passesThrough() throws {
+        let config = try OZSmartAccountConfig.builder(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash,
+            webauthnVerifierAddress: validVerifier
+        )
+            .acceptedWasmHashes([validWasmHash, OZAuthDigestWasm.v073Hex])
+            .build()
+
+        XCTAssertEqual(config.acceptedWasmHashes, [validWasmHash, OZAuthDigestWasm.v073Hex])
+    }
+
+    func test_builder_acceptedWasmHashes_nilResetsToDefault() throws {
+        let config = try OZSmartAccountConfig.builder(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash,
+            webauthnVerifierAddress: validVerifier
+        )
+            .acceptedWasmHashes([validWasmHash, OZAuthDigestWasm.v073Hex])
+            .acceptedWasmHashes(nil)
+            .build()
+
+        XCTAssertEqual(config.acceptedWasmHashes, [validWasmHash])
+    }
+
+    func test_builder_defaultFollowsAccountWasmHash_explicitListRequiresNewAccountWasmHash() throws {
+        let newHash = OZAuthDigestWasm.v073Hex
+        let defaultConfig = try OZSmartAccountConfig.builder(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: validPassphrase,
+            accountWasmHash: newHash,
+            webauthnVerifierAddress: validVerifier
+        ).build()
+        XCTAssertEqual(defaultConfig.acceptedWasmHashes, [newHash])
+
+        assertInvalidConfigDetail(
+            {
+                try OZSmartAccountConfig.builder(
+                    rpcUrl: self.validRpcUrl,
+                    networkPassphrase: self.validPassphrase,
+                    accountWasmHash: newHash,
+                    webauthnVerifierAddress: self.validVerifier
+                )
+                    .acceptedWasmHashes([self.validWasmHash])
+                    .build()
+            },
+            detail: "acceptedWasmHashes must contain accountWasmHash (\(newHash))"
+        )
+    }
+
+    func test_equalityAndHash_includeResolvedAcceptedWasmHashes() throws {
+        let defaultConfig = try OZSmartAccountConfig(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash,
+            webauthnVerifierAddress: validVerifier
+        )
+        let explicitUpper = try OZSmartAccountConfig(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash,
+            webauthnVerifierAddress: validVerifier,
+            acceptedWasmHashes: [validWasmHash.uppercased(), validWasmHash]
+        )
+        let withSecond = try OZSmartAccountConfig(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash,
+            webauthnVerifierAddress: validVerifier,
+            acceptedWasmHashes: [validWasmHash, OZAuthDigestWasm.v073Hex]
+        )
+
+        XCTAssertEqual(defaultConfig, explicitUpper)
+        XCTAssertEqual(defaultConfig.hashValue, explicitUpper.hashValue)
+        XCTAssertNotEqual(defaultConfig, withSecond)
     }
 }
 

@@ -21,7 +21,7 @@ final class OZWalletOperationsTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "https://soroban-testnet.stellar.org",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractAddress
         )
     }
@@ -1045,7 +1045,7 @@ final class OZWalletOperationsTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractAddress2,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -1416,6 +1416,134 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertTrue(restored, "session-restore path must set restoredFromSession = true")
     }
 
+    func test_connectWallet_byCredential_unacceptedCode_throwsKeepsCredentialAndSavesNoSession() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let provider = RecordingWebAuthnProvider()
+        let deployer = try pipelineDeployer()
+        let storage = OZInMemoryStorageAdapter()
+        let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage)
+        let credentialManager = MockCredentialManager(storage: storage)
+        let kit = MockOZSmartAccountKit(
+            config: config,
+            sorobanServer: MockSorobanServer.makeMockedSorobanServer(),
+            credentialManager: credentialManager
+        )
+        kit.configuredDeployer = deployer
+
+        let stored = OZStoredCredential(
+            credentialId: pipelineCredentialIdB64Url,
+            publicKey: generatorPointPublicKey(),
+            contractId: validContractAddress2
+        )
+        try await storage.save(credential: stored)
+        let unacceptedHex = String(repeating: "f", count: 64)
+        try script.setWalletInstanceResponse(
+            contractId: validContractAddress2,
+            executable: .wasm(WrappedData32(Data(repeating: 0xff, count: 32)))
+        )
+
+        let walletOps = OZWalletOperations(kit: kit)
+        do {
+            _ = try await walletOps.connectWallet(
+                options: OZConnectWalletOptions(credentialId: pipelineCredentialIdB64Url)
+            )
+            XCTFail("expected SmartAccountWalletException.CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.contractId, validContractAddress2)
+            XCTAssertEqual(error.actualWasmHash, unacceptedHex)
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
+
+        XCTAssertFalse(kit.isConnected)
+        let session = try await storage.getSession()
+        XCTAssertNil(session)
+        let remaining = try await storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertNotNil(remaining)
+        XCTAssertTrue(credentialManager.deleteCredentialCalls.isEmpty)
+    }
+
+    func test_connectWallet_sessionRestore_unacceptedCode_clearsSessionReturnsNilAndKeepsOtherConnection() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let provider = RecordingWebAuthnProvider()
+        let deployer = try pipelineDeployer()
+        let storage = OZInMemoryStorageAdapter()
+        let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage)
+        let kit = MockOZSmartAccountKit(
+            config: config,
+            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
+        )
+        kit.configuredDeployer = deployer
+        kit.setConnectedState(credentialId: "other-cred", contractId: validContractAddress)
+
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let session = OZStoredSession(
+            credentialId: pipelineCredentialIdB64Url,
+            contractId: validContractAddress2,
+            connectedAt: now,
+            expiresAt: now + 3_600_000
+        )
+        try await storage.saveSession(session)
+        try script.setWalletInstanceResponse(
+            contractId: validContractAddress2,
+            executable: .wasm(WrappedData32(Data(repeating: 0xff, count: 32)))
+        )
+
+        let walletOps = OZWalletOperations(kit: kit)
+        let result = try await walletOps.connectWallet()
+
+        XCTAssertNil(result)
+        let clearedSession = try await storage.getSession()
+        XCTAssertNil(clearedSession)
+        XCTAssertEqual(kit.currentConnectedState?.contractId, validContractAddress)
+    }
+
+    func test_connectWallet_sessionRestore_undecodableInstanceEntry_throwsSubmissionFailedAndKeepsSession() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let provider = RecordingWebAuthnProvider()
+        let deployer = try pipelineDeployer()
+        let storage = OZInMemoryStorageAdapter()
+        let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage)
+        let kit = MockOZSmartAccountKit(
+            config: config,
+            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
+        )
+        kit.configuredDeployer = deployer
+
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let session = OZStoredSession(
+            credentialId: pipelineCredentialIdB64Url,
+            contractId: validContractAddress2,
+            connectedAt: now,
+            expiresAt: now + 3_600_000
+        )
+        try await storage.saveSession(session)
+        try script.setWalletInstanceResponse(contractId: validContractAddress2, rawEntryXdr: "AAAAYw==")
+
+        let walletOps = OZWalletOperations(kit: kit)
+        do {
+            _ = try await walletOps.connectWallet()
+            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+        } catch let error as SmartAccountTransactionException.SubmissionFailed {
+            XCTAssertTrue(
+                error.message.contains("Contract lookup failed for \(validContractAddress2): failed to decode the instance entry"),
+                "unexpected message: \(error.message)"
+            )
+            XCTAssertNotNil(error.cause)
+        } catch {
+            XCTFail("expected SmartAccountTransactionException.SubmissionFailed, got \(error)")
+        }
+
+        let remainingSession = try await storage.getSession()
+        XCTAssertEqual(remainingSession?.contractId, validContractAddress2)
+    }
+
     func test_connectWallet_promptTrue_webauthnDerivationHit_connects() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
@@ -1456,6 +1584,120 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertEqual(provider.authenticateCalls.count, 1,
                        "prompt=true with no session must trigger WebAuthn")
         XCTAssertEqual(kit.currentConnectedState?.contractId, derivedContractId)
+    }
+
+    func test_connectWallet_promptTrue_webauthnDerivationHit_unacceptedCode_throwsAndKeepsCleanState() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let provider = RecordingWebAuthnProvider()
+        let deployer = try pipelineDeployer()
+        let storage = OZInMemoryStorageAdapter()
+        let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage)
+        let credentialManager = MockCredentialManager(storage: storage)
+        let kit = MockOZSmartAccountKit(
+            config: config,
+            sorobanServer: MockSorobanServer.makeMockedSorobanServer(),
+            credentialManager: credentialManager
+        )
+        kit.configuredDeployer = deployer
+
+        let credentialIdBytes = try Data(base64URLEncoded: pipelineCredentialIdB64Url)
+        provider.enqueueAuthenticate(
+            RecordingWebAuthnFixtures.authenticationResult(credentialId: credentialIdBytes)
+        )
+        let derivedContractId = try SmartAccountUtils.deriveContractAddress(
+            credentialId: credentialIdBytes,
+            deployerPublicKey: deployer.accountId,
+            networkPassphrase: Network.testnet.passphrase
+        )
+        let unacceptedHex = String(repeating: "f", count: 64)
+        try script.setWalletInstanceResponse(
+            contractId: derivedContractId,
+            executable: .wasm(WrappedData32(Data(repeating: 0xff, count: 32)))
+        )
+
+        let walletOps = OZWalletOperations(kit: kit)
+        do {
+            _ = try await walletOps.connectWallet(
+                options: OZConnectWalletOptions(prompt: true)
+            )
+            XCTFail("expected SmartAccountWalletException.CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.contractId, derivedContractId)
+            XCTAssertEqual(error.actualWasmHash, unacceptedHex)
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
+
+        XCTAssertFalse(kit.isConnected)
+        let session = try await storage.getSession()
+        XCTAssertNil(session)
+        XCTAssertTrue(credentialManager.deleteCredentialCalls.isEmpty)
+    }
+
+    func test_connectWallet_sessionRestore_missingContract_clearsSessionAndContinuesWithoutSession() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let provider = RecordingWebAuthnProvider()
+        let deployer = try pipelineDeployer()
+        let storage = OZInMemoryStorageAdapter()
+        let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage)
+        let kit = MockOZSmartAccountKit(
+            config: config,
+            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
+        )
+        kit.configuredDeployer = deployer
+
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let staleSession = OZStoredSession(
+            credentialId: pipelineCredentialIdB64Url,
+            contractId: validContractAddress2,
+            connectedAt: now,
+            expiresAt: now + 3_600_000
+        )
+        try script.setWalletInstanceRead(
+            contractId: validContractAddress2,
+            payload: OZPipelineFixtures.emptyGetLedgerEntriesResponse()
+        )
+
+        let walletOps = OZWalletOperations(kit: kit)
+
+        try await storage.saveSession(staleSession)
+        let silentResult = try await walletOps.connectWallet()
+        XCTAssertNil(silentResult)
+        let clearedAfterSilent = try await storage.getSession()
+        XCTAssertNil(clearedAfterSilent)
+        XCTAssertTrue(provider.authenticateCalls.isEmpty)
+
+        try await storage.saveSession(staleSession)
+        let credentialIdBytes = try Data(base64URLEncoded: pipelineCredentialIdB64Url)
+        provider.enqueueAuthenticate(
+            RecordingWebAuthnFixtures.authenticationResult(credentialId: credentialIdBytes)
+        )
+        let derivedContractId = try SmartAccountUtils.deriveContractAddress(
+            credentialId: credentialIdBytes,
+            deployerPublicKey: deployer.accountId,
+            networkPassphrase: Network.testnet.passphrase
+        )
+        try script.setWalletInstanceResponse(
+            contractId: derivedContractId,
+            executable: OZAuthDigestWasm.defaultLegacy
+        )
+
+        let promptedResult = try await walletOps.connectWallet(
+            options: OZConnectWalletOptions(prompt: true)
+        )
+        guard let promptedResult = promptedResult,
+              case .connected(_, let contractId, let restored) = promptedResult else {
+            return XCTFail("expected .connected, got \(String(describing: promptedResult))")
+        }
+        XCTAssertEqual(contractId, derivedContractId)
+        XCTAssertFalse(restored)
+        XCTAssertEqual(provider.authenticateCalls.count, 1)
+        let replacementSession = try await storage.getSession()
+        XCTAssertEqual(replacementSession?.contractId, derivedContractId)
     }
 
     // ========================================================================
@@ -1629,10 +1871,9 @@ final class OZWalletOperationsTests: XCTestCase {
         try await storage.save(credential: stored)
 
         // The deploy build fetches the deployer account and the contract
-        // visibility poll probes getLedgerEntries; the shared default returns a
-        // non-empty (deployer-account) entry, so the poll observes the contract
-        // as visible on its first probe and the flow proceeds to funding.
+        // visibility poll probes the contract instance entry.
         enqueueDeployerAccount(script, deployer: deployer)
+        try script.setWalletInstanceResponse(contractId: derivedContractId)
         script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
         script.setSendSuccess(
             status: SendTransactionResponse.STATUS_PENDING,
@@ -1689,6 +1930,138 @@ final class OZWalletOperationsTests: XCTestCase {
         )
     }
 
+    func test_deployPendingCredential_autoFund_unacceptedCodeAtVisibilityWait_throwsAndCleansUp() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let provider = RecordingWebAuthnProvider()
+        let deployer = try pipelineDeployer()
+        let storage = OZInMemoryStorageAdapter()
+        let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage)
+        let kit = MockOZSmartAccountKit(
+            config: config,
+            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
+        )
+        kit.configuredDeployer = deployer
+
+        let credentialIdBytes = try Data(base64URLEncoded: pipelineCredentialIdB64Url)
+        let derivedContractId = try SmartAccountUtils.deriveContractAddress(
+            credentialId: credentialIdBytes,
+            deployerPublicKey: deployer.accountId,
+            networkPassphrase: Network.testnet.passphrase
+        )
+        let stored = OZStoredCredential(
+            credentialId: pipelineCredentialIdB64Url,
+            publicKey: generatorPointPublicKey(),
+            contractId: derivedContractId
+        )
+        try await storage.save(credential: stored)
+
+        let unacceptedHex = String(repeating: "f", count: 64)
+        enqueueDeployerAccount(script, deployer: deployer)
+        try script.setWalletInstanceResponse(
+            contractId: derivedContractId,
+            executable: .wasm(WrappedData32(Data(repeating: 0xff, count: 32)))
+        )
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        script.setSendSuccess(
+            status: SendTransactionResponse.STATUS_PENDING,
+            hash: "pending-deploy-hash"
+        )
+        script.setGetTransactionDefault(
+            payload: OZPipelineFixtures.validGetTransactionResponse(
+                status: GetTransactionResponse.STATUS_SUCCESS,
+                ledger: 7777
+            )
+        )
+
+        let walletOps = OZWalletOperations(kit: kit)
+        do {
+            _ = try await walletOps.deployPendingCredential(
+                credentialId: pipelineCredentialIdB64Url,
+                autoFund: true,
+                nativeTokenContract: validContractAddress2
+            )
+            XCTFail("expected SmartAccountWalletException.CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.contractId, derivedContractId)
+            XCTAssertEqual(error.actualWasmHash, unacceptedHex)
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
+
+        XCTAssertFalse(kit.isConnected)
+        let session = try await storage.getSession()
+        XCTAssertNil(session)
+        let remaining = try await storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertNotNil(remaining)
+        XCTAssertEqual(remaining?.deploymentStatus, .pending)
+    }
+
+    func test_createWallet_autoFund_unacceptedCodeAtVisibilityWait_throwsAndCleansUp() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let provider = RecordingWebAuthnProvider()
+        let deployer = try pipelineDeployer()
+        let storage = OZInMemoryStorageAdapter()
+        let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage)
+        let kit = MockOZSmartAccountKit(
+            config: config,
+            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
+        )
+        kit.configuredDeployer = deployer
+
+        let credentialIdBytes = try Data(base64URLEncoded: pipelineCredentialIdB64Url)
+        provider.enqueueRegister(registrationResult(credentialId: credentialIdBytes))
+        let derivedContractId = try SmartAccountUtils.deriveContractAddress(
+            credentialId: credentialIdBytes,
+            deployerPublicKey: deployer.accountId,
+            networkPassphrase: Network.testnet.passphrase
+        )
+
+        let unacceptedHex = String(repeating: "f", count: 64)
+        enqueueDeployerAccount(script, deployer: deployer)
+        try script.setWalletInstanceResponse(
+            contractId: derivedContractId,
+            executable: .wasm(WrappedData32(Data(repeating: 0xff, count: 32)))
+        )
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        script.setSendSuccess(
+            status: SendTransactionResponse.STATUS_PENDING,
+            hash: "create-fund-hash"
+        )
+        script.setGetTransactionDefault(
+            payload: OZPipelineFixtures.validGetTransactionResponse(
+                status: GetTransactionResponse.STATUS_SUCCESS,
+                ledger: 7777
+            )
+        )
+
+        let walletOps = OZWalletOperations(kit: kit)
+        do {
+            _ = try await walletOps.createWallet(
+                userName: "Carol",
+                autoSubmit: true,
+                autoFund: true,
+                nativeTokenContract: validContractAddress2
+            )
+            XCTFail("expected SmartAccountWalletException.CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.contractId, derivedContractId)
+            XCTAssertEqual(error.actualWasmHash, unacceptedHex)
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
+
+        XCTAssertFalse(kit.isConnected)
+        let session = try await storage.getSession()
+        XCTAssertNil(session)
+        let remaining = try await storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertNotNil(remaining)
+        XCTAssertEqual(remaining?.deploymentStatus, .pending)
+    }
+
     func test_createWallet_autoFund_invokesContractVisibilityPoll() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
@@ -1714,10 +2087,9 @@ final class OZWalletOperationsTests: XCTestCase {
         )
 
         // The deploy build fetches the deployer account and the contract
-        // visibility poll probes getLedgerEntries; the shared default returns a
-        // non-empty (deployer-account) entry, so the poll observes the contract
-        // as visible on its first probe and the flow proceeds to funding.
+        // visibility poll probes the contract instance entry.
         enqueueDeployerAccount(script, deployer: deployer)
+        try script.setWalletInstanceResponse(contractId: derivedContractId)
         script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
         script.setSendSuccess(
             status: SendTransactionResponse.STATUS_PENDING,

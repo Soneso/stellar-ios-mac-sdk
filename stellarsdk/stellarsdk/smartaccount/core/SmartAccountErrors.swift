@@ -33,6 +33,9 @@ public enum SmartAccountErrorCode: Int, Sendable, CaseIterable {
     case walletAlreadyExists = 2002
     case walletNotFound = 2003
 
+    /// The smart account runs code the config does not accept.
+    case walletCodeNotAccepted = 2005
+
     // 3xxx: Credential errors
 
     case credentialNotFound = 3001
@@ -181,6 +184,8 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
             return SmartAccountWalletException.AlreadyExists(message: message, cause: err)
         case .walletNotFound:
             return SmartAccountWalletException.NotFound(message: message, cause: err)
+        case .walletCodeNotAccepted:
+            return SmartAccountWalletException.CodeNotAccepted(message: message, cause: err)
         case .credentialNotFound:
             return SmartAccountCredentialException.NotFound(message: message, cause: err)
         case .credentialAlreadyExists:
@@ -300,6 +305,43 @@ public class SmartAccountWalletException: SmartAccountException, @unchecked Send
         }
     }
 
+    /// The smart account runs code that is not in `acceptedWasmHashes`, or no WASM code.
+    /// An instance made by `wrapError` carries no contract ID, no hash and an empty list.
+    public final class CodeNotAccepted: SmartAccountWalletException, @unchecked Sendable {
+
+        /// The refused smart account; `nil` for an instance made by `wrapError`.
+        public let contractId: String?
+
+        /// The WASM hash the account runs, in lowercase hex; `nil` when it runs no WASM code
+        /// or the instance was made by `wrapError`.
+        public let actualWasmHash: String?
+
+        /// The accepted hashes the check applied, in lowercase; empty for an instance made
+        /// by `wrapError`.
+        public let acceptedWasmHashes: [String]
+
+        /// Creates the error without a contract ID, a hash and a list; `wrapError` uses it.
+        public init(message: String, cause: Error? = nil) {
+            self.contractId = nil
+            self.actualWasmHash = nil
+            self.acceptedWasmHashes = []
+            super.init(code: .walletCodeNotAccepted, message: message, cause: cause)
+        }
+
+        fileprivate init(
+            message: String,
+            contractId: String?,
+            actualWasmHash: String?,
+            acceptedWasmHashes: [String],
+            cause: Error? = nil
+        ) {
+            self.contractId = contractId
+            self.actualWasmHash = actualWasmHash
+            self.acceptedWasmHashes = acceptedWasmHashes
+            super.init(code: .walletCodeNotAccepted, message: message, cause: cause)
+        }
+    }
+
     public static func notConnected(details: String? = nil, cause: Error? = nil) -> NotConnected {
         return NotConnected(message: details ?? "Wallet is not connected", cause: cause)
     }
@@ -310,6 +352,38 @@ public class SmartAccountWalletException: SmartAccountException, @unchecked Send
 
     public static func notFound(identifier: String, cause: Error? = nil) -> NotFound {
         return NotFound(message: "Wallet not found: \(identifier)", cause: cause)
+    }
+
+    /// Creates the code identity error for a smart account whose code the config does not
+    /// accept.
+    ///
+    /// - Parameters:
+    ///   - contractId: The refused smart account.
+    ///   - actualWasmHash: The WASM hash the account runs, or `nil` when it runs no WASM code.
+    ///   - acceptedWasmHashes: The accepted hashes the check applied.
+    ///   - cause: Optional underlying error that triggered this exception.
+    /// - Returns: The code identity error.
+    public static func codeNotAccepted(
+        contractId: String,
+        actualWasmHash: String?,
+        acceptedWasmHashes: [String],
+        cause: Error? = nil
+    ) -> CodeNotAccepted {
+        let normalizedActual = actualWasmHash?.lowercased()
+        let normalizedAccepted = acceptedWasmHashes.map { $0.lowercased() }
+        let message: String
+        if let actual = normalizedActual {
+            message = "Smart account \(contractId) runs code \(actual) that is not in acceptedWasmHashes. If the account was upgraded on purpose, add this hash to acceptedWasmHashes."
+        } else {
+            message = "Smart account \(contractId) runs no WASM code, so it cannot match acceptedWasmHashes."
+        }
+        return CodeNotAccepted(
+            message: message,
+            contractId: contractId,
+            actualWasmHash: normalizedActual,
+            acceptedWasmHashes: normalizedAccepted,
+            cause: cause
+        )
     }
 }
 

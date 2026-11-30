@@ -136,7 +136,8 @@ final class OZConstructorPoliciesIntegrationTests: XCTestCase {
             accountWasmHash: accountWasmHash,
             webauthnVerifierAddress: webauthnVerifier,
             deployerKeypair: deployer,
-            webauthnProvider: provider
+            webauthnProvider: provider,
+            authDigestSchemes: [accountWasmHash: .legacyConcat]
         )
         return OZSmartAccountKit.create(config: config)
     }

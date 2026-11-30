@@ -78,7 +78,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: verifierContract,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -281,7 +281,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
         let built = try OZSmartAccountConfig.builder(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: verifierContract
         )
             .defaultPolicies(p)

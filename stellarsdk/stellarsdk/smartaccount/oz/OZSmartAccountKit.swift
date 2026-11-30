@@ -351,6 +351,41 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
         stateLock.unlock()
     }
 
+    /// Removes the stored session when it names this contract, and disconnects the kit when it
+    /// is connected to this contract. Any other connection and any other session stay untouched.
+    /// A failure to remove the stored session is dropped, so the error that led here reaches
+    /// the caller.
+    internal func dropRefusedWallet(contractId: String) async {
+        let cleared = clearConnectedStateIfMatching(contractId: contractId)
+        do {
+            try await removeSessionIfFor(contractId: contractId)
+        } catch {}
+        if cleared {
+            events.emit(.walletDisconnected(contractId: contractId))
+        }
+    }
+
+    /// Removes the stored session when it names this contract.
+    internal func removeSessionIfFor(contractId: String) async throws {
+        // The comparison keeps the session of another wallet. A connect that saves its session
+        // between the read and the clear still loses it; smart-account-kit clears without a
+        // comparison.
+        if let session = try await storage.getSession(), session.contractId == contractId {
+            try await storage.clearSession()
+        }
+    }
+
+    private func clearConnectedStateIfMatching(contractId: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard _contractId == contractId else {
+            return false
+        }
+        _credentialId = nil
+        _contractId = nil
+        return true
+    }
+
     /// Returns the connected wallet identity.
     ///
     /// - Returns: A ``ConnectedState`` carrying the active credential and

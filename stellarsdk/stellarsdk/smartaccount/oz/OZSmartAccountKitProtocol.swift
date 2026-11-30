@@ -242,6 +242,15 @@ internal protocol OZSmartAccountKitProtocol: AnyObject, Sendable {
     ///   - contractId: Smart account contract address.
     func setConnectedState(credentialId: String?, contractId: String)
 
+    /// Removes the stored session when it names this contract, and disconnects the kit when it
+    /// is connected to this contract. Any other connection and any other session stay untouched.
+    /// A failure to remove the stored session is dropped, so the error that led here reaches
+    /// the caller.
+    func dropRefusedWallet(contractId: String) async
+
+    /// Removes the stored session when it names this contract.
+    func removeSessionIfFor(contractId: String) async throws
+
     /// Signer manager bound to this kit. Exposed through the protocol so
     /// sibling managers and tests can resolve it without holding a typed
     /// reference to the kit's concrete class.

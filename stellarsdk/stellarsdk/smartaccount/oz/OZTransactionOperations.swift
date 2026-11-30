@@ -1040,23 +1040,25 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   - timeoutSeconds: Overall budget in seconds, measured against a
     ///     monotonic clock. Defaults to
     ///     ``OZConstants/rpcVisibilityTimeoutSeconds``.
+    /// - Returns: The instance entry that ended the wait.
     /// - Throws: ``SmartAccountTransactionException/Timeout`` when the contract
     ///   is not visible within `timeoutSeconds`;
     ///   ``SmartAccountValidationException/InvalidAddress`` when `contractId`
     ///   cannot be encoded into a ledger key; `CancellationError` when the
     ///   surrounding task is cancelled.
+    @discardableResult
     internal func waitForContractVisibleToRpc(
         contractId: String,
         pollIntervalMs: Int = OZConstants.rpcVisibilityPollIntervalMs,
         timeoutSeconds: Double = Double(OZConstants.rpcVisibilityTimeoutSeconds)
-    ) async throws {
+    ) async throws -> LedgerEntry {
         let ledgerKeyBase64 = try OZTransactionOperations.contractInstanceLedgerKey(
             contractId: contractId
         )
-        _ = try await pollUntilVisible(
+        return try await pollUntilVisible(
             pollIntervalMs: pollIntervalMs,
             timeoutSeconds: timeoutSeconds,
-            probe: { () -> PollOutcome<Void> in
+            probe: { () -> PollOutcome<LedgerEntry> in
                 switch await kit.sorobanServer.getLedgerEntries(
                     base64EncodedKeys: [ledgerKeyBase64]
                 ) {
@@ -1065,7 +1067,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                     // ledger carrying the deployed contract; an empty result is
                     // the structural "not visible yet" signal that drives another
                     // poll.
-                    return response.entries.isEmpty ? .notYetVisible : .visible(())
+                    return response.entries.first.map { .visible($0) } ?? .notYetVisible
                 case .failure(let error):
                     // Every RPC transport failure is a transient error retained
                     // as the eventual timeout cause; the not-visible signal is

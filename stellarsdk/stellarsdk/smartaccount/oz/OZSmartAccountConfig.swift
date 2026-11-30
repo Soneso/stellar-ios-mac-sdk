@@ -184,28 +184,37 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// Before it asks the first signer of an operation, the kit reads the WASM hash the
     /// wallet runs with one `getLedgerEntries` request, whose latest ledger also sets the
     /// signature expiration, and signs the digest this map gives for it. The built-in table
-    /// maps the stellar-accounts 0.8.0 build `c514d35e...` to
-    /// ``OZAuthDigestScheme/preimageV1``. An entry here takes precedence over it, so it can
-    /// also map that build to ``OZAuthDigestScheme/legacyConcat``. Every other hash signs
-    /// with ``OZAuthDigestScheme/legacyConcat``, as do a wallet whose executable is not a
-    /// WASM hash, an external reference included, and a wallet whose instance entry the RPC
-    /// does not return.
+    /// maps the builds `1b5f4534...` (stellar-contracts 1e513890) and `203e2970...`
+    /// (stellar-accounts 0.7.3) to the legacy digest and the stellar-accounts 0.8.0 build
+    /// `c514d35e...` to the preimage digest. An entry here takes precedence over it. A hash
+    /// in ``acceptedWasmHashes`` without an entry in either table is a configuration error.
     ///
-    /// Map each own build that implements ``OZAuthDigestScheme/preimageV1`` to it. Without
-    /// the entry, or with an entry that names the wrong scheme, the contract rejects the
-    /// authorization after the signers have signed, the passkey prompt included, and nothing
-    /// executes. A wallet whose executable is an external reference cannot be mapped,
-    /// because this map keys on WASM hashes. Defaults to an empty map.
+    /// Map each own build to the digest it implements and list its hash in
+    /// ``acceptedWasmHashes``. With an entry that names the wrong scheme, the contract rejects
+    /// the authorization after the signers have signed, the passkey prompt included, and
+    /// nothing executes.
     public let authDigestSchemes: [String: OZAuthDigestScheme]
 
-    /// ``authDigestSchemes`` with lowercase keys, merged over the built-in table.
-    private let authDigestSchemeTable: [String: OZAuthDigestScheme]
+    /// The account builds this kit connects to, as WASM hashes (64-character hex, any case).
+    /// The default is ``accountWasmHash`` alone. Every connect, a session restore included, and
+    /// every signing operation with an authorization entry of the smart account read the WASM
+    /// hash the smart account runs and refuse an account whose hash is not listed. The list must
+    /// contain ``accountWasmHash``, and every listed hash needs a digest scheme, from the
+    /// built-in table or from ``authDigestSchemes``. List the hash of each build the wallets of
+    /// the app run, an upgraded build included.
+    public let acceptedWasmHashes: [String]
 
-    /// Account WASM hashes (lowercase hex) whose digest scheme needs no configuration: the
-    /// stellar-accounts 0.8.0 build of `multisig-account-example` (Stellar CLI 28.1.0).
-    /// ``authDigestSchemes`` entries take precedence; every other hash signs with
-    /// ``OZAuthDigestScheme/legacyConcat``.
+    /// The digest scheme of each accepted WASM hash, keyed by the lowercase hash.
+    internal let acceptedCodeSchemes: [String: OZAuthDigestScheme]
+
+    /// Account WASM hashes (lowercase hex) whose digest scheme needs no configuration.
+    /// Configured ``authDigestSchemes`` entries take precedence.
     private static let knownAuthDigestSchemes: [String: OZAuthDigestScheme] = [
+        // stellar-contracts 1e513890 (Stellar CLI 27.0.0)
+        "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a": .legacyConcat,
+        // stellar-accounts 0.7.3 (Stellar CLI 27.0.0)
+        "203e2970d9fed24fb5fca2e0aeebb3c1e4648b76dd6601567178e6474c9fec6f": .legacyConcat,
+        // stellar-accounts 0.8.0 (Stellar CLI 28.1.0)
         "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1": .preimageV1
     ]
 
@@ -216,8 +225,10 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// - Throws: `SmartAccountConfigurationException.MissingConfig` for blank required strings;
     ///           `SmartAccountConfigurationException.InvalidConfig` for malformed `accountWasmHash`
     ///           or `webauthnVerifierAddress`, for an `authDigestSchemes` key that is not a
-    ///           64-character hex string, and for two `authDigestSchemes` keys that differ only
-    ///           in case and map to different schemes.
+    ///           64-character hex string, for two `authDigestSchemes` keys that differ only in
+    ///           case and map to different schemes, and for an `acceptedWasmHashes` list that is
+    ///           empty, holds an entry that is not a 64-character hex string, lacks
+    ///           `accountWasmHash`, or holds a hash without a digest scheme.
     public init(
         rpcUrl: String,
         networkPassphrase: String,
@@ -237,7 +248,8 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         defaultPolicies: [String: SCValXDR] = [:],
         useUpgradedAuth: Bool = true,
         useUpgradedAuthForWalletSigners: Bool = true,
-        authDigestSchemes: [String: OZAuthDigestScheme] = [:]
+        authDigestSchemes: [String: OZAuthDigestScheme] = [:],
+        acceptedWasmHashes: [String]? = nil
     ) throws {
         if rpcUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw SmartAccountConfigurationException.missingConfig(param: "rpcUrl")
@@ -282,6 +294,11 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         }
 
         let authDigestSchemeTable = try OZSmartAccountConfig.mergeAuthDigestSchemes(authDigestSchemes)
+        let accepted = try OZSmartAccountConfig.resolveAcceptedWasmHashes(
+            acceptedWasmHashes,
+            accountWasmHash: accountWasmHash,
+            schemeTable: authDigestSchemeTable
+        )
 
         self.rpcUrl = rpcUrl
         self.networkPassphrase = networkPassphrase
@@ -302,7 +319,8 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         self.useUpgradedAuth = useUpgradedAuth
         self.useUpgradedAuthForWalletSigners = useUpgradedAuthForWalletSigners
         self.authDigestSchemes = authDigestSchemes
-        self.authDigestSchemeTable = authDigestSchemeTable
+        self.acceptedWasmHashes = accepted.hashes
+        self.acceptedCodeSchemes = accepted.schemes
     }
 
     // MARK: - Static factories
@@ -388,13 +406,6 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         return OZIndexerClient.getDefaultUrl(networkPassphrase: networkPassphrase)
     }
 
-    /// Returns the digest scheme of the account build with the WASM hash `wasmHashHex`: the
-    /// ``authDigestSchemes`` entry, else the built-in entry, else
-    /// ``OZAuthDigestScheme/legacyConcat``.
-    internal func authDigestScheme(forWasmHashHex wasmHashHex: String) -> OZAuthDigestScheme {
-        return authDigestSchemeTable[wasmHashHex.lowercased()] ?? .legacyConcat
-    }
-
     // MARK: - Private helpers
 
     /// Merges `configured` with lowercase keys over the built-in table.
@@ -424,6 +435,66 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
             table[normalizedHash] = scheme
         }
         return table
+    }
+
+    /// Resolves the accepted list, lowercase and without duplicates, and the digest
+    /// scheme of each listed hash. Without `configured` the list is `accountWasmHash`
+    /// alone.
+    ///
+    /// - Throws: `SmartAccountConfigurationException.InvalidConfig` when `configured` is
+    ///   empty or holds a hash that is not a 64-character hex string, when the list lacks
+    ///   `accountWasmHash`, or when a listed hash has no digest scheme.
+    private static func resolveAcceptedWasmHashes(
+        _ configured: [String]?,
+        accountWasmHash: String,
+        schemeTable: [String: OZAuthDigestScheme]
+    ) throws -> (hashes: [String], schemes: [String: OZAuthDigestScheme]) {
+        let resolved: [String]
+        if let configured = configured {
+            if configured.isEmpty {
+                throw SmartAccountConfigurationException.invalidConfig(
+                    details: "acceptedWasmHashes must not be empty; omit it to accept only accountWasmHash"
+                )
+            }
+            var unique: [String] = []
+            var seen: Set<String> = []
+            for entry in configured {
+                if !isValidWasmHashHex(entry) {
+                    throw SmartAccountConfigurationException.invalidConfig(
+                        details: "acceptedWasmHashes entry must be a 64-character hex string (SHA-256 of WASM), got: \(entry)"
+                    )
+                }
+                let normalized = entry.lowercased()
+                if seen.insert(normalized).inserted {
+                    unique.append(normalized)
+                }
+            }
+            resolved = unique
+        } else {
+            resolved = [accountWasmHash.lowercased()]
+        }
+
+        // createWallet deploys accountWasmHash, so a list without it would
+        // refuse the wallets this kit creates.
+        let normalizedAccountHash = accountWasmHash.lowercased()
+        if !resolved.contains(normalizedAccountHash) {
+            throw SmartAccountConfigurationException.invalidConfig(
+                details: "acceptedWasmHashes must contain accountWasmHash (\(normalizedAccountHash))"
+            )
+        }
+
+        // A hash without a scheme would fail at the first signature, after the
+        // passkey prompt; the config fails at construction.
+        var schemes: [String: OZAuthDigestScheme] = [:]
+        for hash in resolved {
+            guard let scheme = schemeTable[hash] else {
+                throw SmartAccountConfigurationException.invalidConfig(
+                    details: "acceptedWasmHashes entry \(hash) has no digest scheme; add it to authDigestSchemes"
+                )
+            }
+            schemes[hash] = scheme
+        }
+        return (hashes: resolved, schemes: schemes)
     }
 
     /// Validates that the supplied string is exactly 64 hex characters.
@@ -483,6 +554,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         private var _useUpgradedAuth: Bool = true
         private var _useUpgradedAuthForWalletSigners: Bool = true
         private var _authDigestSchemes: [String: OZAuthDigestScheme] = [:]
+        private var _acceptedWasmHashes: [String]? = nil
 
         /// Initializes a new `Builder` with the four required configuration fields.
         ///
@@ -670,6 +742,19 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
             return self
         }
 
+        /// Sets the account builds the kit connects to. See
+        /// ``OZSmartAccountConfig/acceptedWasmHashes``. Pass `nil` to accept only
+        /// `accountWasmHash`.
+        ///
+        /// - Parameter value: Account WASM hashes (64-character hex, any case), or `nil` to
+        ///   accept only `accountWasmHash`.
+        /// - Returns: `self` for chaining.
+        @discardableResult
+        public func acceptedWasmHashes(_ value: [String]?) -> Builder {
+            _acceptedWasmHashes = value
+            return self
+        }
+
         /// Builds the `OZSmartAccountConfig`.
         ///
         /// - Returns: A new `OZSmartAccountConfig` instance.
@@ -694,7 +779,8 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
                 defaultPolicies: _defaultPolicies,
                 useUpgradedAuth: _useUpgradedAuth,
                 useUpgradedAuthForWalletSigners: _useUpgradedAuthForWalletSigners,
-                authDigestSchemes: _authDigestSchemes
+                authDigestSchemes: _authDigestSchemes,
+                acceptedWasmHashes: _acceptedWasmHashes
             )
         }
     }
@@ -725,7 +811,8 @@ extension OZSmartAccountConfig: Equatable {
               lhs.maxContextRuleScanId == rhs.maxContextRuleScanId,
               lhs.useUpgradedAuth == rhs.useUpgradedAuth,
               lhs.useUpgradedAuthForWalletSigners == rhs.useUpgradedAuthForWalletSigners,
-              lhs.authDigestSchemes == rhs.authDigestSchemes
+              lhs.authDigestSchemes == rhs.authDigestSchemes,
+              lhs.acceptedWasmHashes == rhs.acceptedWasmHashes
         else {
             return false
         }
@@ -764,6 +851,7 @@ extension OZSmartAccountConfig: Equatable {
         hasher.combine(useUpgradedAuth)
         hasher.combine(useUpgradedAuthForWalletSigners)
         hasher.combine(authDigestSchemes)
+        hasher.combine(acceptedWasmHashes)
         hasher.combine(deployerKeypair?.accountId)
         if storage is OZInMemoryStorageAdapter {
             hasher.combine(OZInMemoryStorageAdapter.sharedTypeHashTag)

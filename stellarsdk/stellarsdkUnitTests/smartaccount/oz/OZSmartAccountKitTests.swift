@@ -78,7 +78,7 @@ final class OZSmartAccountKitTests: XCTestCase {
 
     private let validRpcUrl = "https://soroban-testnet.stellar.org"
     private let validPassphrase = Network.testnet.passphrase
-    private let validWasmHash = "a" + String(repeating: "0", count: 63)
+    private let validWasmHash = "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a"
     private let validVerifier = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
     private let testCredentialId = "test-credential-id"
     private let testContractId = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"

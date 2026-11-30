@@ -57,7 +57,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractId
         )
     }
@@ -1013,7 +1013,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
             let config = try OZSmartAccountConfig.builder(
                 rpcUrl: "http://127.0.0.1:1",
                 networkPassphrase: Network.testnet.passphrase,
-                accountWasmHash: "a" + String(repeating: "0", count: 63),
+                accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
                 webauthnVerifierAddress: validContractId
             )
             .externalWallet(FakeCanSignWalletAdapter(address: muxed))
@@ -1042,7 +1042,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig.builder(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractId
         )
         .externalWallet(walletAdapter)
@@ -1125,7 +1125,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig.builder(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractId
         )
         .externalEd25519Adapter(ed25519Adapter)
@@ -2270,18 +2270,20 @@ extension OZMultiSignerManagerTests {
         contractId: String? = nil,
         signatureExpirationLedgers: Int = StellarProtocolConstants.ledgersPerHour,
         externalWallet: OZExternalWalletAdapter? = nil,
-        useUpgradedAuthForWalletSigners: Bool = true
+        useUpgradedAuthForWalletSigners: Bool = true,
+        acceptedWasmHashes: [String]? = nil
     ) throws -> (MockOZSmartAccountKit, OZMultiSignerManager) {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: pipelineContractId,
             deployerKeypair: deployer,
             signatureExpirationLedgers: signatureExpirationLedgers,
             webauthnProvider: provider,
             externalWallet: externalWallet,
-            useUpgradedAuthForWalletSigners: useUpgradedAuthForWalletSigners
+            useUpgradedAuthForWalletSigners: useUpgradedAuthForWalletSigners,
+            acceptedWasmHashes: acceptedWasmHashes
         )
         let liveServer = MockSorobanServer.makeMockedSorobanServer()
         let kit = MockOZSmartAccountKit(config: config, sorobanServer: liveServer)
@@ -2587,7 +2589,7 @@ extension OZMultiSignerManagerTests {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: pipelineContractId,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -2675,7 +2677,7 @@ extension OZMultiSignerManagerTests {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: pipelineContractId,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -4143,10 +4145,16 @@ extension OZMultiSignerManagerTests {
     private func digestKit(
         script: MockSorobanServerScript,
         ed25519Adapter: OZRecordingEd25519Adapter? = nil,
-        walletAdapter: OZRecordingWalletAdapter? = nil
+        walletAdapter: OZRecordingWalletAdapter? = nil,
+        acceptedWasmHashes: [String]? = nil
     ) throws -> (MockOZSmartAccountKit, OZMultiSignerManager, KeyPair) {
         let deployer = try KeyPair.generateRandomKeyPair()
-        let (kit, manager) = try scriptedKit(script: script, deployer: deployer, externalWallet: walletAdapter)
+        let (kit, manager) = try scriptedKit(
+            script: script,
+            deployer: deployer,
+            externalWallet: walletAdapter,
+            acceptedWasmHashes: acceptedWasmHashes
+        )
         kit.externalSignersOverride = OZExternalSignerManager(
             networkPassphrase: Network.testnet.passphrase,
             walletAdapter: walletAdapter,
@@ -4199,7 +4207,10 @@ extension OZMultiSignerManagerTests {
         )
     }
 
-    private func ed25519Digest(executable: ContractExecutableXDR) async throws -> (Data, Data, MockSorobanServerScript) {
+    private func ed25519Digest(
+        executable: ContractExecutableXDR,
+        acceptedWasmHashes: [String]? = nil
+    ) async throws -> (Data, Data, MockSorobanServerScript) {
         let script = MockSorobanServerScript()
         MockSorobanServer.activate(script: script)
         defer {
@@ -4207,7 +4218,11 @@ extension OZMultiSignerManagerTests {
             MockURLProtocol.reset()
         }
         let adapter = try OZRecordingEd25519Adapter()
-        let (_, manager, _) = try digestKit(script: script, ed25519Adapter: adapter)
+        let (_, manager, _) = try digestKit(
+            script: script,
+            ed25519Adapter: adapter,
+            acceptedWasmHashes: acceptedWasmHashes
+        )
         let entry = try smartAccountEntry()
         script.enqueueSimulate(authEntries: [entry])
         try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: executable, latestLedger: digestLedger)
@@ -4231,7 +4246,11 @@ extension OZMultiSignerManagerTests {
             MockURLProtocol.reset()
         }
         let adapter = try OZRecordingEd25519Adapter()
-        let (kit, manager, _) = try digestKit(script: script, ed25519Adapter: adapter)
+        let (kit, manager, _) = try digestKit(
+            script: script,
+            ed25519Adapter: adapter,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        )
         let stub = try XCTUnwrap(kit.contextRuleManagerProtocol as? StubContextRuleManager)
         stub.resolveContextRuleIdsResult = [0]
         let entry = try smartAccountEntry()
@@ -4258,7 +4277,10 @@ extension OZMultiSignerManagerTests {
     }
 
     func test_submitWithMultipleSigners_ed25519Signer_v08Wallet_signsThePreimageDigest() async throws {
-        let (digest, payload, script) = try await ed25519Digest(executable: OZAuthDigestWasm.v080)
+        let (digest, payload, script) = try await ed25519Digest(
+            executable: OZAuthDigestWasm.v080,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        )
 
         XCTAssertEqual(
             digest,
@@ -4273,7 +4295,7 @@ extension OZMultiSignerManagerTests {
     }
 
     func test_submitWithMultipleSigners_ed25519Signer_legacyWallet_signsTheLegacyDigest() async throws {
-        let (digest, payload, script) = try await ed25519Digest(executable: OZAuthDigestWasm.unmapped)
+        let (digest, payload, script) = try await ed25519Digest(executable: OZAuthDigestWasm.defaultLegacy)
 
         XCTAssertEqual(
             digest,
@@ -4283,7 +4305,10 @@ extension OZMultiSignerManagerTests {
         XCTAssertEqual(script.getLatestLedgerCallCount, 0)
     }
 
-    private func delegatedCheckAuthArgs(executable: ContractExecutableXDR) async throws -> ([SCValXDR], Data) {
+    private func delegatedCheckAuthArgs(
+        executable: ContractExecutableXDR,
+        acceptedWasmHashes: [String]? = nil
+    ) async throws -> ([SCValXDR], Data) {
         let script = MockSorobanServerScript()
         MockSorobanServer.activate(script: script)
         defer {
@@ -4291,7 +4316,11 @@ extension OZMultiSignerManagerTests {
             MockURLProtocol.reset()
         }
         let adapter = try OZRecordingWalletAdapter()
-        let (_, manager, _) = try digestKit(script: script, walletAdapter: adapter)
+        let (_, manager, _) = try digestKit(
+            script: script,
+            walletAdapter: adapter,
+            acceptedWasmHashes: acceptedWasmHashes
+        )
         let entry = try smartAccountEntry()
         script.enqueueSimulate(authEntries: [entry])
         try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: executable, latestLedger: digestLedger)
@@ -4305,7 +4334,10 @@ extension OZMultiSignerManagerTests {
     }
 
     func test_submitWithMultipleSigners_delegatedSigner_v08Wallet_authorizesThePreimage() async throws {
-        let (args, payload) = try await delegatedCheckAuthArgs(executable: OZAuthDigestWasm.v080)
+        let (args, payload) = try await delegatedCheckAuthArgs(
+            executable: OZAuthDigestWasm.v080,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        )
 
         XCTAssertEqual(
             try args.map { try OZIndependentAuthDigest.xdr($0) },
@@ -4320,7 +4352,7 @@ extension OZMultiSignerManagerTests {
     }
 
     func test_submitWithMultipleSigners_delegatedSigner_legacyWallet_authorizesTheDigestBytes() async throws {
-        let (args, payload) = try await delegatedCheckAuthArgs(executable: OZAuthDigestWasm.unmapped)
+        let (args, payload) = try await delegatedCheckAuthArgs(executable: OZAuthDigestWasm.defaultLegacy)
 
         XCTAssertEqual(
             try args.map { try OZIndependentAuthDigest.xdr($0) },
@@ -4328,6 +4360,39 @@ extension OZMultiSignerManagerTests {
                 .bytes(try OZIndependentAuthDigest.legacyDigest(signaturePayload: payload, contextRuleIds: digestRuleIds))
             )]
         )
+    }
+
+    func test_submitWithMultipleSigners_mappedButUnlistedBuild_throwsCodeNotAcceptedAndAsksNoSigner() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let ed25519Adapter = try OZRecordingEd25519Adapter()
+        let (kit, manager, _) = try digestKit(script: script, ed25519Adapter: ed25519Adapter)
+        let walletOps = OZWalletOperations(kit: kit)
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: OZAuthDigestWasm.defaultLegacy)
+        _ = try await walletOps.connectToContract(contractId: pipelineContractId)
+
+        script.enqueueSimulate(authEntries: [try smartAccountEntry()])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: OZAuthDigestWasm.v080, latestLedger: digestLedger)
+
+        do {
+            _ = try await manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [.ed25519(verifierAddress: pipelineTargetContract, publicKey: ed25519Adapter.publicKey)],
+                resolveContextRuleIds: { [digestRuleIds] _, _ in digestRuleIds }
+            )
+            XCTFail("expected SmartAccountWalletException.CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.code.code, 2005)
+            XCTAssertEqual(error.contractId, pipelineContractId)
+            XCTAssertEqual(error.actualWasmHash, OZAuthDigestWasm.v080Hex)
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
+        XCTAssertEqual(ed25519Adapter.digests.count, 0)
     }
 
     func test_submitWithMultipleSigners_foreignEntryFirst_instanceReadFails_noSignerIsAsked() async throws {

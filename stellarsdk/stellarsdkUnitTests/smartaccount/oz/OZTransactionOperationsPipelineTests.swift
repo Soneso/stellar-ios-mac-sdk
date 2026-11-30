@@ -52,7 +52,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployerKeypair,
             webauthnProvider: webauthnProvider
@@ -108,7 +108,9 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
 
     private func buildPipelineHarness(
         relayer: OZRelayerClient? = nil,
-        useUpgradedAuth: Bool = true
+        useUpgradedAuth: Bool = true,
+        authDigestSchemes: [String: OZAuthDigestScheme] = [:],
+        acceptedWasmHashes: [String]? = nil
     ) async throws -> PipelineHarness {
         let provider = RecordingWebAuthnProvider()
         let deployer = try deterministicDeployer()
@@ -116,12 +118,14 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
             webauthnProvider: provider,
             storage: storage,
-            useUpgradedAuth: useUpgradedAuth
+            useUpgradedAuth: useUpgradedAuth,
+            authDigestSchemes: authDigestSchemes,
+            acceptedWasmHashes: acceptedWasmHashes
         )
         let liveServer = MockSorobanServer.makeMockedSorobanServer()
         let kit = MockOZSmartAccountKit(
@@ -502,7 +506,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             webauthnProvider: provider,
             storage: storage
@@ -534,7 +538,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             webauthnProvider: provider
         )
@@ -611,7 +615,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             webauthnProvider: provider,
             storage: storage
@@ -673,7 +677,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -1558,7 +1562,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             webauthnProvider: provider
         )
@@ -1590,7 +1594,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: try deterministicDeployer(),
             webauthnProvider: provider,
@@ -1662,7 +1666,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -1735,7 +1739,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -1790,7 +1794,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -1837,7 +1841,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -2424,7 +2428,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: try deterministicDeployer(),
             webauthnProvider: provider
@@ -2496,7 +2500,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: try deterministicDeployer(),
             webauthnProvider: provider
@@ -2555,7 +2559,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
             storage: storage
@@ -2609,7 +2613,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
             webauthnProvider: provider
@@ -2856,7 +2860,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -4312,7 +4316,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             webauthnProvider: provider
         )
@@ -4451,9 +4455,14 @@ extension OZTransactionOperationsPipelineTests {
 
     private func challenge(
         executable: ContractExecutableXDR,
+        authDigestSchemes: [String: OZAuthDigestScheme] = [:],
+        acceptedWasmHashes: [String]? = nil,
         call: ((PipelineHarness) async throws -> OZTransactionResult)? = nil
     ) async throws -> (Data, Data) {
-        let h = try await buildPipelineHarness()
+        let h = try await buildPipelineHarness(
+            authDigestSchemes: authDigestSchemes,
+            acceptedWasmHashes: acceptedWasmHashes
+        )
         let entry = try scriptUntilSigning(h)
         try script.setWalletInstanceResponse(contractId: contractA, executable: executable, latestLedger: 1000)
         h.provider.enqueueAuthenticate(
@@ -4488,7 +4497,10 @@ extension OZTransactionOperationsPipelineTests {
     }
 
     func test_submit_v08Wallet_challengeIsThePreimageDigest() async throws {
-        let (challenge, payload) = try await challenge(executable: OZAuthDigestWasm.v080)
+        let (challenge, payload) = try await challenge(
+            executable: OZAuthDigestWasm.v080,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        )
         XCTAssertEqual(
             challenge,
             try OZIndependentAuthDigest.preimageDigest(account: contractA, signaturePayload: payload, contextRuleIds: digestRuleIds)
@@ -4496,10 +4508,35 @@ extension OZTransactionOperationsPipelineTests {
     }
 
     func test_submit_legacyWallet_challengeIsTheLegacyDigest() async throws {
-        let (challenge, payload) = try await challenge(executable: OZAuthDigestWasm.unmapped)
+        let (challenge, payload) = try await challenge(executable: OZAuthDigestWasm.defaultLegacy)
         XCTAssertEqual(
             challenge,
             try OZIndependentAuthDigest.legacyDigest(signaturePayload: payload, contextRuleIds: digestRuleIds)
+        )
+    }
+
+    func test_submit_v073ListedBuild_challengeIsTheLegacyDigest() async throws {
+        let (v073Challenge, v073Payload) = try await challenge(
+            executable: OZAuthDigestWasm.v073,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v073Hex]
+        )
+        XCTAssertEqual(
+            v073Challenge,
+            try OZIndependentAuthDigest.legacyDigest(signaturePayload: v073Payload, contextRuleIds: digestRuleIds)
+        )
+    }
+
+    func test_submit_ownListedPreimageBuild_challengeIsThePreimageDigest() async throws {
+        let ownHex = String(repeating: "cd", count: 32)
+        let ownExecutable = ContractExecutableXDR.wasm(WrappedData32(try Data(base16Encoded: ownHex)))
+        let (ownChallenge, ownPayload) = try await challenge(
+            executable: ownExecutable,
+            authDigestSchemes: [ownHex: .preimageV1],
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, ownHex]
+        )
+        XCTAssertEqual(
+            ownChallenge,
+            try OZIndependentAuthDigest.preimageDigest(account: contractA, signaturePayload: ownPayload, contextRuleIds: digestRuleIds)
         )
     }
 
@@ -4520,6 +4557,106 @@ extension OZTransactionOperationsPipelineTests {
         XCTAssertEqual(h.provider.authenticateCalls.count, 0)
         XCTAssertEqual(script.simulateCallCount, 1)
         XCTAssertEqual(script.getLatestLedgerCallCount, 0)
+    }
+
+    func test_submit_missingInstanceEntry_throwsSigningFailedAndAsksNoPasskey() async throws {
+        let h = try await buildPipelineHarness()
+        _ = try scriptUntilSigning(h)
+        try script.setWalletInstanceRead(
+            contractId: contractA,
+            payload: OZPipelineFixtures.emptyGetLedgerEntriesResponse(latestLedger: 1000)
+        )
+        h.provider.enqueueAuthenticate(
+            RecordingWebAuthnFixtures.authenticationResult(credentialId: try Data(base64URLEncoded: credentialIdB64Url))
+        )
+        script.enqueueSimulate(authEntries: [], minResourceFee: 200)
+        script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "missing-entry-hash")
+        script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1001)
+
+        do {
+            _ = try await h.txOps.submit(hostFunction: try digestHostFunction(), auth: [])
+            XCTFail("expected SmartAccountTransactionException.SigningFailed")
+        } catch let error as SmartAccountTransactionException.SigningFailed {
+            XCTAssertTrue(
+                error.message.contains("Smart account \(contractA) has no contract instance entry, so its code cannot be checked before signing"),
+                "unexpected message: \(error.message)"
+            )
+        }
+        XCTAssertEqual(h.provider.authenticateCalls.count, 0)
+    }
+
+    func test_submit_unacceptedWasmHash_throwsWalletExceptionAndAsksNoPasskey() async throws {
+        let h = try await buildPipelineHarness()
+        _ = try scriptUntilSigning(h)
+        try script.setWalletInstanceResponse(
+            contractId: contractA,
+            executable: .wasm(WrappedData32(Data(repeating: 0xff, count: 32))),
+            latestLedger: 1000
+        )
+        h.provider.enqueueAuthenticate(
+            RecordingWebAuthnFixtures.authenticationResult(credentialId: try Data(base64URLEncoded: credentialIdB64Url))
+        )
+        script.enqueueSimulate(authEntries: [], minResourceFee: 200)
+        script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "unaccepted-hash")
+        script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1001)
+
+        do {
+            _ = try await h.txOps.submit(hostFunction: try digestHostFunction(), auth: [])
+            XCTFail("expected SmartAccountWalletException.CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.contractId, contractA)
+            XCTAssertEqual(error.actualWasmHash, String(repeating: "f", count: 64))
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
+        XCTAssertEqual(h.provider.authenticateCalls.count, 0)
+    }
+
+    func test_submit_nonWasmExecutable_throwsCodeNotAcceptedAndAsksNoPasskey() async throws {
+        let externalRef = ContractExecutableExternalRefXDR(
+            executableOwner: try SCAddressXDR(contractId: contractB),
+            tag: "v1"
+        )
+        for executable in [ContractExecutableXDR.token, .externalRef(externalRef)] {
+            let h = try await buildPipelineHarness()
+            _ = try scriptUntilSigning(h)
+            try script.setWalletInstanceResponse(contractId: contractA, executable: executable, latestLedger: 1000)
+
+            do {
+                _ = try await h.txOps.submit(hostFunction: try digestHostFunction(), auth: [])
+                XCTFail("expected CodeNotAccepted")
+            } catch let error as SmartAccountWalletException.CodeNotAccepted {
+                XCTAssertEqual(error.code, .walletCodeNotAccepted)
+                XCTAssertEqual(error.contractId, contractA)
+                XCTAssertNil(error.actualWasmHash)
+                XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+            }
+            XCTAssertEqual(h.provider.authenticateCalls.count, 0)
+        }
+    }
+
+    func test_submit_mappedButUnlistedBuild_throwsCodeNotAcceptedAndAsksNoPasskey() async throws {
+        let h = try await buildPipelineHarness()
+        let walletOps = OZWalletOperations(kit: h.kit)
+        try script.setWalletInstanceResponse(contractId: contractA, executable: OZAuthDigestWasm.defaultLegacy)
+        _ = try await walletOps.connectWallet(
+            options: OZConnectWalletOptions(credentialId: credentialIdB64Url, contractId: contractA)
+        )
+
+        _ = try scriptUntilSigning(h)
+        try script.setWalletInstanceResponse(contractId: contractA, executable: OZAuthDigestWasm.v080, latestLedger: 1000)
+
+        do {
+            _ = try await h.txOps.submit(hostFunction: try digestHostFunction(), auth: [])
+            XCTFail("expected SmartAccountWalletException.CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.code.code, 2005)
+            XCTAssertEqual(error.contractId, contractA)
+            XCTAssertEqual(error.actualWasmHash, OZAuthDigestWasm.v080Hex)
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
+        XCTAssertEqual(h.provider.authenticateCalls.count, 0)
     }
 
     func test_submit_latestLedgerOutsideUInt32OrOverflowing_asksNoPasskey() async throws {
@@ -4570,7 +4707,10 @@ extension OZTransactionOperationsPipelineTests {
         line: UInt = #line,
         _ call: @escaping (PipelineHarness, @escaping OZResolveContextRuleIds) async throws -> OZTransactionResult
     ) async throws {
-        let (boundChallenge, payload) = try await self.challenge(executable: OZAuthDigestWasm.v080) { h in
+        let (boundChallenge, payload) = try await self.challenge(
+            executable: OZAuthDigestWasm.v080,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        ) { h in
             try await call(h) { _, _ in [42] }
         }
         XCTAssertEqual(
