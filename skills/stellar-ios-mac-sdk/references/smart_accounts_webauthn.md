@@ -54,6 +54,8 @@ let config = try OZSmartAccountConfig(
 )
 ```
 
+The build in `accountWasmHash` needs a digest scheme from the built-in table or from `authDigestSchemes`; see [Accepted account code](./smart_accounts.md#accepted-account-code).
+
 The direct throwing initializer is the primary path; the two inject points are `webauthnProvider:` (`WebAuthnProvider? = nil`) and `storage:` (`OZStorageAdapter = OZInMemoryStorageAdapter()`). `OZSmartAccountConfig.builder(...)` is a fluent alternative with identical validation if you prefer chaining.
 
 `webauthnProvider` is **optional** in the config (`WebAuthnProvider?`). A provider is required for any flow that creates or signs with a passkey (wallet creation, transaction signing, signer changes). Read-only flows do not need one. `storage` is **non-optional** and defaults to `OZInMemoryStorageAdapter()` when not supplied — fine for tests, never for production.

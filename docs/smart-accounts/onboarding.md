@@ -306,11 +306,14 @@ The WebAuthn verifier contract address is a required configuration parameter:
 ```swift
 import stellarsdk
 
+// This account build checks the legacy digest and has no entry in the
+// built-in digest scheme table.
 let config = try OZSmartAccountConfig(
     rpcUrl: "https://soroban-testnet.stellar.org",
     networkPassphrase: Network.testnet.passphrase,
     accountWasmHash: "86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28",
-    webauthnVerifierAddress: "CB26VN37RCVNTHJZDEPK6IRO2MMTS3Z2IEO5JD5BINY2OOJ5KKJG7NKY"  // the deployed WebAuthn verifier contract
+    webauthnVerifierAddress: "CB26VN37RCVNTHJZDEPK6IRO2MMTS3Z2IEO5JD5BINY2OOJ5KKJG7NKY",  // the deployed WebAuthn verifier contract
+    authDigestSchemes: ["86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28": .legacyConcat]
 )
 ```
 
@@ -388,9 +391,9 @@ App builds tx --> SDK simulates --> Passkey signs auth entry --> SDK assembles t
 ### Reconnecting
 
 1. On app relaunch, the app calls `connectWallet()` with default options. The SDK checks for a saved session in the `OZStorageAdapter` (a platform-specific interface for persisting credentials and session data, covered in the [SDK guide](README.md)).
-2. If a valid (non-expired) session exists, the wallet is silently reconnected. No biometric prompt is shown. The SDK loads the credential ID and contract ID from the session and returns `OZConnectWalletResult.connected(...)` with `restoredFromSession: true`. Sessions last 7 days by default, configurable via `sessionExpiryMs` in `OZSmartAccountConfig`.
+2. If a valid (non-expired) session exists, the wallet is silently reconnected. No biometric prompt is shown. The SDK loads the credential ID and contract ID from the session and returns `OZConnectWalletResult.connected(...)` with `restoredFromSession: true`. Sessions last 7 days by default, configurable via `sessionExpiryMs` in `OZSmartAccountConfig`. When the wallet runs a build that is not in `acceptedWasmHashes`, the SDK clears the session and continues as in step 3 (see [Accepted account code](README.md#accepted-account-code)).
 3. If no session exists or it has expired, `connectWallet()` returns `nil`. The app can then show a "Connect" button and call `connectWallet(options: OZConnectWalletOptions(prompt: true))` when the user taps it, which triggers a WebAuthn biometric prompt.
-4. After authentication, the SDK runs a storage → derivation → indexer cascade to resolve the contract address and verifies it exists on-chain. If the indexer reports the passkey on multiple contracts, the SDK returns `OZConnectWalletResult.ambiguous(credentialId:candidates:)` so the app can let the user pick (see the [SDK guide](README.md#reconnecting-to-an-existing-wallet) for the picker pattern).
+4. After authentication, the SDK runs a storage → derivation → indexer cascade to resolve the contract address and verifies it exists on-chain. A wallet that runs a build outside `acceptedWasmHashes` throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects. If the indexer reports the passkey on multiple contracts, the SDK returns `OZConnectWalletResult.ambiguous(credentialId:candidates:)` so the app can let the user pick (see the [SDK guide](README.md#reconnecting-to-an-existing-wallet) for the picker pattern).
 
 ---
 

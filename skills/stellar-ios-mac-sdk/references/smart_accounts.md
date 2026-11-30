@@ -117,7 +117,8 @@ Public types live under two source areas: a protocol-agnostic `core` layer (sign
 | `maxContextRuleScanId` | `UInt32` | `50` | Highest context-rule ID to scan when listing |
 | `useUpgradedAuth` | `Bool` | `true` | Credential arm for the kit's internal simulations and the `fundWallet` source-account conversion (`true` = protocol-27 `ADDRESS_V2`). `false` is the legacy opt-out for relayers that parse auth XDR with pre-protocol-27 schemas. Does NOT affect delegated wallet entries |
 | `useUpgradedAuthForWalletSigners` | `Bool` | `true` | Credential arm for delegated external-wallet auth entries (`OZSelectedSigner.wallet`). `false` is the legacy opt-out for wallet software that cannot sign the address-bound preimage. Independent of `useUpgradedAuth` |
-| `authDigestSchemes` | `[String: OZAuthDigestScheme]` | `[:]` | Account WASM hash (64 hex chars, any case) to the digest its `__check_auth` checks. Built in: `c514d35e...` (stellar-accounts 0.8.0) to `.preimageV1`, which an entry overrides; other hashes sign `.legacyConcat` (0.7). Map each own 0.8 build, or the contract rejects every authorization after the signers have signed. Throws `SmartAccountConfigurationException.InvalidConfig` for a key that is not 64 hex chars, or for two case variants of one key with different schemes |
+| `authDigestSchemes` | `[String: OZAuthDigestScheme]` | `[:]` | Account WASM hash (64 hex chars, any case) to the digest its `__check_auth` checks. An entry overrides the built-in table of three builds (see [Accepted account code](#accepted-account-code)). Every hash in `acceptedWasmHashes` needs a scheme from one of the two. With a wrong scheme the contract rejects every authorization after the signers have signed. Throws `SmartAccountConfigurationException.InvalidConfig` for a key that is not 64 hex chars, or for two case variants of one key with different schemes |
+| `acceptedWasmHashes` | `[String]?` | `nil` (`accountWasmHash` alone) | Account builds the kit connects to and signs for, as WASM hashes (64 hex chars, any case). The property holds the applied list: lowercase, without duplicates, in list order. Throws `SmartAccountConfigurationException.InvalidConfig` for an empty list, an entry that is not 64 hex chars, a list without `accountWasmHash`, or a hash without a digest scheme. See [Accepted account code](#accepted-account-code) |
 
 > **The default `OZInMemoryStorageAdapter` is tests-only.** It holds credentials in process memory; they are lost when the process exits, and the on-chain smart account becomes unreachable. Production apps pass a persistent adapter (`OZKeychainStorageAdapter` on Apple platforms). See [smart_accounts_webauthn.md](./smart_accounts_webauthn.md).
 
@@ -126,7 +127,11 @@ Public types live under two source areas: a protocol-agnostic `core` layer (sign
 The direct throwing memberwise initializer is the idiomatic in-app path. It is the single place that surfaces every optional field — including `relayerUrl`, `indexerUrl`, `externalWallet`, `externalEd25519Adapter`, and `maxContextRuleScanId`. It `throws SmartAccountConfigurationException` on invalid input.
 
 ```swift
+import stellarsdk
+
 // myWebAuthnProvider, myWalletAdapter, myEd25519Adapter, myHardwareAdapter: your adapter implementations
+// accountWasmHash: a build that checks the legacy digest and is not in the built-in table,
+// so authDigestSchemes maps it
 let config = try OZSmartAccountConfig(
     rpcUrl: "https://soroban-testnet.stellar.org",
     networkPassphrase: Network.testnet.passphrase,
@@ -140,7 +145,8 @@ let config = try OZSmartAccountConfig(
     externalEd25519Adapter: myEd25519Adapter,         // optional: Ed25519 adapter custody
     maxContextRuleScanId: 50,                         // optional: highest context-rule ID to scan
     useUpgradedAuth: true,                            // default: ADDRESS_V2 for simulations + fundWallet
-    useUpgradedAuthForWalletSigners: true             // default: ADDRESS_V2 for delegated wallet entries
+    useUpgradedAuthForWalletSigners: true,            // default: ADDRESS_V2 for delegated wallet entries
+    authDigestSchemes: ["86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28": .legacyConcat]
 )
 ```
 
@@ -149,12 +155,19 @@ let config = try OZSmartAccountConfig(
 `OZSmartAccountConfig.builder(...)` is a fluent alternative — `build()` calls the same validated, throwing initializer. Use it when chaining reads more clearly than a long argument list.
 
 ```swift
+import stellarsdk
+
+// myWebAuthnProvider: your WebAuthnProvider implementation
 let config = try OZSmartAccountConfig.builder(
     rpcUrl: "https://soroban-testnet.stellar.org",
     networkPassphrase: Network.testnet.passphrase,
     accountWasmHash: "86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28",
     webauthnVerifierAddress: "CB26VN37RCVNTHJZDEPK6IRO2MMTS3Z2IEO5JD5BINY2OOJ5KKJG7NKY"
-).webauthnProvider(myWebAuthnProvider).storage(OZKeychainStorageAdapter()).build()
+)
+    .authDigestSchemes(["86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28": .legacyConcat])
+    .webauthnProvider(myWebAuthnProvider)
+    .storage(OZKeychainStorageAdapter())
+    .build()
 ```
 
 Legacy compatibility setters (both default to `true`; set `false` only for pre-protocol-27 peers):
@@ -173,6 +186,52 @@ print(defaultDeployer.accountId)   // always the same G-address
 ```
 
 When `deployerKeypair` is `nil`, this default is used automatically. See [Deployer Details](#deployer-details).
+
+### Accepted account code
+
+The WASM hash of a smart account's instance names the code it runs. The kit signs with that code's digest scheme and trusts its `__check_auth`, so it connects to and signs for only the builds in `acceptedWasmHashes`. The default is `accountWasmHash` alone; an explicit list contains `accountWasmHash`. A connect to an existing wallet that runs other code fails before the kit connects, and the kit asks no signer for such a wallet.
+
+Every accepted hash, `accountWasmHash` included, needs a digest scheme: from the built-in table or from `authDigestSchemes`. There is no default scheme.
+
+| WASM hash | Build | Scheme |
+|-----------|-------|--------|
+| `1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a` | stellar-contracts 1e513890 | `.legacyConcat` |
+| `203e2970d9fed24fb5fca2e0aeebb3c1e4648b76dd6601567178e6474c9fec6f` | stellar-accounts 0.7.3 | `.legacyConcat` |
+| `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1` | stellar-accounts 0.8.0 | `.preimageV1` |
+
+```swift
+import stellarsdk
+
+// WRONG: acceptedWasmHashes lists 86b49fe0... without an authDigestSchemes entry. The initializer throws
+//        SmartAccountConfigurationException.InvalidConfig with "Invalid configuration: acceptedWasmHashes
+//        entry <hash in lowercase> has no digest scheme; add it to authDigestSchemes"
+// CORRECT: map every listed build that the built-in table lacks
+let config = try OZSmartAccountConfig(
+    rpcUrl: "https://soroban-testnet.stellar.org",
+    networkPassphrase: Network.testnet.passphrase,
+    accountWasmHash: "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",  // built in: .preimageV1
+    webauthnVerifierAddress: "CB26VN37RCVNTHJZDEPK6IRO2MMTS3Z2IEO5JD5BINY2OOJ5KKJG7NKY",
+    authDigestSchemes: ["86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28": .legacyConcat],
+    acceptedWasmHashes: [
+        "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",  // the build createWallet deploys
+        "86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28"   // wallets created with an earlier build
+    ]
+)
+```
+
+A refused wallet throws `SmartAccountWalletException.CodeNotAccepted` (code 2005). Do not retry: show the user that the wallet runs code the app does not know. If you upgraded the wallets on purpose, add the hash from `actualWasmHash` to `acceptedWasmHashes` and map an own build in `authDigestSchemes`.
+
+```swift
+import stellarsdk
+
+// kit: an OZSmartAccountKit whose config has a webauthnProvider (see the initializer example)
+do {
+    _ = try await kit.walletOperations.connectWallet(options: OZConnectWalletOptions(prompt: true))
+} catch let e as SmartAccountWalletException.CodeNotAccepted {
+    // Not retryable. actualWasmHash is nil when the account runs no WASM code.
+    print("Wallet code not accepted: \(e.actualWasmHash ?? "no WASM code")")
+}
+```
 
 ---
 
@@ -376,6 +435,8 @@ The credential must already exist in storage with a valid `publicKey` and `contr
 
 `createWallet` and `deployPendingCredential` throw from `WebAuthnException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `SmartAccountCredentialException`, or `SmartAccountStorageException`. See [Error Handling](#error-handling).
 
+Both set the connected state and save the session before the deployment. With `autoSubmit` and `autoFund` they check the code of the deployed wallet: a build outside `acceptedWasmHashes` throws `SmartAccountWalletException.CodeNotAccepted`, and the kit disconnects from the new wallet and removes its session.
+
 ### WebAuthn provider required
 
 ```swift
@@ -462,6 +523,8 @@ case .ambiguous:
 }
 ```
 
+A restore of a wallet whose code is not in `acceptedWasmHashes` does not throw. It clears that session and continues as for a wallet that is not on-chain: `nil` here, the passkey prompt with `prompt: true`. A connection the kit holds to another wallet stays.
+
 ### Phase 2: user taps Connect
 
 ```swift
@@ -521,9 +584,11 @@ When `credentialId` is provided (or after a WebAuthn prompt) without an explicit
 
 When an explicit `contractId` is supplied (direct connect or session restore), the cascade is bypassed and only the on-chain verification runs.
 
+Every connect then checks the code of the contract from the instance entry that verification reads, with no extra RPC request. Code outside `acceptedWasmHashes`, or no WASM code, throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects and before it deletes a stored credential. The refusal removes the stored session when it names that contract. It disconnects the kit and emits `walletDisconnected` only when the kit is connected to that contract; another wallet's connection and session stay.
+
 ### Headless connect (no passkey)
 
-`connectToContract(contractId:)` binds the kit to an existing smart account by contract address alone — no WebAuthn ceremony, no credential, no persisted session. It verifies the contract exists on-chain, sets the connected state with `credentialId == nil` (`kit.isHeadless == true`), and emits `walletConnectedHeadless`.
+`connectToContract(contractId:)` binds the kit to an existing smart account by contract address alone: no WebAuthn ceremony, no credential, no persisted session. It verifies the contract exists on-chain and runs a build in `acceptedWasmHashes` (else `SmartAccountWalletException.CodeNotAccepted`), sets the connected state with `credentialId == nil` (`kit.isHeadless == true`), and emits `walletConnectedHeadless`.
 
 ```swift
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
@@ -762,7 +827,7 @@ if result.success {
 // CORRECT: recipient must differ from the connected smart account address
 ```
 
-Throws `SmartAccountWalletException.NotConnected` when no wallet is connected, `SmartAccountValidationException` for a bad recipient or amount, `SmartAccountTransactionException.*` for simulation/submission failures, and `WebAuthnException.*` on a cancelled biometric prompt.
+Throws `SmartAccountWalletException.NotConnected` when no wallet is connected, `SmartAccountValidationException` for a bad recipient or amount, `SmartAccountTransactionException.*` for simulation/submission failures, and `WebAuthnException.*` on a cancelled biometric prompt. It throws `SmartAccountWalletException.CodeNotAccepted` when the wallet runs code that is not in `acceptedWasmHashes`.
 
 ### contractCall
 
@@ -833,6 +898,12 @@ public func submit(
 The SDK simulates the host function, signs auth entries whose address matches the connected smart account, re-simulates (WebAuthn signatures are larger than the simulation placeholders), and submits. Pass an empty `auth` array in most cases — simulation discovers the entries. Pre-supplied entries are forwarded unchanged. The pipeline signs legacy `ADDRESS` and protocol-27 `ADDRESS_V2` entries (arm preserved); entries carrying `ADDRESS_WITH_DELEGATES` credentials are rejected with `SigningFailed` — sign delegated entries per node via `SorobanAuthorizationEntryXDR.sign(forAddress:)` before submission.
 
 Before it asks any signer, the pipeline checks the signers that `add_signer`, `batch_add_signer` and `add_context_rule` calls on the wallet add. A Delegated signer that `addDelegated` refuses, or a muxed contract address (`W…`) as a Delegated address or External verifier, throws `SmartAccountValidationException`.
+
+Every signing operation with an auth entry of the smart account, the multi-signer methods included, reads the account's instance entry once before it asks a signer. Code outside `acceptedWasmHashes`, or no WASM code, throws `SmartAccountWalletException.CodeNotAccepted`. The kit signs only with the digest scheme of an accepted build. A missing instance entry throws `SmartAccountTransactionException.SigningFailed` with this message:
+
+```text
+Transaction signing failed: Smart account <contractId> has no contract instance entry, so its code cannot be checked before signing
+```
 
 ```swift
 // WRONG: kit.transactionOperations.submit(hostFunction: hf) — auth is a required parameter
@@ -1084,16 +1155,18 @@ await kit.externalSigners.removeEd25519(verifierAddress: ed25519Verifier, public
 The four registration paths:
 
 ```swift
+import stellarsdk
+
 // myWebAuthnProvider, myWalletAdapter, myEd25519Adapter, myHardwareAdapter: your adapter implementations
-// rpcUrl, networkPassphrase, wasmHash, verifier: as in the standard configuration (see smart_accounts.md)
+// rpcUrl, networkPassphrase, wasmHash, verifier, authDigestSchemes: as in the standard configuration (see smart_accounts.md)
 // rawSeedBytes: the signer's raw 32-byte Ed25519 seed (Data)
-// wasmHash: the wasm hash returned by the install step
 let config = try OZSmartAccountConfig.builder(
     rpcUrl: rpcUrl,
     networkPassphrase: networkPassphrase,
     accountWasmHash: wasmHash,
     webauthnVerifierAddress: verifier
 )
+    .authDigestSchemes(authDigestSchemes)      // the digest scheme of wasmHash
     .externalWallet(myWalletAdapter)            // wallet adapter custody
     .externalEd25519Adapter(myHardwareAdapter)  // Ed25519 adapter custody
     .build()
@@ -1569,6 +1642,10 @@ The shared default address has no attribution and, if funded on mainnet, anyone 
 ### Custom deployer
 
 ```swift
+import stellarsdk
+
+// rpcUrl, passphrase, wasmHash, verifier, authDigestSchemes: as in the standard configuration
+// secretSeedString: the secret seed ("S...") of your deployer account
 let myDeployer = try KeyPair(secretSeed: secretSeedString)
 
 let config = try OZSmartAccountConfig(
@@ -1576,7 +1653,8 @@ let config = try OZSmartAccountConfig(
     networkPassphrase: passphrase,
     accountWasmHash: wasmHash,
     webauthnVerifierAddress: verifier,
-    deployerKeypair: myDeployer
+    deployerKeypair: myDeployer,
+    authDigestSchemes: authDigestSchemes
 )
 ```
 
@@ -1621,7 +1699,7 @@ Each domain exception is a subclass with nested concrete classes (`NotConnected`
 | Base | Codes | Nested variants |
 |------|-------|-----------------|
 | `SmartAccountConfigurationException` | 1001–1002 | `InvalidConfig`, `MissingConfig` |
-| `SmartAccountWalletException` | 2001–2003 | `NotConnected`, `AlreadyExists`, `NotFound` |
+| `SmartAccountWalletException` | 2001, 2002, 2003, 2005 | `NotConnected`, `AlreadyExists`, `NotFound`, `CodeNotAccepted` |
 | `SmartAccountCredentialException` | 3001–3004 | `NotFound`, `AlreadyExists`, `Invalid`, `DeploymentFailed` |
 | `WebAuthnException` | 4001–4004 | `RegistrationFailed`, `AuthenticationFailed`, `NotSupported`, `Cancelled` |
 | `SmartAccountTransactionException` | 5001–5004 | `SimulationFailed`, `SigningFailed`, `SubmissionFailed`, `Timeout` |
@@ -1630,6 +1708,21 @@ Each domain exception is a subclass with nested concrete classes (`NotConnected`
 | `SmartAccountStorageException` | 8001–8002 | `ReadFailed`, `WriteFailed` |
 | `SmartAccountSessionException` | 9001–9002 | `Expired`, `Invalid` |
 | `SmartAccountIndexerException` | 10001–10002 | `RequestFailed`, `Timeout` |
+
+`SmartAccountWalletException.CodeNotAccepted` (2005, `.walletCodeNotAccepted`) carries three properties:
+
+```swift
+public let contractId: String?           // the refused smart account
+public let actualWasmHash: String?       // lowercase hex; nil when the account runs no WASM code
+public let acceptedWasmHashes: [String]  // the list the check applied, lowercase
+```
+
+Its two messages:
+
+```text
+Smart account <contractId> runs code <actualWasmHash> that is not in acceptedWasmHashes. If the account was upgraded on purpose, add this hash to acceptedWasmHashes.
+Smart account <contractId> runs no WASM code, so it cannot match acceptedWasmHashes.
+```
 
 ### Handling pattern
 

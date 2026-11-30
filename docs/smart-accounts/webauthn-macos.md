@@ -48,6 +48,8 @@ let config = try OZSmartAccountConfig.builder(
     .build()
 ```
 
+The build in `accountWasmHash` needs a digest scheme from the built-in table or from `authDigestSchemes`; see [Accepted account code](README.md#accepted-account-code).
+
 The provider initializer is `throws` and validates that `rpId` and `rpName` are non-blank and that `timeout` (default 60_000 ms) is strictly positive. A `create(rpId:rpName:timeout:)` static factory is provided as an ergonomic alternative.
 
 Set `presentationContextProvider` once at setup time and leave it assigned. The provider retains it strongly; you do not need to manage the lifetime explicitly. Mutating the property while a ceremony is in flight is not supported.
