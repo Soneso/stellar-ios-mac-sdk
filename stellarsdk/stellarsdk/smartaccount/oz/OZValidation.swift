@@ -153,22 +153,216 @@ internal func requireValidSigners(
     }
 }
 
+/// The signing intent for a smart-account submission.
+internal enum OZMutationIntent: Sendable {
+    case generic
+    case admin
+}
+
+/// Exact, case-sensitive names of the smart-account contract functions that change the wallet.
+private let walletMutationFunctionNames: Set<Data> = Set([
+    "execute",
+    "upgrade",
+    "add_policy",
+    "remove_policy",
+    "add_signer",
+    "remove_signer",
+    "add_context_rule",
+    "remove_context_rule",
+    "batch_add_signer",
+    "update_context_rule_name",
+    "update_context_rule_valid_until"
+].map { Data($0.utf8) })
+
+private let upgradeFunctionNameBytes = Data("upgrade".utf8)
+
+/// Returns the strkey of an account or contract address and refuses every other `SCAddressXDR` arm.
+internal func requireAccountOrContractAddress(
+    _ address: SCAddressXDR,
+    field: String
+) throws -> String {
+    switch address {
+    case .account(let publicKey):
+        return publicKey.accountId
+    case .contract(let contractId):
+        return try contractId.wrapped.encodeContractId()
+    case .muxedAccount:
+        throw SmartAccountValidationException.InvalidInput(
+            message: "\(field) has an unsupported address type: scAddressTypeMuxedAccount"
+        )
+    case .claimableBalanceId:
+        throw SmartAccountValidationException.InvalidInput(
+            message: "\(field) has an unsupported address type: scAddressTypeClaimableBalance"
+        )
+    case .liquidityPoolId:
+        throw SmartAccountValidationException.InvalidInput(
+            message: "\(field) has an unsupported address type: scAddressTypeLiquidityPool"
+        )
+    case .muxedContract:
+        throw SmartAccountValidationException.InvalidInput(
+            message: "\(field) has an unsupported address type: scAddressTypeMuxedContract"
+        )
+    }
+}
+
+/// Validates that any wallet-mutating call in `entry` matches the caller's signing intent.
+///
+/// A wallet mutation is a call of a wallet mutation function on `walletContractId`, at any
+/// depth of the invocation tree. An entry without one passes on both paths. A `nil`
+/// `adminHostFunction` is the generic path, which refuses every wallet mutation. On the admin
+/// path the entry passes only with exactly one mutation, at the root, and an `invokeContract`
+/// host function whose `InvokeContractArgs` equal the root call byte for byte; a root `upgrade`
+/// also needs a 32-byte target hash from `acceptedWasmHashes` and the smart account as operator.
+/// Every contract call in the tree must target an account or contract address.
+///
+/// - Parameters:
+///   - entry: The smart account authorization entry whose invocation tree is checked.
+///   - walletContractId: The smart account (`C…`).
+///   - adminHostFunction: The submitted host function on the admin path, or `nil` on the
+///     generic path.
+///   - acceptedWasmHashes: The lowercase accepted WASM hashes of the config.
+/// - Throws: ``SmartAccountValidationException/InvalidInput`` (code 7003) when a call targets
+///   another address type or a wallet mutation is refused.
+internal func requireWalletMutationIntent(
+    entry: SorobanAuthorizationEntryXDR,
+    walletContractId: String,
+    adminHostFunction: HostFunctionXDR?,
+    acceptedWasmHashes: [String]
+) throws {
+    var mutations: [(args: InvokeContractArgsXDR, depth: Int)] = []
+    try collectWalletMutations(
+        invocation: entry.rootInvocation,
+        depth: 0,
+        walletContractId: walletContractId,
+        mutations: &mutations
+    )
+
+    if mutations.isEmpty {
+        return
+    }
+
+    guard let adminHostFunction = adminHostFunction else {
+        throw SmartAccountValidationException.InvalidInput(
+            message: "Refusing a smart-account mutation on a generic signing path. Use the dedicated admin signing method."
+        )
+    }
+
+    guard mutations.count == 1, mutations[0].depth == 0 else {
+        throw SmartAccountValidationException.InvalidInput(
+            message: "Refusing nested or multiple smart-account mutations in one authorization tree."
+        )
+    }
+
+    guard case .invokeContract(let hostInvokeArgs) = adminHostFunction else {
+        throw SmartAccountValidationException.InvalidInput(
+            message: "The admin authorization root does not match an invokeContract transaction."
+        )
+    }
+
+    let rootMutation = mutations[0].args
+    // Compare contract address, function name, and all arguments byte-for-byte.
+    let rootBytes = try XDREncoder.encode(rootMutation)
+    let hostBytes = try XDREncoder.encode(hostInvokeArgs)
+    if rootBytes != hostBytes {
+        throw SmartAccountValidationException.InvalidInput(
+            message: "The admin authorization root does not match the transaction host function."
+        )
+    }
+
+    if rootMutation.functionName == upgradeFunctionNameBytes {
+        try requireValidUpgradeTarget(
+            args: rootMutation.args,
+            walletContractId: walletContractId,
+            acceptedWasmHashes: acceptedWasmHashes
+        )
+    }
+}
+
+/// Walks an invocation tree depth first (node before children, children in list order),
+/// validating every contract call's target address and recording every wallet mutation.
+private func collectWalletMutations(
+    invocation: SorobanAuthorizedInvocationXDR,
+    depth: Int,
+    walletContractId: String,
+    mutations: inout [(args: InvokeContractArgsXDR, depth: Int)]
+) throws {
+    // Create-contract nodes are never wallet mutations, but their sub-invocations can be.
+    if case .contractFn(let call) = invocation.function {
+        let target = try requireAccountOrContractAddress(
+            call.contractAddress,
+            field: "Authorized invocation target"
+        )
+        if target == walletContractId && walletMutationFunctionNames.contains(call.functionName) {
+            mutations.append((args: call, depth: depth))
+        }
+    }
+    for subInvocation in invocation.subInvocations {
+        try collectWalletMutations(
+            invocation: subInvocation,
+            depth: depth + 1,
+            walletContractId: walletContractId,
+            mutations: &mutations
+        )
+    }
+}
+
+/// Validates the target WASM hash and operator of a root `upgrade` invocation.
+private func requireValidUpgradeTarget(
+    args: [SCValXDR],
+    walletContractId: String,
+    acceptedWasmHashes: [String]
+) throws {
+    guard args.count >= 1, case .bytes(let hashBytes) = args[0] else {
+        throw SmartAccountValidationException.InvalidInput(
+            message: "The upgrade target must be a 32-byte WASM hash."
+        )
+    }
+    guard hashBytes.count == 32 else {
+        throw SmartAccountValidationException.InvalidInput(
+            message: "newWasmHash must be a 32-byte hash (got \(hashBytes.count) bytes)"
+        )
+    }
+    let newWasmHashHex = hashBytes.base16EncodedString().lowercased()
+    // Every accepted hash has a digest scheme; the config requires it.
+    if !acceptedWasmHashes.contains(newWasmHashHex) {
+        throw SmartAccountValidationException.InvalidInput(
+            message: "newWasmHash \(newWasmHashHex) is not in `acceptedWasmHashes`, so the SDK would refuse to connect to the wallet after the upgrade"
+        )
+    }
+    guard args.count >= 2, case .address(let operatorAddress) = args[1] else {
+        throw SmartAccountValidationException.InvalidInput(
+            message: "The upgrade operator must be the wallet itself."
+        )
+    }
+    let operatorStrKey = try requireAccountOrContractAddress(
+        operatorAddress,
+        field: "Upgrade operator"
+    )
+    if operatorStrKey != walletContractId {
+        throw SmartAccountValidationException.InvalidInput(
+            message: "The upgrade operator must be the wallet itself."
+        )
+    }
+}
+
 /// Validates, with the rules of ``requireValidSigners(_:walletContractId:)``, every signer
 /// that an `add_signer`, `batch_add_signer` or `add_context_rule` call on the smart account
-/// `walletContractId` adds, anywhere in the invocation tree of `entry`.
+/// `walletContractId` adds, as the root call of `entry`.
 ///
+/// The mutation guard runs first, so a signer-adding call on the smart account is the root.
 /// The signing pipelines run this over each smart account entry before they ask any signer,
 /// so a transaction built from raw contract calls cannot add a Delegated signer that
 /// `OZSignerManager.addDelegated` or `OZContextRuleManager.addContextRule` refuses. The rules
 /// apply to the fields of each signer value as the contract stores them, without the checks
 /// of ``OZDelegatedSigner`` and ``OZExternalSigner``: an External signer with empty key data
-/// or with a verifier that is no contract passes, as the contract and the smart-account-kit
-/// accept it, while a muxed contract address (`W…`) as a Delegated address or an External
+/// or with a verifier that is no contract passes, as the contract accepts it (the
+/// smart-account-kit accepts an account or a contract as verifier and refuses the other
+/// address types), while a muxed contract address (`W…`) as a Delegated address or an External
 /// verifier fails, as the kit refuses it. A call without the signer argument is left to the
 /// contract, which rejects it.
 ///
 /// - Parameters:
-///   - entry: The smart account authorization entry whose invocation tree is checked.
+///   - entry: The smart account authorization entry whose root invocation is checked.
 ///   - walletContractId: The smart account (`C…`) whose signer-adding calls are checked.
 /// - Throws: ``SmartAccountValidationException`` when an added signer fails the rules, or
 ///   when the signer list argument of `batch_add_signer` or `add_context_rule` is not a
@@ -178,38 +372,30 @@ internal func requireValidAddedSigners(
     entry: SorobanAuthorizationEntryXDR,
     walletContractId: String
 ) async throws {
+    guard case .contractFn(let call) = entry.rootInvocation.function,
+          let functionName = call.functionNameString,
+          let position = signerArgumentPosition(functionName: functionName),
+          OZAddressStrKey.fromXdr(call.contractAddress) == walletContractId,
+          call.args.count > position.index else {
+        return
+    }
+
+    let argument = call.args[position.index]
+    let signerValues: [SCValXDR]
+    if !position.isList {
+        signerValues = [argument]
+    } else if case .vec(let values) = argument {
+        signerValues = values ?? []
+    } else {
+        let argumentType = SCValType(rawValue: argument.type())?.enumName() ?? String(argument.type())
+        throw SmartAccountValidationException.invalidInput(
+            field: "signers",
+            reason: "\(functionName) on \(walletContractId) carries \(argumentType) at argument \(position.index), where a Vec of signers is expected"
+        )
+    }
     var rules = OZAddedSignerRules(walletContractId: walletContractId)
-    var pending: [SorobanAuthorizedInvocationXDR] = [entry.rootInvocation]
-    var nextIndex = 0
-    while nextIndex < pending.count {
-        let invocation = pending[nextIndex]
-        nextIndex += 1
-        pending.append(contentsOf: invocation.subInvocations)
-
-        guard case .contractFn(let call) = invocation.function,
-              let functionName = call.functionNameString,
-              let position = signerArgumentPosition(functionName: functionName),
-              OZAddressStrKey.fromXdr(call.contractAddress) == walletContractId,
-              call.args.count > position.index else {
-            continue
-        }
-
-        let argument = call.args[position.index]
-        let signerValues: [SCValXDR]
-        if !position.isList {
-            signerValues = [argument]
-        } else if case .vec(let values) = argument {
-            signerValues = values ?? []
-        } else {
-            let argumentType = SCValType(rawValue: argument.type())?.enumName() ?? String(argument.type())
-            throw SmartAccountValidationException.invalidInput(
-                field: "signers",
-                reason: "\(functionName) on \(walletContractId) carries \(argumentType) at argument \(position.index), where a Vec of signers is expected"
-            )
-        }
-        for value in signerValues {
-            try await requireValidAddedSignerValue(value, rules: &rules)
-        }
+    for value in signerValues {
+        try await requireValidAddedSignerValue(value, rules: &rules)
     }
 }
 

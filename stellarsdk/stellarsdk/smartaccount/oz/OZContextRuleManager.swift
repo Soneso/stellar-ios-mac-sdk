@@ -203,7 +203,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
@@ -648,7 +649,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
@@ -696,7 +698,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
@@ -731,7 +734,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 

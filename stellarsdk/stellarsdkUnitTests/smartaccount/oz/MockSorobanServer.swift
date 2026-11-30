@@ -451,7 +451,7 @@ enum MockSorobanServer {
         MockSorobanServerScript.current = nil
     }
 
-    private static func extractBody(from request: URLRequest) -> Data? {
+    static func extractBody(from request: URLRequest) -> Data? {
         if let body = request.httpBody { return body }
         guard let stream = request.httpBodyStream else { return nil }
         stream.open()
@@ -482,7 +482,7 @@ enum MockSorobanServer {
         return params[key] as? String
     }
 
-    private static func makeHttpResponse(url: URL?) -> HTTPURLResponse {
+    static func makeHttpResponse(url: URL?) -> HTTPURLResponse {
         return HTTPURLResponse(
             url: url ?? URL(string: "https://mock-rpc.invalid")!,
             statusCode: 200,

@@ -220,38 +220,24 @@ final class OZDelegatedSignerGuardTests: XCTestCase {
         try await check(try addSigner(try delegated(account)))
     }
 
-    func test_rawAddSigner_nestedInASubInvocation_isRefused() async throws {
+    func test_rawAddSigner_nestedInASubInvocation_isRefusedOnGenericPath() async throws {
         let nested = SorobanAuthorizedInvocationXDR(
             function: try call(otherContract, "route", []),
             subInvocations: [
                 SorobanAuthorizedInvocationXDR(function: try addSigner(try delegated(otherContract)), subInvocations: [])
             ]
         )
-        await assertThrows(SmartAccountValidationException.InvalidAddress.self, containing: contractDelegateMessage(otherContract)) {
-            try await requireValidAddedSigners(
-                entry: try self.entry(try self.call(self.otherContract, "execute", []), subInvocations: [nested]),
-                walletContractId: self.wallet
-            )
+        await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+            try self.checkGuard(try self.entry(try self.call(self.otherContract, "execute", []), subInvocations: [nested]))
         }
     }
 
-    func test_rawAddSigner_underACreateContractInvocation_isRefused() async throws {
-        let deploy = SorobanAuthorizedFunctionXDR.createContractV2HostFn(
-            CreateContractV2ArgsXDR(
-                contractIDPreimage: .fromAddress(
-                    ContractIDPreimageFromAddressXDR(
-                        address: try SCAddressXDR(contractId: wallet),
-                        salt: WrappedData32(Data(count: 32))
-                    )
-                ),
-                executable: .wasm(WrappedData32(Data(repeating: 1, count: 32))),
-                constructorArgs: []
-            )
-        )
+    func test_rawAddSigner_underACreateContractInvocation_isRefusedOnGenericPath() async throws {
+        let deploy = SorobanAuthorizedFunctionXDR.createContractV2HostFn(try createContractV2Args())
         let nested = SorobanAuthorizedInvocationXDR(function: try addSigner(try delegated(otherContract)), subInvocations: [])
         try await requireValidAddedSigners(entry: try entry(deploy), walletContractId: wallet)
-        await assertThrows(SmartAccountValidationException.InvalidAddress.self, containing: contractDelegateMessage(otherContract)) {
-            try await requireValidAddedSigners(entry: try self.entry(deploy, subInvocations: [nested]), walletContractId: self.wallet)
+        await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+            try self.checkGuard(try self.entry(deploy, subInvocations: [nested]))
         }
     }
 
@@ -521,104 +507,189 @@ final class OZDelegatedSignerGuardTests: XCTestCase {
         return try OZPipelineFixtures.addressCredentialsAuthEntry(contractAddress: wallet, targetContract: target)
     }
 
-    /// Wallet entries that add a contract delegate: a root `add_signer`, a root
-    /// `batch_add_signer`, and an `add_context_rule` nested under a call to another contract.
-    private func refusedWalletEntries() throws -> [SorobanAuthorizationEntryXDR] {
+    /// Root wallet mutation calls that add a contract delegate: `add_signer` and `batch_add_signer`.
+    private func refusedRootWalletCalls() throws -> [(functionName: String, args: [SCValXDR], entry: SorobanAuthorizationEntryXDR)] {
         let contractDelegate = try delegated(otherContract)
+        let calls: [(String, [SCValXDR])] = [
+            ("add_signer", [.u32(0), contractDelegate]),
+            ("batch_add_signer", [.u32(0), .vec([try delegated(account), contractDelegate])])
+        ]
+        return try calls.map { functionName, args in
+            (functionName, args, try OZPipelineFixtures.walletCallAuthEntry(wallet: wallet, functionName: functionName, args: args))
+        }
+    }
+
+    /// An `add_context_rule` adding a contract delegate, nested under a call to another contract.
+    private func refusedNestedWalletEntry() throws -> SorobanAuthorizationEntryXDR {
+        return try OZPipelineFixtures.walletCallAuthEntry(
+            wallet: wallet,
+            target: target,
+            functionName: "execute",
+            args: [],
+            subInvocations: [
+                SorobanAuthorizedInvocationXDR(function: try addContextRule(.vec([try delegated(otherContract)])), subInvocations: [])
+            ]
+        )
+    }
+
+    /// `refused` alone, after a benign wallet entry, and after a foreign account entry.
+    private func entryOrders(for refused: SorobanAuthorizationEntryXDR, foreignAccount: String) throws -> [[SorobanAuthorizationEntryXDR]] {
         return [
-            try OZPipelineFixtures.walletCallAuthEntry(
-                wallet: wallet,
-                functionName: "add_signer",
-                args: [.u32(0), contractDelegate]
-            ),
-            try OZPipelineFixtures.walletCallAuthEntry(
-                wallet: wallet,
-                functionName: "batch_add_signer",
-                args: [.u32(0), .vec([try delegated(account), contractDelegate])]
-            ),
-            try OZPipelineFixtures.walletCallAuthEntry(
-                wallet: wallet,
-                target: target,
-                functionName: "execute",
-                args: [],
-                subInvocations: [
-                    SorobanAuthorizedInvocationXDR(function: try addContextRule(.vec([contractDelegate])), subInvocations: [])
-                ]
-            )
+            [refused],
+            [try benignWalletEntry(), refused],
+            [try OZPipelineFixtures.accountAuthEntry(accountId: foreignAccount, target: target), refused]
         ]
     }
 
-    /// Each refused entry alone, after a benign wallet entry, and after a foreign account entry.
-    private func refusedOrders(foreignAccount: String) throws -> [[SorobanAuthorizationEntryXDR]] {
-        return try refusedWalletEntries().flatMap { refused in
-            [
-                [refused],
-                [try benignWalletEntry(), refused],
-                [try OZPipelineFixtures.accountAuthEntry(accountId: foreignAccount, target: target), refused]
-            ]
+    /// Scripts the deployer account, a first simulation returning `entries` and the wallet's code.
+    private func enqueueSimulation(_ entries: [SorobanAuthorizationEntryXDR], deployer: KeyPair, script: MockSorobanServerScript) throws {
+        script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
+        script.enqueueSimulate(authEntries: entries)
+        try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.v080)
+    }
+
+    /// A kit connected to `wallet` through a stored passkey whose first simulation returns `entries`.
+    private func passkeyKit(
+        script: MockSorobanServerScript,
+        simulating entries: [SorobanAuthorizationEntryXDR]
+    ) async throws -> (kit: MockOZSmartAccountKit, provider: RecordingWebAuthnProvider) {
+        let provider = RecordingWebAuthnProvider()
+        let storage = OZInMemoryStorageAdapter()
+        let credentialId = "aGVsbG8tc21hcnQtYWNjb3VudA"
+        try await storage.save(credential: OZStoredCredential(credentialId: credentialId, publicKey: passkeyKey, contractId: wallet))
+        let deployer = try KeyPair.generateRandomKeyPair()
+        let kit = MockOZSmartAccountKit(
+            config: try config(deployer: deployer, webauthnProvider: provider, storage: storage),
+            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
+        )
+        kit.configuredDeployer = deployer
+        kit.setConnectedState(credentialId: credentialId, contractId: wallet)
+        try enqueueSimulation(entries, deployer: deployer, script: script)
+        return (kit, provider)
+    }
+
+    /// A kit connected to `wallet` with `walletAdapter` and `ed25519Adapter` as external signers
+    /// whose first simulation returns `entries`.
+    private func externalSignerKit(
+        script: MockSorobanServerScript,
+        walletAdapter: OZRecordingWalletAdapter,
+        ed25519Adapter: OZRecordingEd25519Adapter,
+        simulating entries: [SorobanAuthorizationEntryXDR]
+    ) throws -> MockOZSmartAccountKit {
+        let deployer = try KeyPair.generateRandomKeyPair()
+        let kit = MockOZSmartAccountKit(config: try config(deployer: deployer), sorobanServer: MockSorobanServer.makeMockedSorobanServer())
+        kit.configuredDeployer = deployer
+        kit.setConnectedState(credentialId: "test-cred", contractId: wallet)
+        kit.externalSignersOverride = OZExternalSignerManager(
+            networkPassphrase: Network.testnet.passphrase,
+            walletAdapter: walletAdapter,
+            ed25519Adapter: ed25519Adapter
+        )
+        try enqueueSimulation(entries, deployer: deployer, script: script)
+        return kit
+    }
+
+    func test_adminContractCall_rawContractDelegate_isRefusedBeforeAnyPasskey() async throws {
+        for rootCall in try refusedRootWalletCalls() {
+            for (index, entries) in try entryOrders(for: rootCall.entry, foreignAccount: account).enumerated() {
+                let script = MockSorobanServerScript()
+                MockSorobanServer.activate(script: script)
+                defer {
+                    MockSorobanServer.deactivate()
+                    MockURLProtocol.reset()
+                }
+                let (kit, provider) = try await passkeyKit(script: script, simulating: entries)
+
+                await assertThrows(SmartAccountValidationException.InvalidAddress.self, containing: contractDelegateMessage(otherContract)) {
+                    _ = try await OZTransactionOperations(kit: kit).adminContractCall(
+                        target: self.wallet,
+                        targetFn: rootCall.functionName,
+                        targetArgs: rootCall.args
+                    )
+                }
+                let label = "\(rootCall.functionName) order \(index)"
+                XCTAssertEqual(provider.authenticateCalls.count, 0, "no passkey for \(label)")
+                XCTAssertEqual(try script.walletInstanceReadCount(contractId: wallet), 0, "no instance read for \(label)")
+                XCTAssertEqual(script.simulateCallCount, 1, "no re-simulation for \(label)")
+            }
         }
     }
 
-    func test_submit_rawContractDelegate_isRefusedBeforeAnyPasskey() async throws {
-        let orders = try refusedOrders(foreignAccount: account)
-        XCTAssertEqual(orders.count, 9)
-        for (index, entries) in orders.enumerated() {
+    func test_submit_nestedAddContextRule_isRefusedOnGenericPathBeforeAnyPasskey() async throws {
+        for (index, entries) in try entryOrders(for: try refusedNestedWalletEntry(), foreignAccount: account).enumerated() {
             let script = MockSorobanServerScript()
             MockSorobanServer.activate(script: script)
             defer {
                 MockSorobanServer.deactivate()
                 MockURLProtocol.reset()
             }
-            let provider = RecordingWebAuthnProvider()
-            let storage = OZInMemoryStorageAdapter()
-            let credentialId = "aGVsbG8tc21hcnQtYWNjb3VudA"
-            try await storage.save(credential: OZStoredCredential(credentialId: credentialId, publicKey: passkeyKey, contractId: wallet))
-            let deployer = try KeyPair.generateRandomKeyPair()
-            let kit = MockOZSmartAccountKit(
-                config: try config(deployer: deployer, webauthnProvider: provider, storage: storage),
-                sorobanServer: MockSorobanServer.makeMockedSorobanServer()
-            )
-            kit.configuredDeployer = deployer
-            kit.setConnectedState(credentialId: credentialId, contractId: wallet)
-            script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
-            script.enqueueSimulate(authEntries: entries)
-            try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.v080)
+            let (kit, provider) = try await passkeyKit(script: script, simulating: entries)
 
-            await assertThrows(SmartAccountValidationException.InvalidAddress.self, containing: contractDelegateMessage(otherContract)) {
+            await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
                 _ = try await OZTransactionOperations(kit: kit).submit(hostFunction: try self.noopHostFunction, auth: [])
             }
-            XCTAssertEqual(provider.authenticateCalls.count, 0, "no passkey for order \(index)")
-            XCTAssertEqual(try script.walletInstanceReadCount(contractId: wallet), 0, "no instance read for order \(index)")
-            XCTAssertEqual(script.simulateCallCount, 1, "no re-simulation for order \(index)")
+            XCTAssertEqual(provider.authenticateCalls.count, 0, "no passkey for nested order \(index)")
+            XCTAssertEqual(try script.walletInstanceReadCount(contractId: wallet), 0, "no instance read for nested order \(index)")
+            XCTAssertEqual(script.simulateCallCount, 1, "no re-simulation for nested order \(index)")
         }
     }
 
-    func test_submitWithMultipleSigners_rawContractDelegate_isRefusedBeforeAnySigner() async throws {
+    func test_multiSignerAdminContractCall_rawContractDelegate_isRefusedBeforeAnySigner() async throws {
         let ed25519Adapter = try OZRecordingEd25519Adapter()
         let walletAdapter = try OZRecordingWalletAdapter()
-        let orders = try refusedOrders(foreignAccount: walletAdapter.address)
-        XCTAssertEqual(orders.count, 9)
-        for (index, entries) in orders.enumerated() {
+        for rootCall in try refusedRootWalletCalls() {
+            for (index, entries) in try entryOrders(for: rootCall.entry, foreignAccount: walletAdapter.address).enumerated() {
+                let script = MockSorobanServerScript()
+                MockSorobanServer.activate(script: script)
+                defer {
+                    MockSorobanServer.deactivate()
+                    MockURLProtocol.reset()
+                }
+                let kit = try externalSignerKit(
+                    script: script,
+                    walletAdapter: walletAdapter,
+                    ed25519Adapter: ed25519Adapter,
+                    simulating: entries
+                )
+
+                await assertThrows(SmartAccountValidationException.InvalidAddress.self, containing: contractDelegateMessage(otherContract)) {
+                    _ = try await OZMultiSignerManager(kit: kit).multiSignerAdminContractCall(
+                        target: self.wallet,
+                        targetFn: rootCall.functionName,
+                        targetArgs: rootCall.args,
+                        selectedSigners: [
+                            .wallet(accountId: walletAdapter.address),
+                            .ed25519(verifierAddress: self.verifier, publicKey: ed25519Adapter.publicKey)
+                        ]
+                    )
+                }
+                let label = "\(rootCall.functionName) order \(index)"
+                XCTAssertEqual(walletAdapter.preimages.count, 0, "no wallet signature for \(label)")
+                XCTAssertEqual(ed25519Adapter.digests.count, 0, "no Ed25519 signature for \(label)")
+                XCTAssertEqual(try script.walletInstanceReadCount(contractId: wallet), 0, "no instance read for \(label)")
+                XCTAssertEqual(script.simulateCallCount, 1, "no re-simulation for \(label)")
+            }
+        }
+    }
+
+    func test_submitWithMultipleSigners_nestedAddContextRule_isRefusedOnGenericPathBeforeAnySigner() async throws {
+        let ed25519Adapter = try OZRecordingEd25519Adapter()
+        let walletAdapter = try OZRecordingWalletAdapter()
+        for (index, entries) in try entryOrders(for: try refusedNestedWalletEntry(), foreignAccount: walletAdapter.address).enumerated() {
             let script = MockSorobanServerScript()
             MockSorobanServer.activate(script: script)
             defer {
                 MockSorobanServer.deactivate()
                 MockURLProtocol.reset()
             }
-            let deployer = try KeyPair.generateRandomKeyPair()
-            let kit = MockOZSmartAccountKit(config: try config(deployer: deployer), sorobanServer: MockSorobanServer.makeMockedSorobanServer())
-            kit.configuredDeployer = deployer
-            kit.setConnectedState(credentialId: "test-cred", contractId: wallet)
-            kit.externalSignersOverride = OZExternalSignerManager(
-                networkPassphrase: Network.testnet.passphrase,
+            let kit = try externalSignerKit(
+                script: script,
                 walletAdapter: walletAdapter,
-                ed25519Adapter: ed25519Adapter
+                ed25519Adapter: ed25519Adapter,
+                simulating: entries
             )
-            script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
-            script.enqueueSimulate(authEntries: entries)
-            try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.v080)
 
-            await assertThrows(SmartAccountValidationException.InvalidAddress.self, containing: contractDelegateMessage(otherContract)) {
+            await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
                 _ = try await OZMultiSignerManager(kit: kit).submitWithMultipleSigners(
                     hostFunction: try self.noopHostFunction,
                     selectedSigners: [
@@ -627,10 +698,10 @@ final class OZDelegatedSignerGuardTests: XCTestCase {
                     ]
                 )
             }
-            XCTAssertEqual(walletAdapter.preimages.count, 0, "no wallet signature for order \(index)")
-            XCTAssertEqual(ed25519Adapter.digests.count, 0, "no Ed25519 signature for order \(index)")
-            XCTAssertEqual(try script.walletInstanceReadCount(contractId: wallet), 0, "no instance read for order \(index)")
-            XCTAssertEqual(script.simulateCallCount, 1, "no re-simulation for order \(index)")
+            XCTAssertEqual(walletAdapter.preimages.count, 0, "no wallet signature for nested order \(index)")
+            XCTAssertEqual(ed25519Adapter.digests.count, 0, "no Ed25519 signature for nested order \(index)")
+            XCTAssertEqual(try script.walletInstanceReadCount(contractId: wallet), 0, "no instance read for nested order \(index)")
+            XCTAssertEqual(script.simulateCallCount, 1, "no re-simulation for nested order \(index)")
         }
     }
 
@@ -669,5 +740,318 @@ final class OZDelegatedSignerGuardTests: XCTestCase {
 
     func test_delegatedSignerType_holdsAContractAddress() throws {
         XCTAssertEqual(try OZDelegatedSigner(address: otherContract).address, otherContract)
+    }
+
+    // MARK: - Address rule and wallet mutation guard
+
+    private static let allWalletMutationNames: [String] = [
+        "execute",
+        "upgrade",
+        "add_policy",
+        "remove_policy",
+        "add_signer",
+        "remove_signer",
+        "add_context_rule",
+        "remove_context_rule",
+        "batch_add_signer",
+        "update_context_rule_name",
+        "update_context_rule_valid_until"
+    ]
+
+    /// Runs the wallet mutation guard over `authEntry` of `wallet`; a `nil` host function is the
+    /// generic path.
+    private func checkGuard(_ authEntry: SorobanAuthorizationEntryXDR, host: HostFunctionXDR? = nil, accepted: [String] = []) throws {
+        try requireWalletMutationIntent(entry: authEntry, walletContractId: wallet, adminHostFunction: host, acceptedWasmHashes: accepted)
+    }
+
+    private func invokeHostFunction(_ target: String, _ functionName: String, _ args: [SCValXDR] = []) throws -> HostFunctionXDR {
+        return .invokeContract(
+            InvokeContractArgsXDR(contractAddress: try SCAddressXDR(contractId: target), functionName: functionName, args: args)
+        )
+    }
+
+    private func walletContractIdPreimage() throws -> ContractIDPreimageXDR {
+        return .fromAddress(
+            ContractIDPreimageFromAddressXDR(address: try SCAddressXDR(contractId: wallet), salt: WrappedData32(Data(count: 32)))
+        )
+    }
+
+    /// The arguments of a deployment from `wallet`.
+    private func createContractV2Args(constructorArgs: [SCValXDR] = []) throws -> CreateContractV2ArgsXDR {
+        return CreateContractV2ArgsXDR(
+            contractIDPreimage: try walletContractIdPreimage(),
+            executable: .wasm(WrappedData32(Data(repeating: 1, count: 32))),
+            constructorArgs: constructorArgs
+        )
+    }
+
+    private func createContractV1Function() throws -> SorobanAuthorizedFunctionXDR {
+        return .createContractHostFn(
+            CreateContractArgsXDR(
+                contractIDPreimage: try walletContractIdPreimage(),
+                executable: .wasm(WrappedData32(Data(repeating: 1, count: 32)))
+            )
+        )
+    }
+
+    /// An `upgrade` entry of `wallet` with `args` and the matching host function.
+    private func upgradeCall(_ args: [SCValXDR]) throws -> (entry: SorobanAuthorizationEntryXDR, host: HostFunctionXDR) {
+        return (try entry(try call(wallet, "upgrade", args)), try invokeHostFunction(wallet, "upgrade", args))
+    }
+
+    func test_requireAccountOrContractAddress_acceptsAccountAndContract_refusesOtherArms() async throws {
+        XCTAssertEqual(try requireAccountOrContractAddress(try address(account), field: "Test field"), account)
+        XCTAssertEqual(try requireAccountOrContractAddress(try address(wallet), field: "Test field"), wallet)
+
+        let refused: [(SCAddressXDR, String)] = [
+            (try address(muxedAccount), "scAddressTypeMuxedAccount"),
+            (try address(claimableBalance), "scAddressTypeClaimableBalance"),
+            (try address(liquidityPool), "scAddressTypeLiquidityPool"),
+            (try address(muxedContract), "scAddressTypeMuxedContract")
+        ]
+        for (addr, typeName) in refused {
+            await assertInvalidInput("Auth entry credential address has an unsupported address type: \(typeName)") {
+                _ = try requireAccountOrContractAddress(addr, field: "Auth entry credential address")
+            }
+        }
+    }
+
+    func test_guard_genericPath_everyMutationNameAsRoot_isRefused() async throws {
+        for name in Self.allWalletMutationNames {
+            let authEntry = try entry(try call(wallet, name, []))
+            await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+                try self.checkGuard(authEntry)
+            }
+        }
+    }
+
+    func test_guard_genericPath_nestedMutations_areRefused() async throws {
+        let depthTwo = try entry(
+            try call(otherContract, "outer", []),
+            subInvocations: [
+                SorobanAuthorizedInvocationXDR(
+                    function: try call(otherContract, "middle", []),
+                    subInvocations: [
+                        SorobanAuthorizedInvocationXDR(function: try call(wallet, "add_policy", []), subInvocations: [])
+                    ]
+                )
+            ]
+        )
+        let underCreateV1 = try entry(
+            try createContractV1Function(),
+            subInvocations: [
+                SorobanAuthorizedInvocationXDR(function: try call(wallet, "remove_policy", []), subInvocations: [])
+            ]
+        )
+        let underCreateV2 = try entry(
+            .createContractV2HostFn(try createContractV2Args()),
+            subInvocations: [
+                SorobanAuthorizedInvocationXDR(function: try call(wallet, "remove_signer", []), subInvocations: [])
+            ]
+        )
+        for authEntry in [depthTwo, underCreateV1, underCreateV2] {
+            await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+                try self.checkGuard(authEntry)
+            }
+        }
+    }
+
+    func test_guard_genericPath_nonMutations_pass() throws {
+        for name in Self.allWalletMutationNames {
+            try checkGuard(try entry(try call(otherContract, name, [])))
+        }
+        try checkGuard(try entry(try call(wallet, "get_context_rule", [.u32(0)])))
+        try checkGuard(try entry(try call(wallet, "Add_signer", [])))
+        try checkGuard(
+            try entry(
+                .createContractV2HostFn(
+                    try createContractV2Args(constructorArgs: [
+                        .symbol("add_signer"),
+                        .string("upgrade"),
+                        .address(try SCAddressXDR(contractId: wallet))
+                    ])
+                )
+            )
+        )
+    }
+
+    func test_guard_adminPath_matchingRootMutation_passesWithNonMutationSubInvocations() throws {
+        let args: [SCValXDR] = [.u32(0), .string("Ops")]
+        let hostFn = try invokeHostFunction(wallet, "update_context_rule_name", args)
+        try checkGuard(try entry(try call(wallet, "update_context_rule_name", args)), host: hostFn)
+
+        let withBenignChildren = try entry(
+            try call(wallet, "update_context_rule_name", args),
+            subInvocations: [
+                SorobanAuthorizedInvocationXDR(function: try call(otherContract, "add_signer", []), subInvocations: []),
+                SorobanAuthorizedInvocationXDR(function: try call(wallet, "get_context_rule", [.u32(0)]), subInvocations: []),
+                SorobanAuthorizedInvocationXDR(function: .createContractV2HostFn(try createContractV2Args()), subInvocations: [])
+            ]
+        )
+        try checkGuard(withBenignChildren, host: hostFn)
+    }
+
+    func test_guard_adminPath_nestedOrMultipleMutations_areRefused() async throws {
+        let nestedUnderOther = try entry(
+            try call(otherContract, "route", []),
+            subInvocations: [
+                SorobanAuthorizedInvocationXDR(function: try call(wallet, "add_signer", []), subInvocations: [])
+            ]
+        )
+        let executeWithChildUpgrade = try entry(
+            try call(wallet, "execute", []),
+            subInvocations: [
+                SorobanAuthorizedInvocationXDR(function: try call(wallet, "upgrade", []), subInvocations: [])
+            ]
+        )
+        let cases = [
+            (nestedUnderOther, try invokeHostFunction(otherContract, "route")),
+            (executeWithChildUpgrade, try invokeHostFunction(wallet, "execute"))
+        ]
+        for (authEntry, hostFn) in cases {
+            await assertInvalidInput(OZPipelineFixtures.nestedOrMultipleMutationMessage) {
+                try self.checkGuard(authEntry, host: hostFn)
+            }
+        }
+    }
+
+    func test_guard_adminPath_createContractHostFunction_isRefused() async throws {
+        let rootMutation = try entry(try call(wallet, "remove_signer", [.u32(0), .u32(1)]))
+        let createHostFn = HostFunctionXDR.createContractV2(try createContractV2Args())
+        await assertInvalidInput(OZPipelineFixtures.nonInvokeAdminHostFunctionMessage) {
+            try self.checkGuard(rootMutation, host: createHostFn)
+        }
+    }
+
+    func test_guard_adminPath_mismatchedHostFunction_isRefusedInAllFourCases() async throws {
+        let rootArgs: [SCValXDR] = [.u32(0), .u32(1)]
+        let rootMutation = try entry(try call(wallet, "remove_signer", rootArgs))
+        let mismatchedHostFunctions: [HostFunctionXDR] = [
+            try invokeHostFunction(otherContract, "remove_signer", rootArgs),
+            try invokeHostFunction(wallet, "remove_policy", rootArgs),
+            try invokeHostFunction(wallet, "remove_signer", [.u32(0), .u32(2)]),
+            try invokeHostFunction(wallet, "remove_signer", [.u32(0)])
+        ]
+        for hostFn in mismatchedHostFunctions {
+            await assertInvalidInput(OZPipelineFixtures.mismatchedAdminHostFunctionMessage) {
+                try self.checkGuard(rootMutation, host: hostFn)
+            }
+        }
+    }
+
+    func test_guard_adminPath_withoutMutation_passesWithAnyHostFunction() throws {
+        let benign = try entry(try call(otherContract, "transfer", [.u32(1)]))
+        let hostFunctions: [HostFunctionXDR] = [
+            .createContractV2(try createContractV2Args()),
+            .uploadContractWasm(Data([0x00, 0x61, 0x73, 0x6d])),
+            try invokeHostFunction(wallet, "remove_signer", [.u32(0), .u32(1)])
+        ]
+        for hostFn in hostFunctions {
+            try checkGuard(benign, host: hostFn)
+        }
+    }
+
+    func test_guard_unsupportedInvocationTargetAddress_isRefusedOnBothPaths() async throws {
+        let adminHostFn = try invokeHostFunction(otherContract, "noop")
+        let targets: [(SCAddressXDR, String)] = [
+            (try address(muxedContract), "scAddressTypeMuxedContract"),
+            (try address(claimableBalance), "scAddressTypeClaimableBalance")
+        ]
+        for (targetAddr, typeName) in targets {
+            let authEntry = try entry(.contractFn(InvokeContractArgsXDR(contractAddress: targetAddr, functionName: "noop", args: [])))
+            for hostFn in [nil, adminHostFn] {
+                await assertInvalidInput("Authorized invocation target has an unsupported address type: \(typeName)") {
+                    try self.checkGuard(authEntry, host: hostFn)
+                }
+            }
+        }
+
+        // Depth-first order: a grandchild of the first child is visited before the second child.
+        let deepUnsupported = SorobanAuthorizedInvocationXDR(
+            function: try call(otherContract, "first", []),
+            subInvocations: [
+                SorobanAuthorizedInvocationXDR(
+                    function: .contractFn(InvokeContractArgsXDR(contractAddress: try address(liquidityPool), functionName: "deep", args: [])),
+                    subInvocations: []
+                )
+            ]
+        )
+        let siblingUnsupported = SorobanAuthorizedInvocationXDR(
+            function: .contractFn(InvokeContractArgsXDR(contractAddress: try address(muxedAccount), functionName: "second", args: [])),
+            subInvocations: []
+        )
+        let tree = try entry(try call(otherContract, "root", []), subInvocations: [deepUnsupported, siblingUnsupported])
+        await assertInvalidInput("Authorized invocation target has an unsupported address type: scAddressTypeLiquidityPool") {
+            try self.checkGuard(tree)
+        }
+    }
+
+    func test_guard_upgrade_missingOrNonBytesHash_isRefused() async throws {
+        let walletAddr = try SCAddressXDR(contractId: wallet)
+        for args: [SCValXDR] in [[], [.string(OZAuthDigestWasm.v080Hex), .address(walletAddr)]] {
+            let upgrade = try upgradeCall(args)
+            await assertInvalidInput("The upgrade target must be a 32-byte WASM hash.") {
+                try self.checkGuard(upgrade.entry, host: upgrade.host, accepted: [OZAuthDigestWasm.v080Hex])
+            }
+        }
+    }
+
+    func test_guard_upgrade_wrongHashLength_isRefused() async throws {
+        let walletAddr = try SCAddressXDR(contractId: wallet)
+        for length in [31, 33] {
+            let upgrade = try upgradeCall([.bytes(Data(repeating: 0x11, count: length)), .address(walletAddr)])
+            await assertInvalidInput("newWasmHash must be a 32-byte hash (got \(length) bytes)") {
+                try self.checkGuard(upgrade.entry, host: upgrade.host, accepted: [OZAuthDigestWasm.v080Hex])
+            }
+        }
+    }
+
+    func test_guard_upgrade_unacceptedHash_isRefusedWithLowercaseHex() async throws {
+        let unknownHex = String(repeating: "ab", count: 32)
+        let upgrade = try upgradeCall([.bytes(Data(repeating: 0xAB, count: 32)), .address(try SCAddressXDR(contractId: wallet))])
+        await assertInvalidInput(
+            "newWasmHash \(unknownHex) is not in `acceptedWasmHashes`, so the SDK would refuse to connect to the wallet after the upgrade"
+        ) {
+            try self.checkGuard(upgrade.entry, host: upgrade.host, accepted: [OZAuthDigestWasm.v080Hex])
+        }
+    }
+
+    func test_guard_upgrade_acceptedHashAndWalletOperator_passesIncludingUppercaseConfigHash() throws {
+        let acceptedBytes = try Data(base16Encoded: OZAuthDigestWasm.v080Hex)
+        let upgrade = try upgradeCall([.bytes(acceptedBytes), .address(try SCAddressXDR(contractId: wallet))])
+        try checkGuard(upgrade.entry, host: upgrade.host, accepted: [OZAuthDigestWasm.v080Hex])
+
+        let upperConfig = try OZSmartAccountConfig(
+            rpcUrl: "https://mock-rpc.invalid/rpc",
+            networkPassphrase: Network.testnet.passphrase,
+            accountWasmHash: OZAuthDigestWasm.v080Hex.uppercased(),
+            webauthnVerifierAddress: verifier,
+            acceptedWasmHashes: [OZAuthDigestWasm.v080Hex.uppercased()]
+        )
+        try checkGuard(upgrade.entry, host: upgrade.host, accepted: upperConfig.acceptedWasmHashes)
+    }
+
+    func test_guard_upgrade_invalidOperator_isRefused() async throws {
+        let acceptedBytes = try Data(base16Encoded: OZAuthDigestWasm.v080Hex)
+        let argCases: [[SCValXDR]] = [
+            [.bytes(acceptedBytes)],
+            [.bytes(acceptedBytes), .string(wallet)],
+            [.bytes(acceptedBytes), .address(try SCAddressXDR(contractId: otherContract))],
+            [.bytes(acceptedBytes), .address(try SCAddressXDR(accountId: account))]
+        ]
+        for args in argCases {
+            let upgrade = try upgradeCall(args)
+            await assertInvalidInput("The upgrade operator must be the wallet itself.") {
+                try self.checkGuard(upgrade.entry, host: upgrade.host, accepted: [OZAuthDigestWasm.v080Hex])
+            }
+        }
+    }
+
+    func test_guard_upgrade_muxedContractOperator_isRefusedWithAddressTypeMessage() async throws {
+        let acceptedBytes = try Data(base16Encoded: OZAuthDigestWasm.v080Hex)
+        let upgrade = try upgradeCall([.bytes(acceptedBytes), .address(try address(muxedContract))])
+        await assertInvalidInput("Upgrade operator has an unsupported address type: scAddressTypeMuxedContract") {
+            try self.checkGuard(upgrade.entry, host: upgrade.host, accepted: [OZAuthDigestWasm.v080Hex])
+        }
     }
 }

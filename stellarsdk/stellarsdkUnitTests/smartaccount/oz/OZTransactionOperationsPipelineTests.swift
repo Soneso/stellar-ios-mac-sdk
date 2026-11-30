@@ -4767,3 +4767,420 @@ extension OZTransactionOperationsPipelineTests {
         }
     }
 }
+
+// ============================================================================
+// MARK: - Wallet mutation guard through the single-signer pipeline and funding
+// ============================================================================
+
+extension OZTransactionOperationsPipelineTests {
+
+    /// Scripts `passkeys` passkey signatures, the re-simulation returning `reSimulatedAuth`,
+    /// the send and its confirmation.
+    private func enqueueSubmission(
+        _ h: PipelineHarness,
+        passkeys: Int = 1,
+        reSimulatedAuth: [SorobanAuthorizationEntryXDR] = [],
+        hash: String = "submitted-hash"
+    ) throws {
+        for _ in 0..<passkeys {
+            h.provider.enqueueAuthenticate(
+                RecordingWebAuthnFixtures.authenticationResult(credentialId: try Data(base64URLEncoded: credentialIdB64Url))
+            )
+        }
+        script.enqueueSimulate(authEntries: reSimulatedAuth, minResourceFee: 200)
+        script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: hash)
+        script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1001)
+    }
+
+    /// Scripts a funding run up to the transfer simulation, which returns `transferAuth`.
+    private func enqueueFundingTransfer(_ h: PipelineHarness, transferAuth: [SorobanAuthorizationEntryXDR]) throws {
+        enqueueDeployerAccount(deployer: h.deployer)
+        let balanceScVal = SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 200_000_000))
+        script.enqueueSimulate(authEntries: [], resultXdr: balanceScVal.xdrEncoded)
+        script.setGetAccountResponse(accountId: try KeyPair.generateRandomKeyPair().accountId, sequence: 1)
+        script.enqueueSimulate(authEntries: transferAuth)
+        script.setGetLatestLedger(sequence: 1000)
+    }
+
+    /// An entry of `contractA` calling `noop` on `contractB` with `nonce`.
+    private func benignWalletEntry(nonce: Int64) throws -> SorobanAuthorizationEntryXDR {
+        return try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, target: contractB, functionName: "noop", args: [], nonce: nonce)
+    }
+
+    func test_contractCall_walletMutationRoot_isRefusedBeforePasskeyAndSend() async throws {
+        let h = try await buildPipelineHarness()
+        enqueueDeployerAccount(deployer: h.deployer)
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, functionName: "add_signer", args: [])
+        ])
+        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 1000)
+        try enqueueSubmission(h)
+
+        await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+            _ = try await h.txOps.contractCall(target: contractA, targetFn: "add_signer", targetArgs: [])
+        }
+        XCTAssertEqual(h.provider.authenticateCalls.count, 0)
+        XCTAssertEqual(try script.walletInstanceReadCount(contractId: contractA), 0)
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    func test_submit_nestedWalletMutation_isRefusedBeforePasskeyAndSend() async throws {
+        let h = try await buildPipelineHarness()
+        enqueueDeployerAccount(deployer: h.deployer)
+        let nested = SorobanAuthorizedInvocationXDR(
+            function: .contractFn(
+                InvokeContractArgsXDR(contractAddress: try SCAddressXDR(contractId: contractA), functionName: "add_policy", args: [])
+            ),
+            subInvocations: []
+        )
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, target: contractB, functionName: "noop", args: [], subInvocations: [nested])
+        ])
+        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 1000)
+        try enqueueSubmission(h)
+
+        await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+            _ = try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
+        }
+        XCTAssertEqual(h.provider.authenticateCalls.count, 0)
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    func test_adminContractCall_matchingRootMutation_signsAndSubmits() async throws {
+        let h = try await buildPipelineHarness()
+        enqueueDeployerAccount(deployer: h.deployer)
+        let args: [SCValXDR] = [.u32(0), .string("Renamed")]
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, functionName: "update_context_rule_name", args: args)
+        ])
+        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 1000)
+        try enqueueSubmission(h, hash: "admin-ok")
+
+        let result = try await h.txOps.adminContractCall(target: contractA, targetFn: "update_context_rule_name", targetArgs: args)
+        XCTAssertTrue(result.success, "expected success: \(result.error ?? "nil")")
+        XCTAssertEqual(result.hash, "admin-ok")
+        XCTAssertEqual(h.provider.authenticateCalls.count, 1)
+        XCTAssertEqual(script.simulateCallCount, 2)
+        XCTAssertEqual(script.sendCallCount, 1)
+    }
+
+    func test_adminContractCall_mismatchedRootArg_isRefusedBeforePasskeyAndSend() async throws {
+        let h = try await buildPipelineHarness()
+        enqueueDeployerAccount(deployer: h.deployer)
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, functionName: "update_context_rule_name", args: [.u32(0), .string("Other")])
+        ])
+        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 1000)
+        try enqueueSubmission(h)
+
+        await assertInvalidInput(OZPipelineFixtures.mismatchedAdminHostFunctionMessage) {
+            _ = try await h.txOps.adminContractCall(
+                target: contractA,
+                targetFn: "update_context_rule_name",
+                targetArgs: [.u32(0), .string("Renamed")]
+            )
+        }
+        XCTAssertEqual(h.provider.authenticateCalls.count, 0)
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    /// Two smart account entries, one without a mutation and one with the matching root, and
+    /// two entries with the matching root and different nonces: the limit of one mutation holds
+    /// per entry, so both entries are signed.
+    func test_adminContractCall_twoSmartAccountEntries_signsBoth() async throws {
+        let args: [SCValXDR] = [.u32(0), .string("Ops")]
+        func mutation(nonce: Int64) throws -> SorobanAuthorizationEntryXDR {
+            return try OZPipelineFixtures.walletCallAuthEntry(
+                wallet: contractA,
+                functionName: "update_context_rule_name",
+                args: args,
+                nonce: nonce
+            )
+        }
+        let cases: [[SorobanAuthorizationEntryXDR]] = [
+            [try benignWalletEntry(nonce: 10), try mutation(nonce: 20)],
+            [try mutation(nonce: 101), try mutation(nonce: 202)]
+        ]
+        for entries in cases {
+            script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            let h = try await buildPipelineHarness()
+            enqueueDeployerAccount(deployer: h.deployer)
+            script.enqueueSimulate(authEntries: entries)
+            try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 1000)
+            try enqueueSubmission(h, passkeys: 2)
+
+            let result = try await h.txOps.adminContractCall(target: contractA, targetFn: "update_context_rule_name", targetArgs: args)
+            XCTAssertTrue(result.success)
+            XCTAssertEqual(h.provider.authenticateCalls.count, 2)
+            let submitted = try OZPipelineFixtures.rpcRequestAuthEntries(script.sendCalls.last)
+            XCTAssertEqual(
+                submitted.map { $0.credentials.addressCredentials?.nonce },
+                entries.map { $0.credentials.addressCredentials?.nonce }
+            )
+            for entry in submitted {
+                let creds = try XCTUnwrap(entry.credentials.addressCredentials)
+                XCTAssertEqual(try OZSmartAccountAuthPayloadCodec.read(creds.signature).signers.count, 1)
+            }
+        }
+    }
+
+    func test_submit_muxedContractCredentialAddress_isRefusedBeforeSend() async throws {
+        let credentials = SorobanAddressCredentialsXDR(
+            address: try SCAddressXDR.fromXdrJsonValue(.string(OZPipelineFixtures.muxedContractStrKey)),
+            nonce: 1,
+            signatureExpirationLedger: 0,
+            signature: .void
+        )
+        for credentialsArm in [SorobanCredentialsXDR.address(credentials), .addressV2(credentials)] {
+            script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            let h = try await buildPipelineHarness()
+            enqueueDeployerAccount(deployer: h.deployer)
+            var entry = try benignWalletEntry(nonce: 1)
+            entry.credentials = credentialsArm
+            script.enqueueSimulate(authEntries: [entry])
+            script.setGetLatestLedger(sequence: 1000)
+            try enqueueSubmission(h, passkeys: 0)
+
+            await assertInvalidInput("Auth entry credential address has an unsupported address type: scAddressTypeMuxedContract") {
+                _ = try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
+            }
+            XCTAssertEqual(script.simulateCallCount, 1)
+            XCTAssertEqual(script.sendCallCount, 0)
+        }
+    }
+
+    func test_submit_sourceAccountEntryBesideValidSmartAccountEntry_passesThroughUnchanged() async throws {
+        let h = try await buildPipelineHarness()
+        enqueueDeployerAccount(deployer: h.deployer)
+        let sourceEntry = try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB)
+        script.enqueueSimulate(authEntries: [sourceEntry, try benignWalletEntry(nonce: 77)])
+        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 1000)
+        try enqueueSubmission(h)
+
+        let result = try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(h.provider.authenticateCalls.count, 1)
+        let submitted = try OZPipelineFixtures.rpcRequestAuthEntries(script.sendCalls.last)
+        guard submitted.count == 2 else {
+            return XCTFail("expected two submitted entries, got \(submitted.count)")
+        }
+        XCTAssertEqual(submitted[0].xdrEncoded, sourceEntry.xdrEncoded)
+        let signedCreds = try XCTUnwrap(submitted[1].credentials.addressCredentials)
+        XCTAssertEqual(signedCreds.nonce, 77)
+        XCTAssertEqual(try OZSmartAccountAuthPayloadCodec.read(signedCreds.signature).signers.count, 1)
+    }
+
+    func test_executeAndSubmit_matchingExecuteRoot_signsAndSubmits() async throws {
+        let h = try await buildPipelineHarness()
+        enqueueDeployerAccount(deployer: h.deployer)
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(
+                wallet: contractA,
+                functionName: "execute",
+                args: [.address(try SCAddressXDR(contractId: contractB)), .symbol("vote"), .vec([.u32(1)])]
+            )
+        ])
+        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 1000)
+        try enqueueSubmission(h, hash: "exec-match")
+
+        let result = try await h.txOps.executeAndSubmit(target: contractB, targetFn: "vote", targetArgs: [.u32(1)])
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(result.hash, "exec-match")
+        XCTAssertEqual(h.provider.authenticateCalls.count, 1)
+        XCTAssertEqual(script.sendCallCount, 1)
+    }
+
+    func test_executeAndSubmit_mismatchedExecuteTargetArg_isRefusedBeforePasskeyAndSend() async throws {
+        let h = try await buildPipelineHarness()
+        enqueueDeployerAccount(deployer: h.deployer)
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(
+                wallet: contractA,
+                functionName: "execute",
+                args: [.address(try SCAddressXDR(contractId: contractA)), .symbol("vote"), .vec([.u32(1)])]
+            )
+        ])
+        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 1000)
+        try enqueueSubmission(h)
+
+        await assertInvalidInput(OZPipelineFixtures.mismatchedAdminHostFunctionMessage) {
+            _ = try await h.txOps.executeAndSubmit(target: contractB, targetFn: "vote", targetArgs: [.u32(1)])
+        }
+        XCTAssertEqual(h.provider.authenticateCalls.count, 0)
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    func test_submit_resolveContextRuleIds_signsTheSimulatedEntryWithTheResolvedIds() async throws {
+        let h = try await buildPipelineHarness()
+        enqueueDeployerAccount(deployer: h.deployer)
+        let simulatedEntry = try benignWalletEntry(nonce: 0x1234_5678)
+        script.enqueueSimulate(authEntries: [simulatedEntry])
+        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 3000)
+        try enqueueSubmission(h)
+
+        let result = try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [], resolveContextRuleIds: { _, _ in [7] })
+        XCTAssertTrue(result.success)
+
+        let submitted = try XCTUnwrap(try OZPipelineFixtures.rpcRequestAuthEntries(script.sendCalls.last).first)
+        let creds = try XCTUnwrap(submitted.credentials.addressCredentials)
+        XCTAssertEqual(OZAddressStrKey.fromXdr(creds.address), contractA)
+        XCTAssertEqual(creds.nonce, 0x1234_5678)
+        XCTAssertEqual(try XDREncoder.encode(submitted.rootInvocation), try XDREncoder.encode(simulatedEntry.rootInvocation))
+        XCTAssertEqual(creds.signatureExpirationLedger, UInt32(3000 + h.kit.config.signatureExpirationLedgers))
+        let payload = try OZSmartAccountAuthPayloadCodec.read(creds.signature)
+        XCTAssertEqual(payload.contextRuleIds, [7])
+        XCTAssertEqual(payload.signers.count, 1)
+    }
+
+    func test_submit_reSimulationReturnsOtherOrNoAuthEntries_everyRouteSubmitsTheReSimulatedSignedEntries() async throws {
+        let decoy = try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, target: contractB, functionName: "decoy", args: [.u32(99)], nonce: 888)
+        let walletEntry = try benignWalletEntry(nonce: 321)
+        for route in OZSubmissionRoute.allCases {
+            for reSimulatedAuth in [[decoy], []] {
+                script = MockSorobanServerScript()
+                MockSorobanServer.activate(script: script)
+                let capture = try OZSubmissionCapture(route: route, script: script)
+                let h = try await buildPipelineHarness(relayer: capture.relayer)
+                enqueueDeployerAccount(deployer: h.deployer)
+                let sourceEntries = route == .relayerEnvelope ? [try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB)] : []
+                script.enqueueSimulate(authEntries: sourceEntries + [walletEntry])
+                try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 2000)
+                try enqueueSubmission(h, reSimulatedAuth: reSimulatedAuth)
+
+                let result = try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
+                let label = "\(route), \(reSimulatedAuth.count) re-simulated entries"
+                XCTAssertTrue(result.success, label)
+
+                let reSimulationInput = try OZPipelineFixtures.rpcRequestAuthEntries(script.simulateCalls.last)
+                let submitted = try capture.submittedAuthEntries(script: script)
+                XCTAssertEqual(submitted.map(\.xdrEncoded), reSimulationInput.map(\.xdrEncoded), label)
+                XCTAssertEqual(submitted.count, sourceEntries.count + 1, label)
+                guard let signed = submitted.last, let creds = signed.credentials.addressCredentials else {
+                    XCTFail("\(label): no signed smart account entry was submitted")
+                    continue
+                }
+                XCTAssertEqual(OZAddressStrKey.fromXdr(creds.address), contractA, label)
+                XCTAssertEqual(creds.nonce, 321, label)
+                XCTAssertEqual(try XDREncoder.encode(signed.rootInvocation), try XDREncoder.encode(walletEntry.rootInvocation), label)
+                XCTAssertEqual(creds.signatureExpirationLedger, UInt32(2000 + h.kit.config.signatureExpirationLedgers), label)
+                XCTAssertEqual(try OZSmartAccountAuthPayloadCodec.read(creds.signature).signers.count, 1, label)
+            }
+        }
+    }
+
+    func test_submit_walletMutationOnlyInReSimulation_isNotSubmittedOnAnyRoute() async throws {
+        let mutation = try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, functionName: "add_signer", args: [])
+        for route in OZSubmissionRoute.allCases {
+            script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            let capture = try OZSubmissionCapture(route: route, script: script)
+            let h = try await buildPipelineHarness(relayer: capture.relayer)
+            enqueueDeployerAccount(deployer: h.deployer)
+            // The signed-envelope route needs a source-account entry, so there the first
+            // simulation returns that entry alone.
+            let simulatedAuth = route == .relayerEnvelope ? [try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB)] : []
+            script.enqueueSimulate(authEntries: simulatedAuth)
+            script.setGetLatestLedger(sequence: 2000)
+            try enqueueSubmission(h, passkeys: 0, reSimulatedAuth: [mutation])
+
+            let result = try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
+            XCTAssertTrue(result.success, "\(route)")
+            XCTAssertEqual(script.simulateCallCount, 2, "\(route)")
+            XCTAssertEqual(try capture.submittedAuthEntries(script: script).map(\.xdrEncoded), simulatedAuth.map(\.xdrEncoded), "\(route)")
+        }
+    }
+
+    func test_fundWallet_walletMutationEntry_isRefusedBeforeSend() async throws {
+        let h = try await buildPipelineHarness()
+        installCustomURLHandler(script: script, friendbotSucceeds: true)
+        try enqueueFundingTransfer(h, transferAuth: [
+            try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, functionName: "add_signer", args: [])
+        ])
+        try enqueueSubmission(h, passkeys: 0)
+
+        await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+            _ = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+        }
+        XCTAssertEqual(script.simulateCallCount, 2)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    func test_fundWallet_muxedContractCredentialAddress_isRefusedBeforeSend() async throws {
+        let h = try await buildPipelineHarness()
+        installCustomURLHandler(script: script, friendbotSucceeds: true)
+        var muxedEntry = try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB, targetFn: "transfer")
+        muxedEntry.credentials = .address(
+            SorobanAddressCredentialsXDR(
+                address: try SCAddressXDR.fromXdrJsonValue(.string(OZPipelineFixtures.muxedContractStrKey)),
+                nonce: 1,
+                signatureExpirationLedger: 0,
+                signature: .void
+            )
+        )
+        try enqueueFundingTransfer(h, transferAuth: [muxedEntry])
+        try enqueueSubmission(h, passkeys: 0)
+
+        await assertInvalidInput("Auth entry credential address has an unsupported address type: scAddressTypeMuxedContract") {
+            _ = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+        }
+        XCTAssertEqual(script.simulateCallCount, 2)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    func test_fundWallet_reSimulationReturnsOtherOrNoAuthEntries_everyRouteSubmitsTheReSimulatedSignedEntries() async throws {
+        let decoy = try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, target: contractB, functionName: "decoy", args: [.u32(99)], nonce: 888)
+        let sourceEntry = try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB, targetFn: "transfer")
+        // The funding flow converts every source-account entry, so the relayer never takes the
+        // signed-envelope route.
+        for route in [OZSubmissionRoute.rpc, .relayerHostFunction] {
+            for reSimulatedAuth in [[decoy], []] {
+                script = MockSorobanServerScript()
+                MockSorobanServer.activate(script: script)
+                let capture = try OZSubmissionCapture(route: route, script: script)
+                let h = try await buildPipelineHarness(relayer: capture.relayer)
+                try enqueueFundingTransfer(h, transferAuth: [sourceEntry])
+                try enqueueSubmission(h, passkeys: 0, reSimulatedAuth: reSimulatedAuth)
+
+                _ = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+                let label = "\(route), \(reSimulatedAuth.count) re-simulated entries"
+
+                let reSimulationInput = try OZPipelineFixtures.rpcRequestAuthEntries(script.simulateCalls.last)
+                let submitted = try capture.submittedAuthEntries(script: script)
+                XCTAssertEqual(submitted.map(\.xdrEncoded), reSimulationInput.map(\.xdrEncoded), label)
+                XCTAssertEqual(submitted.count, 1, label)
+                guard let signed = submitted.first, case .addressV2(let creds) = signed.credentials else {
+                    XCTFail("\(label): expected one entry with ADDRESS_V2 credentials, got \(submitted)")
+                    continue
+                }
+                XCTAssertEqual(try XDREncoder.encode(signed.rootInvocation), try XDREncoder.encode(sourceEntry.rootInvocation), label)
+                XCTAssertNotEqual(creds.nonce, 0, label)
+                if case .void = creds.signature {
+                    XCTFail("\(label): the submitted funding entry must carry the temporary keypair signature")
+                }
+            }
+        }
+    }
+
+    func test_fundWallet_walletMutationOnlyInReSimulation_isNotSubmittedOnAnyRoute() async throws {
+        let mutation = try OZPipelineFixtures.walletCallAuthEntry(wallet: contractA, functionName: "add_signer", args: [])
+        // Without a source-account entry the relayer never takes the signed-envelope route.
+        for route in [OZSubmissionRoute.rpc, .relayerHostFunction] {
+            script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            let capture = try OZSubmissionCapture(route: route, script: script)
+            let h = try await buildPipelineHarness(relayer: capture.relayer)
+            try enqueueFundingTransfer(h, transferAuth: [])
+            try enqueueSubmission(h, passkeys: 0, reSimulatedAuth: [mutation])
+
+            _ = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+            XCTAssertEqual(script.simulateCallCount, 3, "\(route)")
+            XCTAssertEqual(try capture.submittedAuthEntries(script: script).count, 0, "\(route)")
+        }
+    }
+}

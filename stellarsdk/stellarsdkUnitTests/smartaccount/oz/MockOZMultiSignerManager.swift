@@ -39,6 +39,9 @@ final class MockOZMultiSignerManager: OZMultiSignerManager, @unchecked Sendable 
 
         /// Context-rule resolver override, if any.
         let resolveContextRuleIds: OZResolveContextRuleIds?
+
+        /// Wallet mutation intent passed by the caller.
+        let mutationIntent: OZMutationIntent
     }
 
     private let queue = DispatchQueue(label: "MockOZMultiSignerManager.state")
@@ -72,17 +75,19 @@ final class MockOZMultiSignerManager: OZMultiSignerManager, @unchecked Sendable 
     /// when the queue is empty). The signing pipeline behind
     /// ``OZMultiSignerManager/submitWithMultipleSigners(hostFunction:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// does not run on this fixture.
-    override func submitWithMultipleSigners(
+    override func submitWithMultipleSignersWithIntent(
         hostFunction: HostFunctionXDR,
         selectedSigners: [OZSelectedSigner],
-        forceMethod: OZSubmissionMethod? = nil,
-        resolveContextRuleIds: OZResolveContextRuleIds? = nil
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
     ) async throws -> OZTransactionResult {
         let invocation = Invocation(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: mutationIntent
         )
         return try queue.sync { () -> OZTransactionResult in
             _invocations.append(invocation)

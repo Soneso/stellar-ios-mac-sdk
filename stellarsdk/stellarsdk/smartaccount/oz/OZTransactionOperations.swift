@@ -114,6 +114,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// ``contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``
     /// to drive the full simulate / sign / submit pipeline.
     ///
+    /// Refuses an authorization entry of the smart account that calls a wallet mutation
+    /// function on it; use `adminContractCall` or `multiSignerAdminContractCall` for such a
+    /// call.
+    ///
     /// - Parameters:
     ///   - tokenContract: SEP-41 token contract address (`C…` strkey).
     ///   - recipient: Recipient address (`G…` account or `C…` contract).
@@ -214,6 +218,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// contract interaction (token approvals, token transfers, DeFi protocol
     /// calls) where the smart account is the authorized party.
     ///
+    /// Refuses an authorization entry of the smart account that calls a wallet mutation
+    /// function on it; use `adminContractCall` or `multiSignerAdminContractCall` for such a
+    /// call.
+    ///
     /// - Parameters:
     ///   - target: Target contract address (`C…` strkey).
     ///   - targetFn: Function name to invoke on the target contract.
@@ -231,6 +239,65 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        return try await contractCallWithIntent(
+            target: target,
+            targetFn: targetFn,
+            targetArgs: targetArgs,
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .generic
+        )
+    }
+
+    /// Calls `targetFn` on `target` on the admin signing path.
+    ///
+    /// The authorization entry of the smart account may carry one call that changes the
+    /// wallet (`execute`, `upgrade`, `add_policy`, `remove_policy`, `add_signer`,
+    /// `remove_signer`, `add_context_rule`, `remove_context_rule`, `batch_add_signer`,
+    /// `update_context_rule_name`, `update_context_rule_valid_until`), as its root and equal
+    /// to this call in target, function and arguments. The generic call methods refuse such a
+    /// call on the smart account. An `upgrade` call needs a target hash from
+    /// ``OZSmartAccountConfig/acceptedWasmHashes`` and the smart account as operator. A call
+    /// that changes nothing on the wallet is signed as the generic methods sign it.
+    ///
+    /// - Parameters:
+    ///   - target: Target contract address (`C…` strkey).
+    ///   - targetFn: Function name to invoke on the target contract.
+    ///   - targetArgs: Pre-encoded SCVal arguments forwarded to the function.
+    ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional override of the automatic
+    ///     context-rule resolution performed during the signing loop.
+    /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
+    /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
+    ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountValidationException/InvalidInput`` (code 7003) when the smart account's
+    ///   entry carries a nested or repeated wallet call, a root wallet call that differs from
+    ///   this call, or an `upgrade` call with a refused hash or operator.
+    public func adminContractCall(
+        target: String,
+        targetFn: String,
+        targetArgs: [SCValXDR] = [],
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        return try await contractCallWithIntent(
+            target: target,
+            targetFn: targetFn,
+            targetArgs: targetArgs,
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
+        )
+    }
+
+    private func contractCallWithIntent(
+        target: String,
+        targetFn: String,
+        targetArgs: [SCValXDR],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
+    ) async throws -> OZTransactionResult {
         _ = try kit.requireConnected()
 
         try requireContractAddress(target, fieldName: "target")
@@ -243,11 +310,12 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
         let hostFunction = HostFunctionXDR.invokeContract(invokeArgs)
 
-        return try await submit(
+        return try await submitWithIntent(
             hostFunction: hostFunction,
             auth: [],
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: mutationIntent
         )
     }
 
@@ -293,35 +361,45 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
         let hostFunction = HostFunctionXDR.invokeContract(invokeArgs)
 
-        return try await submit(
+        return try await submitWithIntent(
             hostFunction: hostFunction,
             auth: [],
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
     /// Submits a host function through the full simulate / sign / re-simulate /
     /// submit pipeline.
     ///
-    /// This is the low-level entry point used by ``transfer(tokenContract:recipient:amount:decimals:forceMethod:resolveContextRuleIds:)``,
-    /// ``contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``,
-    /// and ``executeAndSubmit(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``.
-    /// Callers that need to construct a host function manually use this method
-    /// directly. The auth-entry signing pass writes the OpenZeppelin AuthPayload
-    /// Map directly into the credentials' `signature` field; the transaction is
-    /// re-simulated after signing because WebAuthn signatures are larger than the
-    /// placeholders the initial simulation used.
+    /// This is the generic entry point for a host function the caller builds. It
+    /// shares the internal signing pipeline with
+    /// ``transfer(tokenContract:recipient:amount:decimals:forceMethod:resolveContextRuleIds:)``
+    /// and ``contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``,
+    /// and with the admin entry points
+    /// ``adminContractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``,
+    /// ``executeAndSubmit(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``
+    /// and the submitting methods of the signer, policy and context-rule managers
+    /// without selected signers. The auth-entry signing pass writes the OpenZeppelin
+    /// AuthPayload Map directly into the credentials' `signature` field; the
+    /// transaction is re-simulated after signing because WebAuthn signatures are
+    /// larger than the placeholders the initial simulation used.
     ///
-    /// Before the first ceremony it validates the signers that the smart account
-    /// entries add to the wallet through `add_signer`, `batch_add_signer` or
-    /// `add_context_rule`, and reads the wallet's WASM hash once to select its
-    /// ``OZAuthDigestScheme`` (``OZSmartAccountConfig/authDigestSchemes``); the
-    /// same response sets the signature expiration. A Delegated signer that
-    /// `OZSignerManager.addDelegated` or `OZContextRuleManager.addContextRule`
-    /// refuses, and a muxed contract address (`W…`) as a Delegated address or an
-    /// External verifier, throw a ``SmartAccountValidationException`` before any
-    /// passkey is asked.
+    /// Before the first ceremony it checks that the credential address of every
+    /// `ADDRESS` or `ADDRESS_V2` entry is an account or contract address, and reads
+    /// the wallet's WASM hash once to select its ``OZAuthDigestScheme``
+    /// (``OZSmartAccountConfig/authDigestSchemes``); the same response sets the
+    /// signature expiration.
+    ///
+    /// Refuses an authorization entry of the smart account that calls a wallet mutation
+    /// function on it; use `adminContractCall` or `multiSignerAdminContractCall` for such a
+    /// call. Wallet mutations need an admin entry point, where the signers that a root
+    /// `add_signer`, `batch_add_signer` or `add_context_rule` call adds are validated after
+    /// the mutation guard: a Delegated signer that `OZSignerManager.addDelegated` or
+    /// `OZContextRuleManager.addContextRule` refuses, and a muxed contract address (`W…`) as
+    /// a Delegated address or an External verifier, throw a
+    /// ``SmartAccountValidationException`` before any signer is asked.
     ///
     /// - Parameters:
     ///   - hostFunction: Host function to execute.
@@ -337,6 +415,22 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         auth: [SorobanAuthorizationEntryXDR],
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        return try await submitWithIntent(
+            hostFunction: hostFunction,
+            auth: auth,
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .generic
+        )
+    }
+
+    internal func submitWithIntent(
+        hostFunction: HostFunctionXDR,
+        auth: [SorobanAuthorizationEntryXDR],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
         // why: a headless connection carries no passkey credential
@@ -375,6 +469,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             simulatedAuthEntries: simulatedAuthEntries,
             connected: connected,
             credentialId: credentialId,
+            walletMutationHostFunction: mutationIntent == .admin ? hostFunction : nil,
             resolveContextRuleIds: resolveContextRuleIds
         )
 
@@ -416,17 +511,20 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// connected smart account contract. Entries pointing at other addresses
     /// and entries with `sourceAccount` credentials are returned unchanged.
     ///
-    /// Validates the signers the smart account entries add, reads the wallet's
-    /// code and the latest ledger, and fetches the stored context-rule set once
-    /// before the loop, so no passkey is asked before a refusal or a failed read
-    /// and rule resolution does not repeat the fetch per entry. A credential
-    /// missing from local storage still scans the rules again.
+    /// Validates the credential addresses, wallet mutation intent, and added
+    /// signers, reads the wallet's code and the latest ledger, and fetches the
+    /// stored context-rule set once before the loop, so no passkey is asked
+    /// before a refusal or a failed read and rule resolution does not repeat the
+    /// fetch per entry. A credential missing from local storage still scans the
+    /// rules again.
     ///
     /// - Parameters:
     ///   - simulatedAuthEntries: Entries returned from the initial simulation.
     ///   - connected: Active connected-state pair identifying the smart account.
     ///   - credentialId: Base64URL-encoded passkey credential id of the connected
     ///     wallet, resolved by the caller after the headless guard.
+    ///   - walletMutationHostFunction: The submitted host function on an admin
+    ///     path, or `nil` on a generic path.
     ///   - resolveContextRuleIds: Optional override of the automatic context-rule
     ///     resolution.
     /// - Returns: Authorization entries with the OZ AuthPayload Map wired into
@@ -437,19 +535,21 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         simulatedAuthEntries: [SorobanAuthorizationEntryXDR],
         connected: ConnectedState,
         credentialId: String,
+        walletMutationHostFunction: HostFunctionXDR?,
         resolveContextRuleIds: OZResolveContextRuleIds?
     ) async throws -> [SorobanAuthorizationEntryXDR] {
         if simulatedAuthEntries.isEmpty {
             return []
         }
 
-        // why: validate the added signers, select the digest scheme and set the
+        // why: validate the auth entries, select the digest scheme and set the
         // expiration ONCE before the signing loop, so no passkey is asked before a
         // refusal or a failed read and the expiration is constant across all auth
         // entries.
         let signingState = try await prepareSigningOperation(
             contractId: connected.contractId,
-            authEntries: simulatedAuthEntries
+            authEntries: simulatedAuthEntries,
+            walletMutationHostFunction: walletMutationHostFunction
         )
         let expiration = signingState.expirationLedger
 
@@ -807,6 +907,15 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 reason: "Computed expirationLedger \(expirationU64) overflows UInt32"
             )
         }
+
+        // why: `convertAndSignAuthEntries` signs every address entry with the
+        // temporary key, so a wallet mutation or unsupported credential address
+        // must not reach it.
+        try await validateSigningAuthEntries(
+            contractId: connected.contractId,
+            authEntries: simulatedAuthEntries,
+            walletMutationHostFunction: nil
+        )
 
         // why: source-account credentials are converted to address credentials
         // signed by the temp keypair so the relayer can substitute its own

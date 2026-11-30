@@ -482,7 +482,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
@@ -612,7 +613,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 

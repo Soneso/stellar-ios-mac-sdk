@@ -77,7 +77,8 @@ final class OZAuthDigestSchemeTests: XCTestCase {
     ) async throws -> OZSigningOperationState {
         return try await helpers(config).prepareSigningOperation(
             contractId: wallet,
-            authEntries: try entries ?? [walletEntry()]
+            authEntries: try entries ?? [walletEntry()],
+            walletMutationHostFunction: nil
         )
     }
 
@@ -396,9 +397,9 @@ final class OZAuthDigestSchemeTests: XCTestCase {
         let entries = [try walletEntry()]
 
         try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.defaultLegacy)
-        let before = try await operations.prepareSigningOperation(contractId: wallet, authEntries: entries)
+        let before = try await operations.prepareSigningOperation(contractId: wallet, authEntries: entries, walletMutationHostFunction: nil)
         try script.setWalletInstanceResponse(contractId: wallet, executable: OZAuthDigestWasm.v080)
-        let after = try await operations.prepareSigningOperation(contractId: wallet, authEntries: entries)
+        let after = try await operations.prepareSigningOperation(contractId: wallet, authEntries: entries, walletMutationHostFunction: nil)
 
         XCTAssertEqual(before.authDigestScheme, .legacyConcat)
         XCTAssertEqual(after.authDigestScheme, .preimageV1)

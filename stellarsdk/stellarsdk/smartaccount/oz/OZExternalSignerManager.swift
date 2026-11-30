@@ -337,6 +337,9 @@ public actor OZExternalSignerManager {
     /// the same address; the wallet adapter is only consulted when no keypair
     /// signer matches.
     ///
+    /// This method does not check whether the entry changes the smart account; the signing
+    /// pipelines of the kit make that check.
+    ///
     /// - Parameters:
     ///   - address: The G-address identifying which signer to use.
     ///   - authEntry: Base64-encoded `HashIDPreimage` XDR to sign.
@@ -567,6 +570,9 @@ public actor OZExternalSignerManager {
     /// If the adapter claims it can sign, it is invoked via
     /// ``OZExternalEd25519SignerAdapter/signAuthDigest(authDigest:publicKey:)``. Otherwise
     /// the in-memory keypair registry is used. Throws when neither source is available.
+    ///
+    /// This method does not check whether the entry changes the smart account; the signing
+    /// pipelines of the kit make that check.
     ///
     /// - Parameters:
     ///   - verifierAddress: Contract address (`C…` strkey) of the Ed25519 verifier contract.

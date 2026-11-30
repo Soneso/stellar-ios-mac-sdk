@@ -727,14 +727,15 @@ final class OZRecordingWalletAdapter: OZExternalWalletAdapter, @unchecked Sendab
 
 extension OZPipelineFixtures {
 
-    /// An auth entry of the smart account `wallet` whose root invocation calls
+    /// An auth entry of the smart account `wallet` with `nonce` whose root invocation calls
     /// `functionName` with `args` on `target` (the wallet itself by default).
     static func walletCallAuthEntry(
         wallet: String,
         target: String? = nil,
         functionName: String,
         args: [SCValXDR],
-        subInvocations: [SorobanAuthorizedInvocationXDR] = []
+        subInvocations: [SorobanAuthorizedInvocationXDR] = [],
+        nonce: Int64 = 1
     ) throws -> SorobanAuthorizationEntryXDR {
         let invocation = SorobanAuthorizedInvocationXDR(
             function: .contractFn(
@@ -748,7 +749,7 @@ extension OZPipelineFixtures {
         )
         let credentials = SorobanAddressCredentialsXDR(
             address: try SCAddressXDR(contractId: wallet),
-            nonce: 1,
+            nonce: nonce,
             signatureExpirationLedger: 0,
             signature: .void
         )
@@ -812,5 +813,123 @@ extension OZPipelineFixtures {
         XCTAssertEqual(call.functionNameString, "__check_auth", file: file, line: line)
         XCTAssertEqual(OZAddressStrKey.fromXdr(call.contractAddress), wallet, file: file, line: line)
         return call.args
+    }
+}
+
+// ============================================================================
+// Wallet mutation guard: refusal texts and assertion, submission routes
+// ============================================================================
+
+extension OZPipelineFixtures {
+
+    static let genericMutationMessage =
+        "Refusing a smart-account mutation on a generic signing path. Use the dedicated admin signing method."
+    static let nestedOrMultipleMutationMessage =
+        "Refusing nested or multiple smart-account mutations in one authorization tree."
+    static let nonInvokeAdminHostFunctionMessage =
+        "The admin authorization root does not match an invokeContract transaction."
+    static let mismatchedAdminHostFunctionMessage =
+        "The admin authorization root does not match the transaction host function."
+
+    /// A muxed contract address (`W…`).
+    static let muxedContractStrKey = "WA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAAAAAAAAAPCIA6IG"
+
+    /// The auth entries of the first operation of the Base64 transaction envelope `envelopeXdr`.
+    static func envelopeAuthEntries(_ envelopeXdr: String) throws -> [SorobanAuthorizationEntryXDR] {
+        let operation = try Transaction(envelopeXdr: envelopeXdr).operations.first
+        return try XCTUnwrap(operation as? InvokeHostFunctionOperation, "the envelope carries no InvokeHostFunction operation").auth
+    }
+
+    /// The auth entries of the transaction in a JSON-RPC `simulateTransaction` or
+    /// `sendTransaction` request body.
+    static func rpcRequestAuthEntries(_ body: Data?) throws -> [SorobanAuthorizationEntryXDR] {
+        let params = try requestJson(body)["params"] as? [String: Any]
+        return try envelopeAuthEntries(try XCTUnwrap(params?["transaction"] as? String, "the request carries no transaction"))
+    }
+
+    fileprivate static func requestJson(_ body: Data?) throws -> [String: Any] {
+        let body = try XCTUnwrap(body, "no request was recorded")
+        return try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any], "the request body is no JSON object")
+    }
+}
+
+extension XCTestCase {
+
+    /// Runs `block` and asserts it throws `SmartAccountValidationException.InvalidInput`
+    /// with code 7003 and the exact `expected` message.
+    func assertInvalidInput(
+        _ expected: String,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ block: () async throws -> Void
+    ) async {
+        do {
+            try await block()
+            XCTFail("expected SmartAccountValidationException.InvalidInput(\"\(expected)\")", file: file, line: line)
+        } catch let error as SmartAccountValidationException.InvalidInput {
+            XCTAssertEqual(error.code, .invalidInput, file: file, line: line)
+            XCTAssertEqual(error.code.code, 7003, file: file, line: line)
+            XCTAssertEqual(error.message, expected, file: file, line: line)
+        } catch {
+            XCTFail("expected SmartAccountValidationException.InvalidInput, got \(error)", file: file, line: line)
+        }
+    }
+}
+
+/// The route on which the kit submits a signed transaction.
+enum OZSubmissionRoute: CaseIterable {
+    /// `sendTransaction` on the Soroban RPC.
+    case rpc
+    /// The relayer with the host function and the signed auth entries.
+    case relayerHostFunction
+    /// The relayer with the signed envelope, taken when an entry has source-account credentials.
+    case relayerEnvelope
+}
+
+/// Routes the requests of one test: the relayer host to a recorder, Friendbot to success and
+/// everything else to `script`, and reads back the auth entries the kit submitted on `route`.
+final class OZSubmissionCapture {
+
+    let route: OZSubmissionRoute
+    /// The relayer client for the kit, `nil` on the RPC route.
+    let relayer: OZRelayerClient?
+    private var relayerBodies: [Data] = []
+
+    init(route: OZSubmissionRoute, script: MockSorobanServerScript) throws {
+        self.route = route
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        relayer = route == .rpc
+            ? nil
+            : try OZRelayerClient(relayerUrl: "https://relayer.example.com", urlSession: URLSession(configuration: configuration))
+        MockURLProtocol.requestHandler = { request in
+            switch request.url?.host {
+            case "relayer.example.com":
+                self.relayerBodies.append(MockSorobanServer.extractBody(from: request) ?? Data())
+                let body = #"{"success":true,"hash":"relayer-hash","status":"SUCCESS"}"#
+                return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data(body.utf8)))
+            case "friendbot.stellar.org":
+                return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("ok".utf8)))
+            default:
+                return MockSorobanServer.handle(request: request, script: script)
+            }
+        }
+    }
+
+    /// The auth entries of the transaction submitted on `route`, after asserting that a relayer
+    /// route sent nothing to the RPC and used its own request shape.
+    func submittedAuthEntries(script: MockSorobanServerScript) throws -> [SorobanAuthorizationEntryXDR] {
+        guard route != .rpc else {
+            return try OZPipelineFixtures.rpcRequestAuthEntries(script.sendCalls.last)
+        }
+        XCTAssertEqual(script.sendCallCount, 0, "\(route): RPC sendTransaction must not be called")
+        XCTAssertEqual(relayerBodies.count, 1, "\(route): one relayer request")
+        let json = try OZPipelineFixtures.requestJson(relayerBodies.last)
+        if route == .relayerEnvelope {
+            return try OZPipelineFixtures.envelopeAuthEntries(try XCTUnwrap(json["xdr"] as? String, "no xdr in the relayer request"))
+        }
+        XCTAssertNotNil(json["func"] as? String, "no func in the relayer request")
+        let auth = try XCTUnwrap(json["auth"] as? [String], "no auth in the relayer request")
+        return try auth.map { try SorobanAuthorizationEntryXDR(fromBase64: $0) }
     }
 }

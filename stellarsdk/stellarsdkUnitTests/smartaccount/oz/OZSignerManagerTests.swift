@@ -517,6 +517,7 @@ final class OZSignerManagerTests: XCTestCase {
         XCTAssertEqual(parser.getContextRuleCalls, [0])
         XCTAssertEqual(parser.parseContextRuleCalls, 1)
         XCTAssertEqual(recorder.invocations.count, 1)
+        XCTAssertEqual(recorder.invocations[0].mutationIntent, .admin)
 
         let observed = recorder.invocations[0].hostFunction
         let expected = try OZSignerManager.buildRemoveSignerFunction(
@@ -1073,6 +1074,7 @@ final class OZSignerManagerTests: XCTestCase {
         XCTAssertTrue(result.transactionResult.success)
         XCTAssertEqual(result.transactionResult.hash, "feedface")
         XCTAssertEqual(recorder.invocations.count, 1, "on-chain add-signer must route through the multi-signer submitter once")
+        XCTAssertEqual(recorder.invocations[0].mutationIntent, .admin)
         XCTAssertEqual(provider.registerCalls.count, 1)
         let resolver = try XCTUnwrap(recorder.invocations.first?.resolveContextRuleIds)
         let resolverEntry = try OZPipelineFixtures.addressCredentialsAuthEntry(contractAddress: validContractC2)

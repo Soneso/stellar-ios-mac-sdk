@@ -136,11 +136,51 @@ extension OZManagerHelpers {
         }
     }
 
+    /// Checks credential addresses for every `ADDRESS` or `ADDRESS_V2` entry and runs the wallet
+    /// mutation guard and added-signer validation over every entry belonging to `contractId`.
+    @discardableResult
+    func validateSigningAuthEntries(
+        contractId: String,
+        authEntries: [SorobanAuthorizationEntryXDR],
+        walletMutationHostFunction: HostFunctionXDR?
+    ) async throws -> [SorobanAuthorizationEntryXDR] {
+        for entry in authEntries {
+            switch entry.credentials {
+            case .address(let credentials), .addressV2(let credentials):
+                _ = try requireAccountOrContractAddress(
+                    credentials.address,
+                    field: "Auth entry credential address"
+                )
+            case .addressWithDelegates, .sourceAccount:
+                // addressWithDelegates keeps its existing refusal in the signing pipelines.
+                break
+            }
+        }
+        let walletEntries = authEntries.filter { entry in
+            OZSigningOperationState.belongsTo(entry: entry, contractId: contractId)
+        }
+        for entry in walletEntries {
+            try requireWalletMutationIntent(
+                entry: entry,
+                walletContractId: contractId,
+                adminHostFunction: walletMutationHostFunction,
+                acceptedWasmHashes: kit.config.acceptedWasmHashes
+            )
+            try await requireValidAddedSigners(entry: entry, walletContractId: contractId)
+        }
+        return walletEntries
+    }
+
     /// Prepares one signing operation over the simulated `authEntries` for the smart account
     /// `contractId`. Both signing pipelines call it once, before they ask any signer.
     ///
-    /// For each auth entry of the smart account (`ADDRESS` or `ADDRESS_V2` credentials of
-    /// its address), validates the signers its invocation tree adds to the wallet
+    /// For each entry with `ADDRESS` or `ADDRESS_V2` credentials, checks that the credential
+    /// address is an account or contract address
+    /// (``requireAccountOrContractAddress(_:field:)``). For each auth entry of the smart
+    /// account (`ADDRESS` or `ADDRESS_V2` credentials of its address), checks the wallet
+    /// mutation intent
+    /// (``requireWalletMutationIntent(entry:walletContractId:adminHostFunction:acceptedWasmHashes:)``)
+    /// and validates the signers its root invocation adds to the wallet
     /// (``requireValidAddedSigners(entry:walletContractId:)``). With at least one such entry,
     /// reads the wallet's instance once and takes the signature expiration from the latest
     /// ledger of that response; otherwise reads the latest ledger alone and makes no
@@ -150,9 +190,12 @@ extension OZManagerHelpers {
     /// - Parameters:
     ///   - contractId: The connected smart account (`C…`).
     ///   - authEntries: The auth entries of the simulation.
+    ///   - walletMutationHostFunction: The submitted host function on an admin path, or `nil`
+    ///     on a generic path.
     /// - Returns: The digest scheme of the wallet's code, `nil` without a wallet entry, the
     ///   signature expiration ledger, and the latest ledger of the read.
-    /// - Throws: ``SmartAccountValidationException`` when an added signer is refused;
+    /// - Throws: ``SmartAccountValidationException`` when a credential or invocation target
+    ///   address is unsupported, a wallet mutation is refused, or an added signer is refused;
     ///   `SmartAccountTransactionException.SigningFailed` if an added signer is malformed,
     ///   the RPC returns no instance entry, or the entry cannot be read as a contract
     ///   instance; `SmartAccountWalletException.CodeNotAccepted` if the smart account runs
@@ -162,14 +205,14 @@ extension OZManagerHelpers {
     ///   `UInt32`.
     func prepareSigningOperation(
         contractId: String,
-        authEntries: [SorobanAuthorizationEntryXDR]
+        authEntries: [SorobanAuthorizationEntryXDR],
+        walletMutationHostFunction: HostFunctionXDR?
     ) async throws -> OZSigningOperationState {
-        let walletEntries = authEntries.filter { entry in
-            OZSigningOperationState.belongsTo(entry: entry, contractId: contractId)
-        }
-        for entry in walletEntries {
-            try await requireValidAddedSigners(entry: entry, walletContractId: contractId)
-        }
+        let walletEntries = try await validateSigningAuthEntries(
+            contractId: contractId,
+            authEntries: authEntries,
+            walletMutationHostFunction: walletMutationHostFunction
+        )
 
         if walletEntries.isEmpty {
             let latestLedger = try await fetchLatestLedger()
@@ -312,28 +355,31 @@ extension OZManagerHelpers {
         hostFunction: HostFunctionXDR,
         selectedSigners: [OZSelectedSigner],
         forceMethod: OZSubmissionMethod?,
-        resolveContextRuleIds: OZResolveContextRuleIds?
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
     ) async throws -> OZTransactionResult {
         if selectedSigners.isEmpty {
-            return try await kit.transactionOperations.submit(
+            return try await kit.transactionOperations.submitWithIntent(
                 hostFunction: hostFunction,
                 auth: [],
                 forceMethod: forceMethod,
-                resolveContextRuleIds: resolveContextRuleIds
+                resolveContextRuleIds: resolveContextRuleIds,
+                mutationIntent: mutationIntent
             )
         }
-        return try await kit.multiSignerManager.submitWithMultipleSigners(
+        return try await kit.multiSignerManager.submitWithMultipleSignersWithIntent(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: mutationIntent
         )
     }
 }
 
 /// The state one signing operation signs against, read by
-/// ``OZManagerHelpers/prepareSigningOperation(contractId:authEntries:)`` before any signer is
-/// asked.
+/// ``OZManagerHelpers/prepareSigningOperation(contractId:authEntries:walletMutationHostFunction:)``
+/// before any signer is asked.
 struct OZSigningOperationState: Sendable {
 
     /// The digest scheme of the wallet's code, or `nil` when no auth entry belongs to the

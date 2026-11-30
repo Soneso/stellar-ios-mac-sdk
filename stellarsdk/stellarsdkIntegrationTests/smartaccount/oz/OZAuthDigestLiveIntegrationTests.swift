@@ -170,6 +170,61 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         }
     }
 
+    func testAdminCall_refusesGenericMutation_thenRenamesRuleOnAdminPath() async throws {
+        let deployer = try await fundedAccount()
+        try await withKit(v080, deployer) { kit in
+            let publicKey = try await kit.externalSigners.addEd25519FromRawKey(
+                secretKeyBytes: try self.randomBytes(32),
+                verifierAddress: self.ed25519Verifier
+            )
+            let walletId = try await self.deployWallet(
+                deployer,
+                self.v080,
+                [try OZExternalSigner.ed25519(verifierAddress: self.ed25519Verifier, publicKey: publicKey)]
+            )
+            _ = try await kit.walletOperations.connectToContract(contractId: walletId)
+
+            let rules = try await kit.contextRuleManager.listContextRules()
+            let firstRule = try XCTUnwrap(rules.first, "deployed wallet must hold at least one context rule")
+            let args: [SCValXDR] = [.u32(firstRule.id), .string("Renamed")]
+            let selected: [OZSelectedSigner] = [
+                .ed25519(verifierAddress: self.ed25519Verifier, publicKey: publicKey)
+            ]
+
+            do {
+                _ = try await kit.multiSignerManager.multiSignerContractCall(
+                    target: walletId,
+                    targetFn: "update_context_rule_name",
+                    targetArgs: args,
+                    selectedSigners: selected
+                )
+                XCTFail("expected SmartAccountValidationException.InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertEqual(error.code, .invalidInput)
+                XCTAssertEqual(error.code.code, 7003)
+                XCTAssertEqual(
+                    error.message,
+                    "Refusing a smart-account mutation on a generic signing path. Use the dedicated admin signing method."
+                )
+            }
+
+            let outcome = try await kit.multiSignerManager.multiSignerAdminContractCall(
+                target: walletId,
+                targetFn: "update_context_rule_name",
+                targetArgs: args,
+                selectedSigners: selected
+            )
+            _ = try self.requireSuccess("admin-rename-rule", self.v080, walletId, outcome)
+
+            let updatedRules = try await kit.contextRuleManager.listContextRules()
+            let updated = try XCTUnwrap(
+                updatedRules.first(where: { $0.id == firstRule.id }),
+                "renamed context rule \(firstRule.id) must still be listed"
+            )
+            XCTAssertEqual(updated.name, "Renamed")
+        }
+    }
+
     // ========================================================================
     // MARK: - Relayer proxy and indexer
     // ========================================================================

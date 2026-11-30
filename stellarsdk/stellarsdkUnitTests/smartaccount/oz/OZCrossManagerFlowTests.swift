@@ -111,6 +111,8 @@ final class OZCrossManagerFlowTests: XCTestCase {
         XCTAssertTrue(removeResult.success)
 
         XCTAssertEqual(recordingSubmitter.invocations.count, 2)
+        XCTAssertEqual(recordingSubmitter.invocations[0].mutationIntent, .admin)
+        XCTAssertEqual(recordingSubmitter.invocations[1].mutationIntent, .admin)
 
         // Verify the add invocation shape.
         guard case .invokeContract(let addInvoke) = recordingSubmitter.invocations[0].hostFunction else {
@@ -170,6 +172,8 @@ final class OZCrossManagerFlowTests: XCTestCase {
         XCTAssertTrue(removeResult.success)
 
         XCTAssertEqual(recordingSubmitter.invocations.count, 2)
+        XCTAssertEqual(recordingSubmitter.invocations[0].mutationIntent, .admin)
+        XCTAssertEqual(recordingSubmitter.invocations[1].mutationIntent, .admin)
 
         guard case .invokeContract(let addInvoke) = recordingSubmitter.invocations[0].hostFunction else {
             return XCTFail("first invocation must be invokeContract")
