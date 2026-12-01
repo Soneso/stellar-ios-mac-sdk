@@ -149,7 +149,7 @@ class LedgersAdditionalUnitTests: XCTestCase {
 
     // MARK: - LedgerResponse Field Tests
 
-    func testLedgerResponseAllFieldsPresent() async {
+    func testLedgerResponseAllFieldsPresent() async throws {
         ledgerFullFieldsMock = LedgerFullFieldsMock()
 
         let responseEnum = await sdk.ledgers.getLedger(sequenceNumber: "777777")
@@ -163,9 +163,9 @@ class LedgersAdditionalUnitTests: XCTestCase {
             XCTAssertFalse(ledger.previousHashXdr.isEmpty)
             XCTAssertGreaterThan(ledger.sequenceNumber, 0)
             XCTAssertGreaterThanOrEqual(ledger.successfulTransactionCount, 0)
-            XCTAssertGreaterThanOrEqual(ledger.failedTransactionCount, 0)
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(ledger.failedTransactionCount), 0)
             XCTAssertGreaterThanOrEqual(ledger.operationCount, 0)
-            XCTAssertGreaterThanOrEqual(ledger.txSetOperationCount, 0)
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(ledger.txSetOperationCount), 0)
             XCTAssertNotNil(ledger.closedAt)
             XCTAssertFalse(ledger.totalCoins.isEmpty)
             XCTAssertFalse(ledger.feePool.isEmpty)

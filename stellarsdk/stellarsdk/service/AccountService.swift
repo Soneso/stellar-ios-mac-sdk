@@ -294,19 +294,29 @@ open class AccountService: @unchecked Sendable {
     ///
     /// Example:
     /// ```swift
+    /// import stellarsdk
+    ///
+    /// let sdk = StellarSDK()
+    ///
     /// // Find accounts holding a specific asset
     /// let response = await sdk.accounts.getAccounts(
     ///     asset: "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
     ///     limit: 50
     /// )
     /// switch response {
-    /// case .success(let page):
-    ///     for account in page.records {
-    ///         print("Account: \(account.accountId)")
-    ///     }
-    ///     // Load next page if available
-    ///     if page.hasNextPage() {
-    ///         let nextPage = await page.getNextPage()
+    /// case .success(var page):
+    ///     // Scan while the current page has records.
+    ///     scan: while page.hasNextPage() {
+    ///         for account in page.records {
+    ///             print("Account: \(account.accountId)")
+    ///         }
+    ///         switch await page.getNextPage() {
+    ///         case .success(let nextPage):
+    ///             page = nextPage
+    ///         case .failure(let error):
+    ///             print("Error: \(error)")
+    ///             break scan
+    ///         }
     ///     }
     /// case .failure(let error):
     ///     print("Error: \(error)")
@@ -363,9 +373,8 @@ open class AccountService: @unchecked Sendable {
     /// Example:
     /// ```swift
     /// // Manual pagination using URL
-    /// if let nextUrl = accountsPage.links.next?.href {
-    ///     let nextPage = await sdk.accounts.getAccountsFromUrl(url: nextUrl)
-    /// }
+    /// let nextUrl = accountsPage.links.next.href
+    /// let nextPage = await sdk.accounts.getAccountsFromUrl(url: nextUrl)
     /// ```
     ///
     /// See also:

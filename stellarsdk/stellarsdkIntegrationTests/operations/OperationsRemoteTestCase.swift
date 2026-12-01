@@ -378,7 +378,8 @@ class OperationsRemoteTestCase: XCTestCase, @unchecked Sendable {
                 break
             case .response( _, let operationResponse):
                 if let changeTrustlineResponse = operationResponse as? ChangeTrustOperationResponse {
-                    if let assetCode = changeTrustlineResponse.assetCode, let assetIssuer = changeTrustlineResponse.assetIssuer, let limit = changeTrustlineResponse.limit {
+                    if let assetCode = changeTrustlineResponse.assetCode, let assetIssuer = changeTrustlineResponse.assetIssuer {
+                        let limit = changeTrustlineResponse.limit
                         if assetCode == "IOM", assetIssuer ==  issuingAccountKeyPair.accountId, limit == "100000000.0000000" {
                             self.streamItem?.closeStream()
                             self.streamItem = nil

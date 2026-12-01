@@ -670,14 +670,12 @@ class StreamingParsingUnitTests: XCTestCase {
 
         let response = try createDecoder().decode(TransactionResponse.self, from: jsonData)
         XCTAssertEqual(response.memoType, "text")
-        XCTAssertNotNil(response.memo)
-        if let memo = response.memo {
-            switch memo {
-            case .text(let text):
-                XCTAssertEqual(text, "Test payment")
-            default:
-                XCTFail("Expected text memo")
-            }
+        let memo = response.memo
+        switch memo {
+        case .text(let text):
+            XCTAssertEqual(text, "Test payment")
+        default:
+            XCTFail("Expected text memo")
         }
     }
 

@@ -30,17 +30,18 @@ public struct PreconditionsLedgerBoundsResponse: Decodable, Sendable {
     /// Minimum ledger sequence number. Transaction invalid before this ledger. Value 0 means no minimum.
     public var minLedger:Int
 
-    /// Maximum ledger sequence number. Transaction invalid after this ledger. Value 0 means no maximum.
-    public var maxLedger:Int
+    /// Exclusive upper ledger bound. Nil when Horizon omits an unbounded maximum; zero also means no maximum.
+    public var maxLedger:Int?
     
     private enum CodingKeys: String, CodingKey {
         case minLedger = "min_ledger"
         case maxLedger = "max_ledger"
     }
     
+    /// Decodes the fields supplied by Horizon.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         minLedger = try values.decode(Int.self, forKey: .minLedger)
-        maxLedger = try values.decode(Int.self, forKey: .maxLedger)
+        maxLedger = try values.decodeIfPresent(Int.self, forKey: .maxLedger)
     }
 }

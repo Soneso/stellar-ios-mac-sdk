@@ -97,13 +97,11 @@ class OperationsLocalTestCase: XCTestCase {
             XCTAssertEqual(operationsResponse.links.selflink.href, "https://horizon-testnet.stellar.org/operations?order=desc&limit=19&cursor=")
             XCTAssertNil(operationsResponse.links.selflink.templated)
             
-            XCTAssertNotNil(operationsResponse.links.next)
-            XCTAssertEqual(operationsResponse.links.next?.href, "https://horizon-testnet.stellar.org/operations?order=desc&limit=19&cursor=32069348273168385-1")
-            XCTAssertNil(operationsResponse.links.next?.templated)
+            XCTAssertEqual(operationsResponse.links.next.href, "https://horizon-testnet.stellar.org/operations?order=desc&limit=19&cursor=32069348273168385-1")
+            XCTAssertNil(operationsResponse.links.next.templated)
             
-            XCTAssertNotNil(operationsResponse.links.prev)
-            XCTAssertEqual(operationsResponse.links.prev?.href, "https://horizon-testnet.stellar.org/operations?order=asc&limit=19&cursor=32069369748004865-2")
-            XCTAssertNil(operationsResponse.links.prev?.templated)
+            XCTAssertEqual(operationsResponse.links.prev.href, "https://horizon-testnet.stellar.org/operations?order=asc&limit=19&cursor=32069369748004865-2")
+            XCTAssertNil(operationsResponse.links.prev.templated)
             
             XCTAssertEqual(operationsResponse.records.count, 15)
             
@@ -1003,7 +1001,8 @@ class OperationsLocalTestCase: XCTestCase {
                 "source_asset_type": "credit_alphanum4",
                 "source_asset_code": "EUR",
                 "source_asset_issuer": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA",
-                "source_max": "50.0"
+                "source_max": "50.0",
+                "path": []
             }
     """
     
@@ -1043,7 +1042,8 @@ class OperationsLocalTestCase: XCTestCase {
                 "source_asset_type": "credit_alphanum4",
                 "source_asset_code": "EUR",
                 "source_asset_issuer": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA",
-                "destination_min": "50.0"
+                "destination_min": "50.0",
+                "path": []
             }
     """
     
@@ -1081,7 +1081,8 @@ class OperationsLocalTestCase: XCTestCase {
                 "selling_asset_type": "native",
                 "buying_asset_type": "credit_alphanum4",
                 "buying_asset_code": "EUR",
-                "buying_asset_issuer": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA"
+                "buying_asset_issuer": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA",
+                "price_r": {"n":50,"d":1}
             }
     """
     
@@ -1119,7 +1120,8 @@ class OperationsLocalTestCase: XCTestCase {
                 "selling_asset_type": "native",
                 "buying_asset_type": "credit_alphanum4",
                 "buying_asset_code": "EUR",
-                "buying_asset_issuer": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA"
+                "buying_asset_issuer": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA",
+                "price_r": {"n":50,"d":1}
             }
     """
     
@@ -1156,7 +1158,8 @@ class OperationsLocalTestCase: XCTestCase {
                 "selling_asset_type": "native",
                 "buying_asset_type": "credit_alphanum4",
                 "buying_asset_code": "EUR",
-                "buying_asset_issuer": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA"
+                "buying_asset_issuer": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA",
+                "price_r": {"n":50,"d":1}
             }
     """
     
@@ -1266,7 +1269,8 @@ class OperationsLocalTestCase: XCTestCase {
                 "asset_issuer": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA",
                 "trustor": "GAZN3PPIDQCSP5JD4ETQQQ2IU2RMFYQTAL4NNQZUGLLO2XJJJ3RDSDGA",
                 "trustee": "GDWGJSTUVRNFTR7STPUUHFWQYAN6KBVWCZT2YN7MY276GCSSXSWPS6JY",
-                "authorize": true
+                "authorize": true,
+                "authorize_to_maintain_liabilities": true
             }
     """
     

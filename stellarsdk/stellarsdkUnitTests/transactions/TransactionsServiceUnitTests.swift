@@ -28,6 +28,136 @@ final class TransactionsServiceUnitTests: XCTestCase {
         super.tearDown()
     }
 
+    func testRequiredHorizonTransactionFields() throws {
+        var json = try JSONSerialization.jsonObject(with: Data(submitTransactionResponseJson().utf8)) as! [String: Any]
+        json["successful"] = false
+        json["fee_meta_xdr"] = "AAAAAA=="
+        json["max_fee"] = "0"
+        json["fee_charged"] = 0
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
+        let response = try assertRequiredHorizonFields(TransactionResponse.self, json: json, keys: ["successful", "max_fee", "fee_charged", "fee_meta_xdr", "memo_type"], decoder: decoder)
+        XCTAssertEqual(response.successful, false)
+        XCTAssertEqual(response.maxFee, "0")
+        XCTAssertEqual(response.feeCharged, "0")
+        XCTAssertEqual(response.feeMeta.ledgerEntryChanges.count, 0)
+        XCTAssertEqual(response.memo, Memo.none)
+        for type in ["id", "hash", "return"] {
+            json["memo_type"] = type
+            json["memo"] = type == "id" ? "18446744073709551615" : Data(repeating: 1, count: 32).base64EncodedString()
+            let decoded = try assertRequiredHorizonFields(TransactionResponse.self, json: json, keys: ["memo"], decoder: decoder)
+            switch decoded.memo {
+            case .id(let id): XCTAssertEqual(id, UInt64.max)
+            case .hash(let data), .returnHash(let data): XCTAssertEqual(data, Data(repeating: 1, count: 32))
+            default: XCTFail("Expected \(type) memo")
+            }
+        }
+    }
+
+    func testUnreadableHorizonFeesAndMemos() throws {
+        let original = try JSONSerialization.jsonObject(with: Data(submitTransactionResponseJson().utf8)) as! [String: Any]
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
+        func reject(_ json: [String: Any], field: String) throws {
+            XCTAssertThrowsError(try decoder.decode(TransactionResponse.self, from: JSONSerialization.data(withJSONObject: json))) { error in
+                guard case HorizonRequestError.parsingResponseFailed(let message) = error else { return XCTFail("Expected parsing failure for \(field), got \(error)") }
+                XCTAssertTrue(message.contains(field))
+            }
+        }
+        for field in ["max_fee", "fee_charged"] {
+            for value: Any in [true, 1.5, [], [:]] {
+                var json = original
+                json[field] = value
+                try reject(json, field: field)
+            }
+        }
+        for (type, value) in [("id", "invalid"), ("id", "18446744073709551616"), ("hash", "!"), ("return", "!"), ("hash", Data(repeating: 1, count: 33).base64EncodedString()), ("return", Data(repeating: 1, count: 33).base64EncodedString()), ("text", String(repeating: "a", count: 29))] {
+            var json = original
+            json["memo_type"] = type
+            json["memo"] = value
+            try reject(json, field: "memo")
+        }
+        for type in ["id", "hash", "return", "text"] {
+            var json = original
+            json["memo_type"] = type
+            json["memo"] = 42
+            try reject(json, field: "memo")
+        }
+        for value: Any in [42, "!"] {
+            var json = original
+            json["memo_type"] = "text"
+            json["memo_bytes"] = value
+            try reject(json, field: "memo_bytes")
+        }
+        for field in ["memo", "memo_bytes"] {
+            var json = original
+            json["memo_type"] = "text"
+            json[field] = NSNull()
+            XCTAssertThrowsError(try decoder.decode(TransactionResponse.self, from: JSONSerialization.data(withJSONObject: json))) { error in
+                guard case DecodingError.valueNotFound(_, let context) = error else { return XCTFail("Expected null \(field) rejection") }
+                XCTAssertEqual(context.codingPath.last?.stringValue, field)
+            }
+        }
+        var invalidMeta = original
+        invalidMeta["fee_meta_xdr"] = "!"
+        try reject(invalidMeta, field: "fee_meta")
+        invalidMeta["fee_meta_xdr"] = "AA=="
+        XCTAssertThrowsError(try decoder.decode(TransactionResponse.self, from: JSONSerialization.data(withJSONObject: invalidMeta))) { error in
+            XCTAssertEqual(String(describing: error), "prematureEndOfData")
+        }
+        var text = original
+        text["memo_type"] = "text"
+        text.removeValue(forKey: "memo")
+        let decoded = try decoder.decode(TransactionResponse.self, from: JSONSerialization.data(withJSONObject: text))
+        guard case .text(let value) = decoded.memo else { return XCTFail("Expected empty text memo") }
+        XCTAssertEqual(value, "")
+    }
+
+    func testUnknownMemoType() throws {
+        var json = try JSONSerialization.jsonObject(with: Data(submitTransactionResponseJson().utf8)) as! [String: Any]
+        json["memo_type"] = "unknown"
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
+        XCTAssertThrowsError(try decoder.decode(TransactionResponse.self, from: JSONSerialization.data(withJSONObject: json))) { error in
+            guard case StellarSDKError.decodingError(let message) = error else {
+                return XCTFail("Expected decodingError, got \(error)")
+            }
+            XCTAssertEqual(message, "Unknown memo type.")
+        }
+    }
+
+    func testTransactionMuxedHorizonKeysAndFallback() throws {
+        let source = try JSONSerialization.jsonObject(with: Data(submitTransactionResponseJson().utf8)) as! [String: Any]
+        let horizonAddress = try MuxedAccount(accountId: source["source_account"] as! String, id: 123).accountId
+        let legacyAddress = try MuxedAccount(accountId: source["source_account"] as! String, id: 456).accountId
+        let cases: [(Any?, Any?, String?)] = [("123", "456", "123"), (NSNull(), "456", nil), (nil, "456", "456"), (nil, nil, nil)]
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
+        for (horizon, old, expected) in cases {
+            var json = source
+            json["account_muxed"] = horizon is String ? horizonAddress : horizon
+            json["account_muxed_id"] = horizon
+            json["source_account_muxed"] = old is String ? legacyAddress : old
+            json["source_account_muxed_id"] = old
+            let response = try decoder.decode(TransactionResponse.self, from: JSONSerialization.data(withJSONObject: json))
+            XCTAssertEqual(response.sourceAccountMuxed, expected == "123" ? horizonAddress : (expected == "456" ? legacyAddress : nil))
+            XCTAssertEqual(response.sourceAccountMuxedId, expected)
+        }
+    }
+
+    func testTransactionSuccessfulIncludingSubmitAlias() throws {
+        let original = try JSONSerialization.jsonObject(with: Data(submitTransactionResponseJson().utf8)) as! [String: Any]
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
+        for value in [true, false] {
+            var json = original
+            json["successful"] = value
+            let data = try JSONSerialization.data(withJSONObject: json)
+            XCTAssertEqual(try decoder.decode(TransactionResponse.self, from: data).successful, value)
+            XCTAssertEqual(try decoder.decode(SubmitTransactionResponse.self, from: data).successful, value)
+        }
+    }
+
     // MARK: - getTransactions Tests
 
     func testGetTransactions() async {
@@ -61,7 +191,8 @@ final class TransactionsServiceUnitTests: XCTestCase {
                         "result_meta_xdr": "AAAAAAAAAAEAAAACAAAAAwByfvQAAAABAAAAABLZTLZVFRuA7H2N4LOAFZqJd/Ln1QzmBoCZ4/LTZ+sKAAAAAkNVMTIzNDUAAAAAAAAAAADCNRuYfsuu8hj80NlwpL2PoOX92DooImALUaIrBaR1owAAAAAADDUAAWNFeF2KAAAAAAABAAAAAAAAAAAAAAABAHKFHQAAAAEAAAAAEtlMtlUVG4DsfY3gs4AVmol38ufVDOYGgJnj8tNn6woAAAACQ1UxMjM0NQAAAAAAAAAAAMI1G5h+y67yGPzQ2XCkvY+g5f3YOigiYAtRoisFpHWjAAAAAAAMNQABY0V4XYoAAAAAAAEAAAAAAAAAAA==",
                         "fee_meta_xdr": "AAAAAgAAAAMAcoFaAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt10AG+MfAAAABkAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEAcoUdAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt0QAG+MfAAAABoAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAA==",
                         "memo_type": "none",
-                        "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="]
+                        "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="],
+                        "successful": true
                     }
                 ]
             },
@@ -103,7 +234,9 @@ final class TransactionsServiceUnitTests: XCTestCase {
         {
             "_embedded": {"records": []},
             "_links": {
-                "self": {"href": "https://horizon-testnet.stellar.org/transactions"}
+                "self": {"href": "https://horizon-testnet.stellar.org/transactions"},
+                "next": {"href":"https://horizon-testnet.stellar.org/transactions"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/transactions"}
             }
         }
         """
@@ -143,7 +276,9 @@ final class TransactionsServiceUnitTests: XCTestCase {
         {
             "_embedded": {"records": []},
             "_links": {
-                "self": {"href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/transactions"}
+                "self": {"href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/transactions"},
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/transactions?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/transactions?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -177,7 +312,9 @@ final class TransactionsServiceUnitTests: XCTestCase {
         {
             "_embedded": {"records": []},
             "_links": {
-                "self": {"href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/transactions"}
+                "self": {"href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/transactions"},
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/transactions?cursor=cursor123&limit=100&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/transactions?cursor=cursor123&limit=100&order=desc"}
             }
         }
         """
@@ -218,7 +355,9 @@ final class TransactionsServiceUnitTests: XCTestCase {
         {
             "_embedded": {"records": []},
             "_links": {
-                "self": {"href": "https://horizon-testnet.stellar.org/claimable_balances/\(cbId)/transactions"}
+                "self": {"href": "https://horizon-testnet.stellar.org/claimable_balances/\(cbId)/transactions"},
+                "next": {"href":"https://horizon-testnet.stellar.org/claimable_balances/\(cbId)/transactions?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/claimable_balances/\(cbId)/transactions?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -252,7 +391,9 @@ final class TransactionsServiceUnitTests: XCTestCase {
         {
             "_embedded": {"records": []},
             "_links": {
-                "self": {"href": "https://horizon-testnet.stellar.org/claimable_balances/\(cbIdHex)/transactions"}
+                "self": {"href": "https://horizon-testnet.stellar.org/claimable_balances/\(cbIdHex)/transactions"},
+                "next": {"href":"https://horizon-testnet.stellar.org/claimable_balances/\(cbIdHex)/transactions?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/claimable_balances/\(cbIdHex)/transactions?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -286,7 +427,9 @@ final class TransactionsServiceUnitTests: XCTestCase {
         {
             "_embedded": {"records": []},
             "_links": {
-                "self": {"href": "https://horizon-testnet.stellar.org/liquidity_pools/\(lpId)/transactions"}
+                "self": {"href": "https://horizon-testnet.stellar.org/liquidity_pools/\(lpId)/transactions"},
+                "next": {"href":"https://horizon-testnet.stellar.org/liquidity_pools/\(lpId)/transactions?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/liquidity_pools/\(lpId)/transactions?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -320,7 +463,9 @@ final class TransactionsServiceUnitTests: XCTestCase {
         {
             "_embedded": {"records": []},
             "_links": {
-                "self": {"href": "https://horizon-testnet.stellar.org/ledgers/\(ledger)/transactions"}
+                "self": {"href": "https://horizon-testnet.stellar.org/ledgers/\(ledger)/transactions"},
+                "next": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/transactions?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/transactions?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -354,7 +499,9 @@ final class TransactionsServiceUnitTests: XCTestCase {
         {
             "_embedded": {"records": []},
             "_links": {
-                "self": {"href": "https://horizon-testnet.stellar.org/ledgers/\(ledger)/transactions"}
+                "self": {"href": "https://horizon-testnet.stellar.org/ledgers/\(ledger)/transactions"},
+                "next": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/transactions?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/transactions?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -414,7 +561,8 @@ final class TransactionsServiceUnitTests: XCTestCase {
             "fee_meta_xdr": "AAAAAgAAAAMAcoFaAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt10AG+MfAAAABkAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEAcoUdAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt0QAG+MfAAAABoAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAA==",
             "memo_type": "text",
             "memo": "test memo",
-            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="]
+            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="],
+            "successful": true
         }
         """
 
@@ -525,7 +673,9 @@ final class TransactionsServiceUnitTests: XCTestCase {
         {
             "_embedded": {"records": []},
             "_links": {
-                "self": {"href": "\(url)"}
+                "self": {"href": "\(url)"},
+                "next": {"href":"\(url)&limit=10&order=asc"},
+                "prev": {"href":"\(url)&limit=10&order=desc"}
             }
         }
         """
@@ -585,7 +735,8 @@ final class TransactionsServiceUnitTests: XCTestCase {
             "result_meta_xdr": "AAAAAAAAAAEAAAACAAAAAwByfvQAAAABAAAAABLZTLZVFRuA7H2N4LOAFZqJd/Ln1QzmBoCZ4/LTZ+sKAAAAAkNVMTIzNDUAAAAAAAAAAADCNRuYfsuu8hj80NlwpL2PoOX92DooImALUaIrBaR1owAAAAAADDUAAWNFeF2KAAAAAAABAAAAAAAAAAAAAAABAHKFHQAAAAEAAAAAEtlMtlUVG4DsfY3gs4AVmol38ufVDOYGgJnj8tNn6woAAAACQ1UxMjM0NQAAAAAAAAAAAMI1G5h+y67yGPzQ2XCkvY+g5f3YOigiYAtRoisFpHWjAAAAAAAMNQABY0V4XYoAAAAAAAEAAAAAAAAAAA==",
             "fee_meta_xdr": "AAAAAgAAAAMAcoFaAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt10AG+MfAAAABkAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEAcoUdAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt0QAG+MfAAAABoAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAA==",
             "memo_type": "none",
-            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="]
+            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="],
+            "successful": true
         }
         """
 
@@ -811,7 +962,8 @@ final class TransactionsServiceUnitTests: XCTestCase {
             "result_meta_xdr": "AAAAAAAAAAEAAAACAAAAAwByfvQAAAABAAAAABLZTLZVFRuA7H2N4LOAFZqJd/Ln1QzmBoCZ4/LTZ+sKAAAAAkNVMTIzNDUAAAAAAAAAAADCNRuYfsuu8hj80NlwpL2PoOX92DooImALUaIrBaR1owAAAAAADDUAAWNFeF2KAAAAAAABAAAAAAAAAAAAAAABAHKFHQAAAAEAAAAAEtlMtlUVG4DsfY3gs4AVmol38ufVDOYGgJnj8tNn6woAAAACQ1UxMjM0NQAAAAAAAAAAAMI1G5h+y67yGPzQ2XCkvY+g5f3YOigiYAtRoisFpHWjAAAAAAAMNQABY0V4XYoAAAAAAAEAAAAAAAAAAA==",
             "fee_meta_xdr": "AAAAAgAAAAMAcoFaAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt10AG+MfAAAABkAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEAcoUdAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt0QAG+MfAAAABoAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAA==",
             "memo_type": "none",
-            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="]
+            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="],
+            "successful": true
         }
         """
 
@@ -917,7 +1069,8 @@ final class TransactionsServiceUnitTests: XCTestCase {
             "result_meta_xdr": "AAAAAAAAAAEAAAACAAAAAwByfvQAAAABAAAAABLZTLZVFRuA7H2N4LOAFZqJd/Ln1QzmBoCZ4/LTZ+sKAAAAAkNVMTIzNDUAAAAAAAAAAADCNRuYfsuu8hj80NlwpL2PoOX92DooImALUaIrBaR1owAAAAAADDUAAWNFeF2KAAAAAAABAAAAAAAAAAAAAAABAHKFHQAAAAEAAAAAEtlMtlUVG4DsfY3gs4AVmol38ufVDOYGgJnj8tNn6woAAAACQ1UxMjM0NQAAAAAAAAAAAMI1G5h+y67yGPzQ2XCkvY+g5f3YOigiYAtRoisFpHWjAAAAAAAMNQABY0V4XYoAAAAAAAEAAAAAAAAAAA==",
             "fee_meta_xdr": "AAAAAgAAAAMAcoFaAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt10AG+MfAAAABkAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEAcoUdAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt0QAG+MfAAAABoAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAA==",
             "memo_type": "none",
-            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="]
+            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="],
+            "successful": true
         }
         """
 
@@ -1071,6 +1224,7 @@ final class TransactionsServiceUnitTests: XCTestCase {
         case .success(let result):
             XCTAssertEqual(result.txHash, "abc123")
             XCTAssertEqual(result.txStatus, "ERROR")
+            XCTAssertEqual(result.errorResultXdr, "AAAA")
         case .destinationRequiresMemo(_):
             XCTFail("Unexpected destinationRequiresMemo")
         case .failure(_):
@@ -1194,7 +1348,8 @@ final class TransactionsServiceUnitTests: XCTestCase {
             "result_meta_xdr": "AAAAAAAAAAEAAAACAAAAAwByfvQAAAABAAAAABLZTLZVFRuA7H2N4LOAFZqJd/Ln1QzmBoCZ4/LTZ+sKAAAAAkNVMTIzNDUAAAAAAAAAAADCNRuYfsuu8hj80NlwpL2PoOX92DooImALUaIrBaR1owAAAAAADDUAAWNFeF2KAAAAAAABAAAAAAAAAAAAAAABAHKFHQAAAAEAAAAAEtlMtlUVG4DsfY3gs4AVmol38ufVDOYGgJnj8tNn6woAAAACQ1UxMjM0NQAAAAAAAAAAAMI1G5h+y67yGPzQ2XCkvY+g5f3YOigiYAtRoisFpHWjAAAAAAAMNQABY0V4XYoAAAAAAAEAAAAAAAAAAA==",
             "fee_meta_xdr": "AAAAAgAAAAMAcoFaAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt10AG+MfAAAABkAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEAcoUdAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt0QAG+MfAAAABoAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAA==",
             "memo_type": "none",
-            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="]
+            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="],
+            "successful": true
         }
         """
 
@@ -2235,7 +2390,8 @@ final class TransactionsServiceUnitTests: XCTestCase {
             "result_meta_xdr": "AAAAAAAAAAEAAAACAAAAAwByfvQAAAABAAAAABLZTLZVFRuA7H2N4LOAFZqJd/Ln1QzmBoCZ4/LTZ+sKAAAAAkNVMTIzNDUAAAAAAAAAAADCNRuYfsuu8hj80NlwpL2PoOX92DooImALUaIrBaR1owAAAAAADDUAAWNFeF2KAAAAAAABAAAAAAAAAAAAAAABAHKFHQAAAAEAAAAAEtlMtlUVG4DsfY3gs4AVmol38ufVDOYGgJnj8tNn6woAAAACQ1UxMjM0NQAAAAAAAAAAAMI1G5h+y67yGPzQ2XCkvY+g5f3YOigiYAtRoisFpHWjAAAAAAAMNQABY0V4XYoAAAAAAAEAAAAAAAAAAA==",
             "fee_meta_xdr": "AAAAAgAAAAMAcoFaAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt10AG+MfAAAABkAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEAcoUdAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt0QAG+MfAAAABoAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAA==",
             "memo_type": "none",
-            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="]
+            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="],
+            "successful": true
         }
         """
 
@@ -2698,7 +2854,8 @@ final class TransactionsServiceUnitTests: XCTestCase {
             "result_meta_xdr": "AAAAAAAAAAEAAAACAAAAAwByfvQAAAABAAAAABLZTLZVFRuA7H2N4LOAFZqJd/Ln1QzmBoCZ4/LTZ+sKAAAAAkNVMTIzNDUAAAAAAAAAAADCNRuYfsuu8hj80NlwpL2PoOX92DooImALUaIrBaR1owAAAAAADDUAAWNFeF2KAAAAAAABAAAAAAAAAAAAAAABAHKFHQAAAAEAAAAAEtlMtlUVG4DsfY3gs4AVmol38ufVDOYGgJnj8tNn6woAAAACQ1UxMjM0NQAAAAAAAAAAAMI1G5h+y67yGPzQ2XCkvY+g5f3YOigiYAtRoisFpHWjAAAAAAAMNQABY0V4XYoAAAAAAAEAAAAAAAAAAA==",
             "fee_meta_xdr": "AAAAAgAAAAMAcoFaAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt10AG+MfAAAABkAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEAcoUdAAAAAAAAAAAS2Uy2VRUbgOx9jeCzgBWaiXfy59UM5gaAmePy02frCgAAABdIdt0QAG+MfAAAABoAAAAFAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAA==",
             "memo_type": "none",
-            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="]
+            "signatures": ["9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA=="],
+            "successful": true
         }
         """
     }

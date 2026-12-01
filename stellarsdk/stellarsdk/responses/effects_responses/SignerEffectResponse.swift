@@ -21,8 +21,8 @@ public class SignerEffectResponse: EffectResponse, @unchecked Sendable {
     /// Weight assigned to the signer's public key for transaction authorization.
     public let weight:Int
 
-    /// The signer key in its encoded form.
-    public let key: String?
+    /// The key field supplied by Horizon, which is an empty string. Read `publicKey` for the signer address.
+    public let key: String
 
     // Properties to encode and decode
     enum CodingKeys: String, CodingKey {
@@ -40,7 +40,7 @@ public class SignerEffectResponse: EffectResponse, @unchecked Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         publicKey = try values.decode(String.self, forKey: .publicKey)
         weight = try values.decode(Int.self, forKey: .weight)
-        key = try values.decodeIfPresent(String.self, forKey: .key)
+        key = try values.decode(String.self, forKey: .key)
 
         try super.init(from: decoder)
     }

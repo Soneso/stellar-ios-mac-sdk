@@ -60,13 +60,11 @@ class LedgersLocalTestCase: XCTestCase {
             XCTAssertEqual(ledgersResponse.links.selflink.href, "https://horizon-testnet.stellar.org/ledgers?order=asc&limit=2&cursor=")
             XCTAssertNil(ledgersResponse.links.selflink.templated)
             
-            XCTAssertNotNil(ledgersResponse.links.next)
-            XCTAssertEqual(ledgersResponse.links.next?.href, "https://horizon-testnet.stellar.org/ledgers?order=asc&limit=2&cursor=8589934592")
-            XCTAssertNil(ledgersResponse.links.next?.templated)
+            XCTAssertEqual(ledgersResponse.links.next.href, "https://horizon-testnet.stellar.org/ledgers?order=asc&limit=2&cursor=8589934592")
+            XCTAssertNil(ledgersResponse.links.next.templated)
             
-            XCTAssertNotNil(ledgersResponse.links.prev)
-            XCTAssertEqual(ledgersResponse.links.prev?.href, "https://horizon-testnet.stellar.org/ledgers?order=desc&limit=2&cursor=4294967296")
-            XCTAssertNil(ledgersResponse.links.prev?.templated)
+            XCTAssertEqual(ledgersResponse.links.prev.href, "https://horizon-testnet.stellar.org/ledgers?order=desc&limit=2&cursor=4294967296")
+            XCTAssertNil(ledgersResponse.links.prev.templated)
             
 
             if limit == 1 {

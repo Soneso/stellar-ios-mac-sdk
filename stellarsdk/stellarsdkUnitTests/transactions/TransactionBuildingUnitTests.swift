@@ -842,13 +842,11 @@ class TransactionBuildingUnitTests: XCTestCase {
             XCTAssertEqual(transactionsResponse.links.selflink.href, "https://horizon-testnet.stellar.org/transactions?order=desc&limit=4&cursor=")
             XCTAssertNil(transactionsResponse.links.selflink.templated)
             
-            XCTAssertNotNil(transactionsResponse.links.next)
-            XCTAssertEqual(transactionsResponse.links.next?.href, "https://horizon-testnet.stellar.org/transactions?order=desc&limit=4&cursor=32234481175760896")
-            XCTAssertNil(transactionsResponse.links.next?.templated)
+            XCTAssertEqual(transactionsResponse.links.next.href, "https://horizon-testnet.stellar.org/transactions?order=desc&limit=4&cursor=32234481175760896")
+            XCTAssertNil(transactionsResponse.links.next.templated)
             
-            XCTAssertNotNil(transactionsResponse.links.prev)
-            XCTAssertEqual(transactionsResponse.links.prev?.href, "https://horizon-testnet.stellar.org/transactions?order=asc&limit=4&cursor=32234511240531968")
-            XCTAssertNil(transactionsResponse.links.prev?.templated)
+            XCTAssertEqual(transactionsResponse.links.prev.href, "https://horizon-testnet.stellar.org/transactions?order=asc&limit=4&cursor=32234511240531968")
+            XCTAssertNil(transactionsResponse.links.prev.templated)
             
             if limit == 1 {
                 XCTAssertEqual(transactionsResponse.records.count, 1)
@@ -1011,6 +1009,7 @@ class TransactionBuildingUnitTests: XCTestCase {
                     "max_fee": "102",
                     "fee_charged":"101",
                     "fee_account": "GALPCCZN4YXA3YMJHKL6CVIECKPLJJCTVMSNYWBTKJW4K5HQLYLDMZTB",
+                    "successful": true,
                     "operation_count": 1,
                     "envelope_xdr": "AAAAABLZTLZVFRuA7H2N4LOAFZqJd/Ln1QzmBoCZ4/LTZ+sKAAAAZABvjHwAAAAbAAAAAAAAAAAAAAABAAAAAAAAAAMAAAABRVVSAAAAAABWsKIm44ZManGkwOIyDdbzRjPLfb6ZrVXWOGIi9S2tRwAAAAJDVTEyMzQ1AAAAAAAAAAAAwjUbmH7LrvIY/NDZcKS9j6Dl/dg6KCJgC1GiKwWkdaMAAAAAL68IAAAAAAEAAAPoAAAAAAAAAAAAAAAAAAAAAdNn6woAAABAioDroKPUAZn2Pp4OTksPKmitQTZpsFSAN259vcI0E3YtCbOWUQkpOJV68myqgL62CPzK3YIsg+Kok4lQ6ys5Ag==",
                     "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAADAAAAAAAAAAEAAAAAURqP8nUKuuavLDttwWMCdPjCAiTp+vu5leob71ZdvIAAAAAAAAGcvwAAAAJDVTEyMzQ1AAAAAAAAAAAAwjUbmH7LrvIY/NDZcKS9j6Dl/dg6KCJgC1GiKwWkdaMAAAAAAAw1AAAAAAFFVVIAAAAAAFawoibjhkxqcaTA4jIN1vNGM8t9vpmtVdY4YiL1La1HAAAAAC+vCAAAAAACAAAAAA==",
@@ -1061,6 +1060,7 @@ class TransactionBuildingUnitTests: XCTestCase {
                     "max_fee": 100,
                     "fee_charged":100,
                     "fee_account": "GALPCCZN4YXA3YMJHKL6CVIECKPLJJCTVMSNYWBTKJW4K5HQLYLDMZTB",
+                    "successful": true,
                     "operation_count": 1,
                     "envelope_xdr": "AAAAABLZTLZVFRuA7H2N4LOAFZqJd/Ln1QzmBoCZ4/LTZ+sKAAAAZABvjHwAAAAaAAAAAAAAAAAAAAABAAAAAAAAAAYAAAACQ1UxMjM0NQAAAAAAAAAAAMI1G5h+y67yGPzQ2XCkvY+g5f3YOigiYAtRoisFpHWjAWNFeF2KAAAAAAAAAAAAAdNn6woAAABA9mofj/v3nFoJpHpImh/lmmV6C3zm0IISI62arI1MurcDkDzo43iR6pNBtPGxHlcYd1ZhOHWyaWGfFrYTsxarAA==",
                     "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA=",
@@ -1151,7 +1151,9 @@ class TransactionBuildingUnitTests: XCTestCase {
             "memo_type": "none",
             "signatures": [],
             "envelope_xdr": "AAAAAgAAAABn/gGugyO02pFFGaHeLzNEHF4xG6LdYuDPD98S59AjuwADDUABL9thAAAHOQAAAAEAAAAAAAAAAAAAAABnflzGAAAAAAAAAAIAAAAAAAAAF17U/Ee2yWNcLItkCC67OfbsTUVaBlLoBV+SBdMv/ujIAAAAAAAAoHQAAAAAAACgCwAAAAAAAKDeAAAAAAAAAAYAAAADAAAAAAAAAAFVU0RDAAAAADuZETgO/piLoKiQDrHP5E82b32+lGvtB3JA9/Yk3xXFAAAAAXNVU0QAAAAAj2+KyPmYjEMFuwqWpv33O3NZCGoASCtyAGDvCBhfZ/QAAAAeAAAAAAAAAAAAAAAAAAAAAA==",
-            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA="
+            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA=",
+            "successful": true,
+            "fee_meta_xdr": "AAAAAA=="
         }
         """
 
@@ -1193,19 +1195,20 @@ class TransactionBuildingUnitTests: XCTestCase {
             "memo": "invalid",
             "signatures": [],
             "envelope_xdr": "AAAAAgAAAABn/gGugyO02pFFGaHeLzNEHF4xG6LdYuDPD98S59AjuwADDUABL9thAAAHOQAAAAEAAAAAAAAAAAAAAABnflzGAAAAAAAAAAIAAAAAAAAAF17U/Ee2yWNcLItkCC67OfbsTUVaBlLoBV+SBdMv/ujIAAAAAAAAoHQAAAAAAACgCwAAAAAAAKDeAAAAAAAAAAYAAAADAAAAAAAAAAFVU0RDAAAAADuZETgO/piLoKiQDrHP5E82b32+lGvtB3JA9/Yk3xXFAAAAAXNVU0QAAAAAj2+KyPmYjEMFuwqWpv33O3NZCGoASCtyAGDvCBhfZ/QAAAAeAAAAAAAAAAAAAAAAAAAAAA==",
-            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA="
+            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA=",
+            "successful": true,
+            "max_fee": "100",
+            "fee_charged": "100",
+            "fee_meta_xdr": "AAAAAA=="
         }
         """
 
-        do {
-            let jsonData = jsonString.data(using: .utf8)!
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
-            let response = try decoder.decode(TransactionResponse.self, from: jsonData)
-
-            XCTAssertNil(response.memo)
-        } catch {
-            XCTFail("Failed to decode: \(error)")
+        let jsonData = Data(jsonString.utf8)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
+        XCTAssertThrowsError(try decoder.decode(TransactionResponse.self, from: jsonData)) { error in
+            guard case HorizonRequestError.parsingResponseFailed(let message) = error else { return XCTFail("Expected malformed memo rejection") }
+            XCTAssertTrue(message.contains("memo"))
         }
     }
 
@@ -1234,19 +1237,20 @@ class TransactionBuildingUnitTests: XCTestCase {
             "memo": "invalid!!!",
             "signatures": [],
             "envelope_xdr": "AAAAAgAAAABn/gGugyO02pFFGaHeLzNEHF4xG6LdYuDPD98S59AjuwADDUABL9thAAAHOQAAAAEAAAAAAAAAAAAAAABnflzGAAAAAAAAAAIAAAAAAAAAF17U/Ee2yWNcLItkCC67OfbsTUVaBlLoBV+SBdMv/ujIAAAAAAAAoHQAAAAAAACgCwAAAAAAAKDeAAAAAAAAAAYAAAADAAAAAAAAAAFVU0RDAAAAADuZETgO/piLoKiQDrHP5E82b32+lGvtB3JA9/Yk3xXFAAAAAXNVU0QAAAAAj2+KyPmYjEMFuwqWpv33O3NZCGoASCtyAGDvCBhfZ/QAAAAeAAAAAAAAAAAAAAAAAAAAAA==",
-            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA="
+            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA=",
+            "successful": true,
+            "max_fee": "100",
+            "fee_charged": "100",
+            "fee_meta_xdr": "AAAAAA=="
         }
         """
 
-        do {
-            let jsonData = jsonString.data(using: .utf8)!
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
-            let response = try decoder.decode(TransactionResponse.self, from: jsonData)
-
-            XCTAssertNil(response.memo)
-        } catch {
-            XCTFail("Failed to decode: \(error)")
+        let jsonData = Data(jsonString.utf8)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
+        XCTAssertThrowsError(try decoder.decode(TransactionResponse.self, from: jsonData)) { error in
+            guard case HorizonRequestError.parsingResponseFailed(let message) = error else { return XCTFail("Expected malformed memo rejection") }
+            XCTAssertTrue(message.contains("memo"))
         }
     }
 
@@ -1275,19 +1279,20 @@ class TransactionBuildingUnitTests: XCTestCase {
             "memo": "invalid!!!",
             "signatures": [],
             "envelope_xdr": "AAAAAgAAAABn/gGugyO02pFFGaHeLzNEHF4xG6LdYuDPD98S59AjuwADDUABL9thAAAHOQAAAAEAAAAAAAAAAAAAAABnflzGAAAAAAAAAAIAAAAAAAAAF17U/Ee2yWNcLItkCC67OfbsTUVaBlLoBV+SBdMv/ujIAAAAAAAAoHQAAAAAAACgCwAAAAAAAKDeAAAAAAAAAAYAAAADAAAAAAAAAAFVU0RDAAAAADuZETgO/piLoKiQDrHP5E82b32+lGvtB3JA9/Yk3xXFAAAAAXNVU0QAAAAAj2+KyPmYjEMFuwqWpv33O3NZCGoASCtyAGDvCBhfZ/QAAAAeAAAAAAAAAAAAAAAAAAAAAA==",
-            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA="
+            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA=",
+            "successful": true,
+            "max_fee": "100",
+            "fee_charged": "100",
+            "fee_meta_xdr": "AAAAAA=="
         }
         """
 
-        do {
-            let jsonData = jsonString.data(using: .utf8)!
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
-            let response = try decoder.decode(TransactionResponse.self, from: jsonData)
-
-            XCTAssertNil(response.memo)
-        } catch {
-            XCTFail("Failed to decode: \(error)")
+        let jsonData = Data(jsonString.utf8)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
+        XCTAssertThrowsError(try decoder.decode(TransactionResponse.self, from: jsonData)) { error in
+            guard case HorizonRequestError.parsingResponseFailed(let message) = error else { return XCTFail("Expected malformed memo rejection") }
+            XCTAssertTrue(message.contains("memo"))
         }
     }
 
@@ -1309,8 +1314,8 @@ class TransactionBuildingUnitTests: XCTestCase {
             "ledger": 100,
             "created_at": "2018-02-21T15:16:05Z",
             "source_account": "GAJNSTFWKUKRXAHMPWG6BM4ACWNIS57S47KQZZQGQCM6H4WTM7VQUFMN",
-            "source_account_muxed": "MAJNSTFWKUKRXAHMPWG6BM4ACWNIS57S47KQZZQGQCM6H4WTM7VQAAAAAAAAAAAACJUQ",
-            "source_account_muxed_id": "123",
+            "account_muxed": "MAJNSTFWKUKRXAHMPWG6BM4ACWNIS57S47KQZZQGQCM6H4WTM7VQAAAAAAAAAAAACJUQ",
+            "account_muxed_id": "123",
             "source_account_sequence": "123456789",
             "fee_account": "GAJNSTFWKUKRXAHMPWG6BM4ACWNIS57S47KQZZQGQCM6H4WTM7VQUFMN",
             "fee_account_muxed": "MAJNSTFWKUKRXAHMPWG6BM4ACWNIS57S47KQZZQGQCM6H4WTM7VQAAAAAAAAAAAACJUQ",
@@ -1319,7 +1324,11 @@ class TransactionBuildingUnitTests: XCTestCase {
             "memo_type": "none",
             "signatures": [],
             "envelope_xdr": "AAAAAgAAAABn/gGugyO02pFFGaHeLzNEHF4xG6LdYuDPD98S59AjuwADDUABL9thAAAHOQAAAAEAAAAAAAAAAAAAAABnflzGAAAAAAAAAAIAAAAAAAAAF17U/Ee2yWNcLItkCC67OfbsTUVaBlLoBV+SBdMv/ujIAAAAAAAAoHQAAAAAAACgCwAAAAAAAKDeAAAAAAAAAAYAAAADAAAAAAAAAAFVU0RDAAAAADuZETgO/piLoKiQDrHP5E82b32+lGvtB3JA9/Yk3xXFAAAAAXNVU0QAAAAAj2+KyPmYjEMFuwqWpv33O3NZCGoASCtyAGDvCBhfZ/QAAAAeAAAAAAAAAAAAAAAAAAAAAA==",
-            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA="
+            "result_xdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAGAAAAAAAAAAA=",
+            "successful": true,
+            "max_fee": "100",
+            "fee_charged": "100",
+            "fee_meta_xdr": "AAAAAA=="
         }
         """
 

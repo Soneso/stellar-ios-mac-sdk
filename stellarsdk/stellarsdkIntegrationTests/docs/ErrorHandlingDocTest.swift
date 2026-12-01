@@ -199,7 +199,11 @@ class ErrorHandlingDocTest: XCTestCase {
         case .success(_):
             XCTFail("Expected notFound for non-existent account")
         case .failure(let error):
-            if case .notFound(let message, _) = error {
+            if case .notFound(let message, let horizonError) = error {
+                let problem = try XCTUnwrap(horizonError)
+                let description = problem.detail ?? problem.title
+                XCTAssertFalse(description.isEmpty)
+                XCTAssertEqual(problem.httpStatusCode, 404)
                 XCTAssertFalse(message.isEmpty)
             } else {
                 XCTFail("Expected notFound but got: \(error)")

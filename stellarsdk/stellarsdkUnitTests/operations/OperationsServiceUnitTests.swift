@@ -567,10 +567,8 @@ class OperationsServiceUnitTests: XCTestCase {
             XCTAssertEqual(page.records.count, 5, "Expected 5 operations from mock response")
 
             // Verify pagination links are present and properly formatted
-            XCTAssertNotNil(page.links.next)
-            XCTAssertNotNil(page.links.prev)
-            XCTAssertTrue(page.links.next!.href.contains("cursor="))
-            XCTAssertTrue(page.links.prev!.href.contains("cursor="))
+            XCTAssertTrue(page.links.next.href.contains("cursor="))
+            XCTAssertTrue(page.links.prev.href.contains("cursor="))
 
             // Verify first operation details
             let firstOperation = page.records[0]
@@ -674,20 +672,19 @@ class OperationsServiceUnitTests: XCTestCase {
             return
         }
 
-        XCTAssertNotNil(firstPage.links.next)
+        XCTAssertEqual(firstPage.links.next.href, "https://\(horizonServer)/operations?order=desc&limit=2&cursor=123456790")
 
         // Get next page using next link
-        if let nextUrl = firstPage.links.next?.href {
-            let secondPageResponse = await sdk.operations.getOperationsFromUrl(url: nextUrl)
-            switch secondPageResponse {
-            case .success(let secondPage):
-                XCTAssertNotNil(secondPage.records)
-                // Mock returns same data but pagination links are present
-                XCTAssertNotNil(secondPage.links.next)
-                XCTAssertNotNil(secondPage.links.prev)
-            case .failure(let error):
-                XCTFail("Failed with error: \(error)")
-            }
+        let nextUrl = firstPage.links.next.href
+        let secondPageResponse = await sdk.operations.getOperationsFromUrl(url: nextUrl)
+        switch secondPageResponse {
+        case .success(let secondPage):
+            XCTAssertNotNil(secondPage.records)
+            // Mock returns same data but pagination links are present
+            XCTAssertEqual(secondPage.links.next.href, firstPage.links.next.href)
+            XCTAssertEqual(secondPage.links.prev.href, "https://\(horizonServer)/operations?order=asc&limit=2&cursor=123456788")
+        case .failure(let error):
+            XCTFail("Failed with error: \(error)")
         }
     }
 

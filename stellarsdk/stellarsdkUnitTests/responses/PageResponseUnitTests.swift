@@ -11,6 +11,16 @@ import stellarsdk
 
 class PageResponseUnitTests: XCTestCase {
 
+    override func setUp() {
+        super.setUp()
+        URLProtocol.registerClass(ServerMock.self)
+    }
+
+    override func tearDown() {
+        ServerMock.removeAll()
+        super.tearDown()
+    }
+
     // MARK: - JSON Decoding Tests
 
     func testParsePageResponseWithTransactions() throws {
@@ -78,7 +88,8 @@ class PageResponseUnitTests: XCTestCase {
                                 "min_time": "0",
                                 "max_time": "0"
                             }
-                        }
+                        },
+                        "fee_meta_xdr": "AAAAAA=="
                     },
                     {
                         "_links": {
@@ -130,7 +141,8 @@ class PageResponseUnitTests: XCTestCase {
                                 "min_time": "0",
                                 "max_time": "0"
                             }
-                        }
+                        },
+                        "fee_meta_xdr": "AAAAAA=="
                     }
                 ]
             }
@@ -156,10 +168,17 @@ class PageResponseUnitTests: XCTestCase {
 
         // Verify pagination links
         XCTAssertEqual(response.links.selflink.href, "https://horizon.stellar.org/transactions?limit=2&order=desc")
-        XCTAssertNotNil(response.links.next)
-        XCTAssertEqual(response.links.next?.href, "https://horizon.stellar.org/transactions?cursor=123456&limit=2&order=desc")
-        XCTAssertNotNil(response.links.prev)
-        XCTAssertEqual(response.links.prev?.href, "https://horizon.stellar.org/transactions?cursor=123450&limit=2&order=asc")
+        XCTAssertEqual(response.links.next.href, "https://horizon.stellar.org/transactions?cursor=123456&limit=2&order=desc")
+        XCTAssertEqual(response.links.prev.href, "https://horizon.stellar.org/transactions?cursor=123450&limit=2&order=asc")
+        XCTAssertTrue(response.hasNextPage())
+        XCTAssertTrue(response.hasPreviousPage())
+
+        var currentPage = response
+        currentPage.records.removeAll()
+        XCTAssertFalse(currentPage.hasNextPage())
+        XCTAssertTrue(currentPage.hasPreviousPage())
+        currentPage.records = response.records
+        XCTAssertTrue(currentPage.hasNextPage())
     }
 
     func testParsePageResponseEmptyRecords() throws {
@@ -168,7 +187,9 @@ class PageResponseUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon.stellar.org/transactions?limit=10"
-                }
+                },
+                "next": {"href":"https://horizon.stellar.org/transactions?limit=10"},
+                "prev": {"href":"https://horizon.stellar.org/transactions?limit=10"}
             },
             "_embedded": {
                 "records": []
@@ -182,11 +203,11 @@ class PageResponseUnitTests: XCTestCase {
 
         XCTAssertEqual(response.records.count, 0)
         XCTAssertEqual(response.links.selflink.href, "https://horizon.stellar.org/transactions?limit=10")
-        XCTAssertNil(response.links.next)
-        XCTAssertNil(response.links.prev)
+        XCTAssertEqual(response.links.next.href, response.links.selflink.href)
+        XCTAssertEqual(response.links.prev.href, response.links.selflink.href)
     }
 
-    func testParsePageResponseWithoutNextLink() throws {
+    func testParsePageResponseRejectsMissingNextLink() throws {
         let jsonResponse = """
         {
             "_links": {
@@ -195,7 +216,8 @@ class PageResponseUnitTests: XCTestCase {
                 },
                 "prev": {
                     "href": "https://horizon.stellar.org/transactions?cursor=123450&limit=2&order=asc"
-                }
+                },
+                "next": {"href":"https://horizon.stellar.org/transactions?limit=2"}
             },
             "_embedded": {
                 "records": [
@@ -248,7 +270,8 @@ class PageResponseUnitTests: XCTestCase {
                                 "min_time": "0",
                                 "max_time": "0"
                             }
-                        }
+                        },
+                        "fee_meta_xdr": "AAAAAA=="
                     }
                 ]
             }
@@ -261,11 +284,19 @@ class PageResponseUnitTests: XCTestCase {
         let response = try decoder.decode(PageResponse<TransactionResponse>.self, from: jsonData)
 
         XCTAssertEqual(response.records.count, 1)
-        XCTAssertNil(response.links.next)
-        XCTAssertNotNil(response.links.prev)
+        XCTAssertFalse(response.links.next.href.isEmpty)
+        var invalid = try JSONSerialization.jsonObject(with: jsonData) as! [String: Any]
+        var links = invalid["_links"] as! [String: Any]
+        links.removeValue(forKey: "next")
+        invalid["_links"] = links
+        XCTAssertThrowsError(try decoder.decode(PageResponse<TransactionResponse>.self, from: JSONSerialization.data(withJSONObject: invalid))) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing next link") }
+            XCTAssertEqual(key.stringValue, "next")
+        }
+        XCTAssertEqual(response.links.prev.href, "https://horizon.stellar.org/transactions?cursor=123450&limit=2&order=asc")
     }
 
-    func testParsePageResponseWithoutPrevLink() throws {
+    func testParsePageResponseRejectsMissingPrevLink() throws {
         let jsonResponse = """
         {
             "_links": {
@@ -274,7 +305,8 @@ class PageResponseUnitTests: XCTestCase {
                 },
                 "next": {
                     "href": "https://horizon.stellar.org/transactions?cursor=123456&limit=2&order=desc"
-                }
+                },
+                "prev": {"href":"https://horizon.stellar.org/transactions?limit=2"}
             },
             "_embedded": {
                 "records": [
@@ -327,7 +359,8 @@ class PageResponseUnitTests: XCTestCase {
                                 "min_time": "0",
                                 "max_time": "0"
                             }
-                        }
+                        },
+                        "fee_meta_xdr": "AAAAAA=="
                     }
                 ]
             }
@@ -340,8 +373,16 @@ class PageResponseUnitTests: XCTestCase {
         let response = try decoder.decode(PageResponse<TransactionResponse>.self, from: jsonData)
 
         XCTAssertEqual(response.records.count, 1)
-        XCTAssertNotNil(response.links.next)
-        XCTAssertNil(response.links.prev)
+        XCTAssertEqual(response.links.next.href, "https://horizon.stellar.org/transactions?cursor=123456&limit=2&order=desc")
+        XCTAssertFalse(response.links.prev.href.isEmpty)
+        var invalid = try JSONSerialization.jsonObject(with: jsonData) as! [String: Any]
+        var links = invalid["_links"] as! [String: Any]
+        links.removeValue(forKey: "prev")
+        invalid["_links"] = links
+        XCTAssertThrowsError(try decoder.decode(PageResponse<TransactionResponse>.self, from: JSONSerialization.data(withJSONObject: invalid))) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing prev link") }
+            XCTAssertEqual(key.stringValue, "prev")
+        }
     }
 
     func testParsePageResponseWithLedgers() throws {
@@ -353,7 +394,8 @@ class PageResponseUnitTests: XCTestCase {
                 },
                 "next": {
                     "href": "https://horizon.stellar.org/ledgers?cursor=456&limit=1"
-                }
+                },
+                "prev": {"href":"https://horizon.stellar.org/ledgers?limit=1"}
             },
             "_embedded": {
                 "records": [
@@ -411,8 +453,21 @@ class PageResponseUnitTests: XCTestCase {
         XCTAssertEqual(response.records[0].id, "ledger1")
         XCTAssertEqual(response.records[0].sequenceNumber, 1)
         XCTAssertEqual(response.records[0].successfulTransactionCount, 5)
-        XCTAssertNotNil(response.links.next)
-        XCTAssertNil(response.links.prev)
+        XCTAssertEqual(response.links.next.href, "https://horizon.stellar.org/ledgers?cursor=456&limit=1")
+        XCTAssertEqual(response.links.prev.href, response.links.selflink.href)
+        for counts in [NSNull() as Any, 0] {
+            var page = try JSONSerialization.jsonObject(with: jsonData) as! [String: Any]
+            var embedded = page["_embedded"] as! [String: Any]
+            var records = embedded["records"] as! [[String: Any]]
+            records[0]["failed_transaction_count"] = counts
+            records[0]["tx_set_operation_count"] = counts
+            embedded["records"] = records
+            page["_embedded"] = embedded
+            let decoded = try decoder.decode(PageResponse<LedgerResponse>.self, from: JSONSerialization.data(withJSONObject: page))
+            XCTAssertEqual(decoded.records[0].failedTransactionCount, counts as? Int)
+            XCTAssertEqual(decoded.records[0].txSetOperationCount, counts as? Int)
+        }
+
     }
 
     func testParsePageResponseWithAccounts() throws {
@@ -421,7 +476,9 @@ class PageResponseUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon.stellar.org/accounts?limit=1"
-                }
+                },
+                "next": {"href":"https://horizon.stellar.org/accounts?limit=1"},
+                "prev": {"href":"https://horizon.stellar.org/accounts?limit=1"}
             },
             "_embedded": {
                 "records": [
@@ -516,7 +573,8 @@ class PageResponseUnitTests: XCTestCase {
         {
             "_links": {
                 "self": {"href": "https://horizon.stellar.org/transactions"},
-                "next": {"href": "https://horizon.stellar.org/transactions?cursor=123"}
+                "next": {"href": "https://horizon.stellar.org/transactions?cursor=123"},
+                "prev": {"href":"https://horizon.stellar.org/transactions"}
             },
             "_embedded": {"records": []}
         }
@@ -526,29 +584,23 @@ class PageResponseUnitTests: XCTestCase {
         let decoder = JSONDecoder()
         let response = try decoder.decode(PageResponse<TransactionResponse>.self, from: jsonData)
 
-        XCTAssertTrue(response.hasNextPage())
+        XCTAssertFalse(response.hasNextPage())
 
-        let jsonWithoutNext = """
-        {
-            "_links": {
-                "self": {"href": "https://horizon.stellar.org/transactions"}
-            },
-            "_embedded": {"records": []}
+        let jsonWithoutLink = #"{"_links":{"self":{"href":"self"},"prev":{"href":"other"}},"_embedded":{"records":[]}}"#
+        XCTAssertThrowsError(try decoder.decode(PageResponse<TransactionResponse>.self, from: Data(jsonWithoutLink.utf8))) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing next link") }
+            XCTAssertEqual(key.stringValue, "next")
         }
-        """
 
-        let jsonData2 = jsonWithoutNext.data(using: .utf8)!
-        let response2 = try decoder.decode(PageResponse<TransactionResponse>.self, from: jsonData2)
-
-        XCTAssertFalse(response2.hasNextPage())
     }
 
-    func testHasPreviousPage() throws {
+    func testHasPreviousPage() async throws {
         let jsonWithPrev = """
         {
             "_links": {
                 "self": {"href": "https://horizon.stellar.org/transactions"},
-                "prev": {"href": "https://horizon.stellar.org/transactions?cursor=123"}
+                "prev": {"href": "https://horizon.stellar.org/transactions?cursor=123"},
+                "next": {"href":"https://horizon.stellar.org/transactions"}
             },
             "_embedded": {"records": []}
         }
@@ -560,19 +612,136 @@ class PageResponseUnitTests: XCTestCase {
 
         XCTAssertTrue(response.hasPreviousPage())
 
-        let jsonWithoutPrev = """
+        // This is a constructed transaction page; Horizon supplies a non-empty prev href for transactions.
+        let emptyPrevious = jsonWithPrev.replacingOccurrences(of: "https://horizon.stellar.org/transactions?cursor=123", with: "")
+        let emptyPage = try decoder.decode(PageResponse<TransactionResponse>.self, from: Data(emptyPrevious.utf8))
+        XCTAssertEqual(emptyPage.links.prev.href, "")
+        XCTAssertFalse(emptyPage.hasPreviousPage())
+        guard case .failure(.requestFailed) = await emptyPage.getPreviousPage() else {
+            return XCTFail("Expected the empty href to reach the URL loader")
+        }
+
+        let jsonWithoutLink = #"{"_links":{"self":{"href":"self"},"next":{"href":"other"}},"_embedded":{"records":[]}}"#
+        XCTAssertThrowsError(try decoder.decode(PageResponse<TransactionResponse>.self, from: Data(jsonWithoutLink.utf8))) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing prev link") }
+            XCTAssertEqual(key.stringValue, "prev")
+        }
+
+    }
+
+    func testTradeAggregationPaginationWithEmptyPreviousLink() throws {
+        let record = """
         {
-            "_links": {
-                "self": {"href": "https://horizon.stellar.org/transactions"}
-            },
-            "_embedded": {"records": []}
+            "timestamp": "1609459200000", "trade_count": "1",
+            "base_volume": "2.0000000", "counter_volume": "1.0000000",
+            "avg": "0.5000000", "high": "0.5000000", "low": "0.5000000",
+            "open": "0.5000000", "close": "0.5000000",
+            "high_r": {"n":"1","d":"2"}, "low_r": {"n":"1","d":"2"},
+            "open_r": {"n":"1","d":"2"}, "close_r": {"n":"1","d":"2"}
         }
         """
+        let url = "https://horizon.stellar.org/trade_aggregations?base_asset_type=native&counter_asset_type=credit_alphanum4&counter_asset_code=USD&counter_asset_issuer=GAJNSTFWKUKRXAHMPWG6BM4ACWNIS57S47KQZZQGQCM6H4WTM7VQUFMN&resolution=3600000&order=asc&limit=1&end_time=1609466400000&start_time="
+        for hasRecords in [true, false] {
+            let selfURL = url + "1609459200000"
+            let nextURL = hasRecords ? "https://horizon.stellar.org/trade_aggregations?base_asset_type=native&counter_asset_code=USD&counter_asset_issuer=GAJNSTFWKUKRXAHMPWG6BM4ACWNIS57S47KQZZQGQCM6H4WTM7VQUFMN&counter_asset_type=credit_alphanum4&end_time=1609466400000&limit=1&order=asc&resolution=3600000&start_time=1609462800000" : selfURL
+            let json = """
+            {
+                "_links": {
+                    "self": {"href": "\(selfURL)"},
+                    "next": {"href": "\(nextURL)"},
+                    "prev": {"href": ""}
+                },
+                "_embedded": {"records": [\(hasRecords ? record : "")]}
+            }
+            """
+            let page = try JSONDecoder().decode(PageResponse<TradeAggregationResponse>.self, from: Data(json.utf8))
+            XCTAssertEqual(page.records.count, hasRecords ? 1 : 0)
+            XCTAssertEqual(page.links.next.href, nextURL)
+            XCTAssertEqual(page.hasNextPage(), hasRecords)
+            XCTAssertEqual(page.links.prev.href, "")
+            XCTAssertFalse(page.hasPreviousPage())
 
-        let jsonData2 = jsonWithoutPrev.data(using: .utf8)!
-        let response2 = try decoder.decode(PageResponse<TransactionResponse>.self, from: jsonData2)
+            // Replacing a value's links must affect the synchronous check immediately.
+            var constructedPage = page
+            constructedPage.links = createMockPagingLinksResponse(
+                selflink: page.links.selflink,
+                next: page.links.next,
+                prev: createMockLinkResponse(href: "https://example.com/previous")
+            )
+            XCTAssertTrue(constructedPage.hasPreviousPage())
+            constructedPage.links = page.links
+            XCTAssertFalse(constructedPage.hasPreviousPage())
+        }
+    }
 
-        XCTAssertFalse(response2.hasPreviousPage())
+    func testScanOffersStopsOnEmptyPage() async {
+        let accountId = "GAJNSTFWKUKRXAHMPWG6BM4ACWNIS57S47KQZZQGQCM6H4WTM7VQUFMN"
+        let url = "http://127.0.0.1/accounts/\(accountId)/offers"
+        func pageJSON(cursor: Int, offerId: Int?) -> String {
+            let record = offerId.map { id in
+                """
+                {
+                    "_links": {
+                        "self": {"href": "http://127.0.0.1/offers/\(id)"},
+                        "offer_maker": {"href": "http://127.0.0.1/accounts/\(accountId)"}
+                    },
+                    "id": "\(id)", "paging_token": "\(id)", "seller": "\(accountId)",
+                    "selling": {"asset_type": "native"},
+                    "buying": {"asset_type": "credit_alphanum4", "asset_code": "USD", "asset_issuer": "\(accountId)"},
+                    "amount": "100.0000000", "price_r": {"n": 1, "d": 1}, "price": "1.0000000",
+                    "last_modified_ledger": 100, "last_modified_time": "2024-01-01T00:00:00Z"
+                }
+                """
+            } ?? ""
+            return """
+            {
+                "_links": {
+                    "self": {"href": "\(url)?cursor=\(cursor)&limit=1&order=asc"},
+                    "next": {"href": "\(url)?cursor=\(offerId ?? cursor)&limit=1&order=asc"},
+                    "prev": {"href": "\(url)?cursor=\(offerId ?? cursor)&limit=1&order=desc"}
+                },
+                "_embedded": {"records": [\(record)]}
+            }
+            """
+        }
+        let responses = [pageJSON(cursor: 0, offerId: 1), pageJSON(cursor: 1, offerId: 2), pageJSON(cursor: 2, offerId: nil)]
+        var requestedCursors: [String] = []
+        let mock = RequestMock(host: "127.0.0.1", path: "/accounts/\(accountId)/offers", httpMethod: "GET") { mock, request in
+            let cursor = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+                .queryItems?.first(where: { $0.name == "cursor" })?.value
+            requestedCursors.append(cursor ?? "missing")
+            // Bound a regression that keeps following the empty page's unchanged next link.
+            guard requestedCursors.count <= responses.count else {
+                mock.statusCode = 500
+                return "{}"
+            }
+            return responses[requestedCursors.count - 1]
+        }
+        ServerMock.add(mock: mock)
+
+        let response = await StellarSDK(withHorizonUrl: "http://127.0.0.1").offers.getOffers(
+            forAccount: accountId, cursor: "0", order: .ascending, limit: 1
+        )
+        guard case .success(var page) = response else {
+            return XCTFail("Expected the first offer page")
+        }
+        var offerIds: [String] = []
+        scan: while page.hasNextPage() {
+            offerIds.append(contentsOf: page.records.map(\.id))
+            switch await page.getNextPage() {
+            case .success(let nextPage):
+                page = nextPage
+            case .failure(let error):
+                XCTFail("Page request failed: \(error)")
+                break scan
+            }
+        }
+        XCTAssertEqual(offerIds, ["1", "2"])
+        XCTAssertTrue(page.records.isEmpty)
+        XCTAssertFalse(page.hasNextPage())
+        XCTAssertEqual(page.links.next.href, page.links.selflink.href)
+        XCTAssertEqual(requestedCursors.count, 3)
+        XCTAssertEqual(requestedCursors, ["0", "1", "2"])
     }
 
     // MARK: - Initializer Tests
@@ -594,9 +763,9 @@ class PageResponseUnitTests: XCTestCase {
 
         XCTAssertEqual(page.records.count, 0)
         XCTAssertEqual(page.links.selflink.href, "https://horizon.stellar.org/test")
-        XCTAssertEqual(page.links.next?.href, "https://horizon.stellar.org/test?cursor=next")
-        XCTAssertEqual(page.links.prev?.href, "https://horizon.stellar.org/test?cursor=prev")
-        XCTAssertTrue(page.hasNextPage())
+        XCTAssertEqual(page.links.next.href, "https://horizon.stellar.org/test?cursor=next")
+        XCTAssertEqual(page.links.prev.href, "https://horizon.stellar.org/test?cursor=prev")
+        XCTAssertFalse(page.hasNextPage())
         XCTAssertTrue(page.hasPreviousPage())
     }
 
@@ -613,7 +782,8 @@ class PageResponseUnitTests: XCTestCase {
                 "next": {
                     "href": "https://horizon.stellar.org/transactions?cursor=123&limit=10",
                     "templated": false
-                }
+                },
+                "prev": {"href":"https://horizon.stellar.org/transactions?limit={limit}&cursor={cursor}"}
             },
             "_embedded": {
                 "records": []
@@ -626,7 +796,7 @@ class PageResponseUnitTests: XCTestCase {
         let response = try decoder.decode(PageResponse<TransactionResponse>.self, from: jsonData)
 
         XCTAssertEqual(response.links.selflink.templated, true)
-        XCTAssertEqual(response.links.next?.templated, false)
+        XCTAssertEqual(response.links.next.templated, false)
     }
 
     func testParsePageResponseWithMultipleRecordTypes() throws {
@@ -634,7 +804,9 @@ class PageResponseUnitTests: XCTestCase {
         let offersJson = """
         {
             "_links": {
-                "self": {"href": "https://horizon.stellar.org/offers"}
+                "self": {"href": "https://horizon.stellar.org/offers"},
+                "next": {"href":"https://horizon.stellar.org/offers"},
+                "prev": {"href":"https://horizon.stellar.org/offers"}
             },
             "_embedded": {
                 "records": [
@@ -681,7 +853,9 @@ class PageResponseUnitTests: XCTestCase {
         let assetsJson = """
         {
             "_links": {
-                "self": {"href": "https://horizon.stellar.org/assets"}
+                "self": {"href": "https://horizon.stellar.org/assets"},
+                "next": {"href":"https://horizon.stellar.org/assets"},
+                "prev": {"href":"https://horizon.stellar.org/assets"}
             },
             "_embedded": {
                 "records": [
@@ -714,7 +888,9 @@ class PageResponseUnitTests: XCTestCase {
                             "auth_revocable": false,
                             "auth_immutable": false,
                             "auth_clawback_enabled": false
-                        }
+                        },
+                        "num_contracts": 0,
+                        "contracts_amount": "0.0000000"
                     }
                 ]
             }
@@ -734,7 +910,9 @@ class PageResponseUnitTests: XCTestCase {
         let tradesJson = """
         {
             "_links": {
-                "self": {"href": "https://horizon.stellar.org/trades"}
+                "self": {"href": "https://horizon.stellar.org/trades"},
+                "next": {"href":"https://horizon.stellar.org/trades"},
+                "prev": {"href":"https://horizon.stellar.org/trades"}
             },
             "_embedded": {
                 "records": [
@@ -830,18 +1008,13 @@ class PageResponseUnitTests: XCTestCase {
 
     private func createMockPagingLinksResponse(
         selflink: LinkResponse,
-        next: LinkResponse?,
-        prev: LinkResponse?
+        next: LinkResponse,
+        prev: LinkResponse
     ) -> PagingLinksResponse {
         var json = "{\n\"self\": {\"href\": \"\(selflink.href)\"}"
 
-        if let next = next {
-            json += ",\n\"next\": {\"href\": \"\(next.href)\"}"
-        }
-
-        if let prev = prev {
-            json += ",\n\"prev\": {\"href\": \"\(prev.href)\"}"
-        }
+        json += ",\n\"next\": {\"href\": \"\(next.href)\"}"
+        json += ",\n\"prev\": {\"href\": \"\(prev.href)\"}"
 
         json += "\n}"
 

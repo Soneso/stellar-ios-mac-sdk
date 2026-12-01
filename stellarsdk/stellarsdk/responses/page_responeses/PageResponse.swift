@@ -19,34 +19,32 @@ import Foundation
 ///
 /// Example usage:
 /// ```swift
+/// import stellarsdk
+///
 /// let sdk = StellarSDK()
 ///
-/// // Get first page of transactions
+/// // Get the first page of an account's transactions
 /// let response = await sdk.transactions.getTransactions(
-///     limit: 20,
-///     order: .descending
+///     forAccount: "GA...",
+///     order: .descending,
+///     limit: 20
 /// )
 ///
 /// switch response {
-/// case .success(let page):
-///     // Process current page
-///     print("Fetched \(page.records.count) transactions")
-///
-///     for transaction in page.records {
-///         print("Hash: \(transaction.hash)")
+/// case .success(var page):
+///     // Scan while the current page has records.
+///     scan: while page.hasNextPage() {
+///         for transaction in page.records {
+///             print("Hash: \(transaction.transactionHash)")
+///         }
+///         switch await page.getNextPage() {
+///         case .success(let nextPage):
+///             page = nextPage
+///         case .failure(let error):
+///             print("Error: \(error)")
+///             break scan
+///         }
 ///     }
-///
-///     // Navigate to next page if available
-///     if page.hasNextPage() {
-///         let nextPage = await page.getNextPage()
-///         // Process next page...
-///     }
-///
-///     // Or get cursor for later pagination
-///     if let nextLink = page.links.next?.href {
-///         // Save cursor from URL for later use
-///     }
-///
 /// case .failure(let error):
 ///     print("Error: \(error)")
 /// }
@@ -107,46 +105,38 @@ public struct PageResponse<Element:Decodable & Sendable>: Decodable, Sendable {
         self.links = links
     }
     
-    /// Checks if there is a previous page available.
+    /// Checks the current page's previous link without making a request.
     ///
-    /// - Returns: true if a previous page is available
+    /// Horizon supplies an empty previous href on trade aggregation pages.
+    /// This check does not guarantee that the previous page contains records or that a request succeeds.
+    ///
+    /// - Returns: false when the current page's previous href is empty; true otherwise.
     public func hasPreviousPage() -> Bool {
-        return links.prev != nil
+        return !links.prev.href.isEmpty
     }
     
-    /// Checks if there is a next page available.
+    /// Checks whether the current page contains records without making a request.
     ///
-    /// - Returns: true if a next page is available
+    /// The next link remains usable for a later request, for example after waiting for new records.
+    /// This check does not guarantee that the next page contains records or that a request succeeds.
+    ///
+    /// - Returns: false when the current page contains no records; true otherwise.
     public func hasNextPage() -> Bool {
-        return links.next != nil
+        return !records.isEmpty
     }
     
-    /// Fetches the next page of results if available.
-    ///
-    /// Before calling this, make sure there is a next page available by calling `hasNextPage()`.
-    /// If there is no next page available this function will respond with a `HorizonRequestError.notFound` error.
+    /// Fetches the next page from Horizon's link.
     ///
     /// - Returns: ResponseEnum with the next page of results, or an error
     public func getNextPage() async -> PageResponse<Element>.ResponseEnum {
-        if let url = links.next?.href {
-            return await getRecordsFrom(url: url)
-        } else {
-            return .failure(error: .notFound(message: "next page not found", horizonErrorResponse: nil))
-        }
+        return await getRecordsFrom(url: links.next.href)
     }
     
-    /// Fetches the previous page of results if available.
-    ///
-    /// Before calling this, make sure there is a previous page available by calling `hasPreviousPage()`.
-    /// If there is no previous page available this function will respond with a `HorizonRequestError.notFound` error.
+    /// Fetches the previous page from Horizon's link, including an empty href.
     ///
     /// - Returns: ResponseEnum with the previous page of results, or an error
     public func getPreviousPage() async -> PageResponse<Element>.ResponseEnum {
-        if let url = links.prev?.href {
-            return await getRecordsFrom(url: url)
-        } else {
-            return .failure(error: .notFound(message: "previous page not found", horizonErrorResponse: nil))
-        }
+        return await getRecordsFrom(url: links.prev.href)
     }
     
     private func getRecordsFrom(url:String) async -> PageResponse<Element>.ResponseEnum {
