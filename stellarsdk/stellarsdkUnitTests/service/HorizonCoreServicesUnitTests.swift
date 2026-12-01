@@ -27,6 +27,56 @@ class HorizonCoreServicesUnitTests: XCTestCase {
         super.tearDown()
     }
 
+    func testRequiredHorizonAssetFields() throws {
+        let page = try JSONSerialization.jsonObject(with: Data(assetsSuccessResponse(limit: 1).utf8)) as! [String: Any]
+        let embedded = page["_embedded"] as! [String: Any]
+        var record = (embedded["records"] as! [[String: Any]])[0]
+        record.removeValue(forKey: "contract_amount")
+        record["contracts_amount"] = "0.0000000"
+        record["num_contracts"] = 0
+        // The fallback key is selected when contracts_amount is absent.
+        for key in ["asset_code", "asset_issuer", "num_contracts"] {
+            let response = try assertRequiredHorizonFields(AssetResponse.self, json: record, keys: [key])
+            XCTAssertEqual(response.assetCode, record["asset_code"] as? String)
+            XCTAssertEqual(response.assetIssuer, record["asset_issuer"] as? String)
+            XCTAssertEqual(response.numContracts, 0)
+            XCTAssertEqual(response.contractsAmount, "0.0000000")
+        }
+        record.removeValue(forKey: "contracts_amount")
+        XCTAssertThrowsError(try JSONDecoder().decode(AssetResponse.self, from: JSONSerialization.data(withJSONObject: record))) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing fallback key") }
+            XCTAssertEqual(key.stringValue, "contract_amount")
+        }
+    }
+
+    func testAssetContractsAmountHorizonKeyAndFallback() throws {
+        let page = try JSONSerialization.jsonObject(with: Data(assetsSuccessResponse(limit: 1).utf8)) as! [String: Any]
+        let embedded = page["_embedded"] as! [String: Any]
+        let record = (embedded["records"] as! [[String: Any]])[0]
+        let cases: [(Any?, Any?, String?)] = [("13.0", "12.0", "13.0"), (NSNull(), "12.0", nil), (nil, "12.0", "12.0"), (nil, nil, nil)]
+        for (horizon, old, expected) in cases {
+            var json = record
+            json["contract_id"] = horizon is String ? "CDCYWK73YTYFJZZSJ5V7EDFNHYBG4QN3VUNG2IGD27KJDDPNCZKBCBXK" : horizon
+            json["contracts_amount"] = horizon
+            json["contract_amount"] = old
+            if expected == nil {
+                XCTAssertThrowsError(try JSONDecoder().decode(AssetResponse.self, from: JSONSerialization.data(withJSONObject: json))) { error in
+                    if horizon is NSNull {
+                        guard case DecodingError.valueNotFound(_, let context) = error else { return XCTFail("Expected null contracts_amount rejection") }
+                        XCTAssertEqual(context.codingPath.last?.stringValue, "contracts_amount")
+                    } else {
+                        guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing contract_amount") }
+                        XCTAssertEqual(key.stringValue, "contract_amount")
+                    }
+                }
+                continue
+            }
+            let response = try JSONDecoder().decode(AssetResponse.self, from: JSONSerialization.data(withJSONObject: json))
+            XCTAssertEqual(response.contractsAmount, expected)
+            XCTAssertEqual(response.contractId, horizon is String ? "CDCYWK73YTYFJZZSJ5V7EDFNHYBG4QN3VUNG2IGD27KJDDPNCZKBCBXK" : nil)
+        }
+    }
+
     // MARK: - EffectsService Tests
 
     func testGetAllEffects() async {
@@ -182,7 +232,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/effects"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/effects?cursor=12884905984-1&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/effects?cursor=12884905984-1&limit=10&order=desc"}
             }
         }
         """
@@ -226,7 +278,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/ledgers/\(ledger)/effects"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/effects?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/effects?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -269,7 +323,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/operations/\(operationId)/effects"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/operations/\(operationId)/effects?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/operations/\(operationId)/effects?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -312,7 +368,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/transactions/\(txHash)/effects"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/transactions/\(txHash)/effects?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/transactions/\(txHash)/effects?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -355,7 +413,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/liquidity_pools/\(liquidityPoolId)/effects"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/liquidity_pools/\(liquidityPoolId)/effects?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/liquidity_pools/\(liquidityPoolId)/effects?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -398,7 +458,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "\(testUrl)"
-                }
+                },
+                "next": {"href":"\(testUrl)&order=asc"},
+                "prev": {"href":"\(testUrl)&order=desc"}
             }
         }
         """
@@ -611,7 +673,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts?signer=\(signer)"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts?cursor=&limit=10&order=asc&signer=\(signer)"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts?cursor=&limit=10&order=desc&signer=\(signer)"}
             }
         }
         """
@@ -654,7 +718,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts?asset=\(asset)"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts?asset=\(asset)&cursor=&limit=20&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts?asset=\(asset)&cursor=&limit=20&order=desc"}
             }
         }
         """
@@ -697,7 +763,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts?sponsor=\(sponsor)"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts?cursor=&limit=10&order=asc&sponsor=\(sponsor)"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts?cursor=&limit=10&order=desc&sponsor=\(sponsor)"}
             }
         }
         """
@@ -740,7 +808,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts?liquidity_pool=\(liquidityPoolId)"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts?cursor=&limit=10&liquidity_pool=\(liquidityPoolId)&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts?cursor=&limit=10&liquidity_pool=\(liquidityPoolId)&order=desc"}
             }
         }
         """
@@ -783,7 +853,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "\(testUrl)"
-                }
+                },
+                "next": {"href":"\(testUrl)&order=asc"},
+                "prev": {"href":"\(testUrl)&order=desc"}
             }
         }
         """
@@ -833,7 +905,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/operations?cursor=test123&limit=50&order=desc"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/operations?cursor=test123&limit=50&order=desc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/operations?cursor=test123&limit=50&order=desc"}
             }
         }
         """
@@ -877,7 +951,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/operations?include_failed=true"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/operations?include_failed=true"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/operations?include_failed=true"}
             }
         }
         """
@@ -919,7 +995,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/operations?join=transactions"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/operations?join=transactions"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/operations?join=transactions"}
             }
         }
         """
@@ -962,7 +1040,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/operations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/operations?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/operations?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -1005,7 +1085,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/ledgers/\(ledger)/operations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/operations?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/operations?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -1048,7 +1130,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/transactions/\(txHash)/operations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/transactions/\(txHash)/operations?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/transactions/\(txHash)/operations?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -1217,7 +1301,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/offers"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/offers?cursor=1&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/offers?cursor=1&limit=10&order=desc"}
             }
         }
         """
@@ -1260,7 +1346,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/offers"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/offers"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/offers"}
             }
         }
         """
@@ -1310,7 +1398,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/offers?seller=\(seller)"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/offers?cursor=&limit=10&order=asc&seller=\(seller)"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/offers?cursor=&limit=10&order=desc&seller=\(seller)"}
             }
         }
         """
@@ -1359,7 +1449,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/offers?sponsor=\(sponsor)"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/offers?cursor=&limit=10&order=asc&sponsor=\(sponsor)"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/offers?cursor=&limit=10&order=desc&sponsor=\(sponsor)"}
             }
         }
         """
@@ -1469,7 +1561,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/offers/\(offerId)/trades"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/offers/\(offerId)/trades?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/offers/\(offerId)/trades?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -1571,7 +1665,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/payments"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/payments"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/payments"}
             }
         }
         """
@@ -1614,7 +1710,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/payments?cursor=test123&limit=50&order=desc"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/payments?cursor=test123&limit=50&order=desc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/payments?cursor=test123&limit=50&order=desc"}
             }
         }
         """
@@ -1658,7 +1756,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/payments?include_failed=true"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/payments?include_failed=true"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/payments?include_failed=true"}
             }
         }
         """
@@ -1700,7 +1800,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/payments?join=transactions"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/payments?join=transactions"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/payments?join=transactions"}
             }
         }
         """
@@ -1743,7 +1845,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/payments"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/payments?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/payments?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -1786,7 +1890,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/ledgers/\(ledger)/payments"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/payments?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/ledgers/\(ledger)/payments?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -1829,7 +1935,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/transactions/\(txHash)/payments"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/transactions/\(txHash)/payments?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/transactions/\(txHash)/payments?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -1872,7 +1980,9 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "\(testUrl)"
-                }
+                },
+                "next": {"href":"\(testUrl)&order=asc"},
+                "prev": {"href":"\(testUrl)&order=desc"}
             }
         }
         """
@@ -2001,13 +2111,11 @@ class HorizonCoreServicesUnitTests: XCTestCase {
             XCTAssertEqual(assetsResponse.links.selflink.href, "https://horizon-testnet.stellar.org/assets?order=desc&limit=&cursor=")
             XCTAssertNil(assetsResponse.links.selflink.templated)
 
-            XCTAssertNotNil(assetsResponse.links.prev)
-            XCTAssertEqual(assetsResponse.links.prev?.href, "https://horizon-testnet.stellar.org/assets?order=asc&limit=3&cursor=ZZZ_GCTEZSVHLL5GNQ3VNSWJMU3W3ODMBWTXBDHKFYTUBBPZMFSYD5QXLSAM_credit_alphanum4")
-            XCTAssertNil(assetsResponse.links.prev?.templated)
+            XCTAssertEqual(assetsResponse.links.prev.href, "https://horizon-testnet.stellar.org/assets?order=asc&limit=3&cursor=ZZZ_GCTEZSVHLL5GNQ3VNSWJMU3W3ODMBWTXBDHKFYTUBBPZMFSYD5QXLSAM_credit_alphanum4")
+            XCTAssertNil(assetsResponse.links.prev.templated)
 
-            XCTAssertNotNil(assetsResponse.links.next)
-            XCTAssertEqual(assetsResponse.links.next?.href, "https://horizon-testnet.stellar.org/assets?order=desc&limit=&cursor=zZtdJBs5egz8_GBGKYTIF74HSGAW5M6FMT7XJEPCZBXOD6RFHMETK4HL4EK55DUXEHVAZ_credit_alphanum12")
-            XCTAssertNil(assetsResponse.links.next?.templated)
+            XCTAssertEqual(assetsResponse.links.next.href, "https://horizon-testnet.stellar.org/assets?order=desc&limit=&cursor=zZtdJBs5egz8_GBGKYTIF74HSGAW5M6FMT7XJEPCZBXOD6RFHMETK4HL4EK55DUXEHVAZ_credit_alphanum12")
+            XCTAssertNil(assetsResponse.links.next.templated)
 
             if limit == 1 {
                 XCTAssertEqual(assetsResponse.records.count, 1)
@@ -2122,7 +2230,7 @@ class HorizonCoreServicesUnitTests: XCTestCase {
                     "num_liquidity_pools": 2,
                     "liquidity_pools_amount": "12.0",
                     "num_contracts": 3,
-                    "contract_amount": "13.0"
+                    "contracts_amount": "13.0"
                 }
         """
         if limit > 1 {
@@ -2161,7 +2269,7 @@ class HorizonCoreServicesUnitTests: XCTestCase {
                             "num_liquidity_pools": 2,
                             "liquidity_pools_amount": "12.0",
                             "num_contracts": 3,
-                            "contract_amount": "13.0"
+                            "contracts_amount": "13.0"
                         }
             """
             accountResponseString.append(record)

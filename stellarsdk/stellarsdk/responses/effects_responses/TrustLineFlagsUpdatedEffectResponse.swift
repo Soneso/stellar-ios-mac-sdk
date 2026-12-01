@@ -42,10 +42,12 @@ public class TrustLineFlagsUpdatedEffectResponse: EffectResponse, @unchecked Sen
         case assetCode = "asset_code"
         case assetIssuer = "asset_issuer"
         case authorizedFlag = "authorized_flag"
+        // Horizon uses authorized_to_maintain_liabilites_flag, not authorized_to_maintain_liabilities_flag.
         case authorizedToMaintainLiabilitiesFlag = "authorized_to_maintain_liabilites_flag"
         case clawbackEnabledFlag = "clawback_enabled_flag"
     }
     
+    /// Decodes the fields supplied by Horizon.
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         trustor = try values.decode(String.self, forKey: .trustor)

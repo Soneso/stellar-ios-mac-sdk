@@ -33,14 +33,14 @@ public struct LedgerResponse: Decodable, Sendable {
     /// The number of successful transactions in this ledger.
     public var successfulTransactionCount:Int
 
-    /// The number of failed transactions in this ledger.
-    public var failedTransactionCount:Int
+    /// The number of failed transactions. Nil for retained ledger rows without this count.
+    public var failedTransactionCount:Int?
     
     /// The number of operations in this ledger.
     public var operationCount:Int
     
-    /// The total number of operations in the transactions set.
-    public var txSetOperationCount:Int
+    /// The total number of operations in the transaction set. Nil for retained ledger rows without this count.
+    public var txSetOperationCount:Int?
     
     /// An ISO 8601 formatted string of when this ledger was closed.
     public var closedAt:Date
@@ -104,9 +104,9 @@ public struct LedgerResponse: Decodable, Sendable {
         previousHashXdr = try values.decode(String.self, forKey: .previousHashXdr)
         sequenceNumber = try values.decode(Int64.self, forKey: .sequenceNumber)
         successfulTransactionCount = try values.decode(Int.self, forKey: .successfulTransactionCount)
-        failedTransactionCount = try values.decode(Int.self, forKey: .failedTransactionCount)
+        failedTransactionCount = try values.decodeIfPresent(Int.self, forKey: .failedTransactionCount)
         operationCount = try values.decode(Int.self, forKey: .operationCount)
-        txSetOperationCount = try values.decode(Int.self, forKey: .txSetOperationCount)
+        txSetOperationCount = try values.decodeIfPresent(Int.self, forKey: .txSetOperationCount)
         closedAt = try values.decode(Date.self, forKey: .closedAt)
         totalCoins = try values.decode(String.self, forKey: .totalCoins)
         feePool = try values.decode(String.self, forKey: .feePool)

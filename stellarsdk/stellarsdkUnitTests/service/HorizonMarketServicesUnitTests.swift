@@ -30,121 +30,28 @@ class HorizonMarketServicesUnitTests: XCTestCase {
 
     // MARK: - PageResponse Navigation Tests
 
-    func testPageResponseHasNextPage() async {
-        let mockResponse = """
-        {
-            "_embedded": {
-                "records": []
-            },
-            "_links": {
-                "self": {
-                    "href": "https://horizon-testnet.stellar.org/trades"
-                },
-                "next": {
-                    "href": "https://horizon-testnet.stellar.org/trades?cursor=123&limit=10"
-                }
-            }
+    func testPageResponseRejectsMissingPreviousLink() throws {
+        let json = #"{"_links":{"self":{"href":"self"},"next":{"href":"next"}},"_embedded":{"records":[]}}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(PageResponse<TradeResponse>.self, from: Data(json.utf8))) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing prev link") }
+            XCTAssertEqual(key.stringValue, "prev")
         }
-        """
-
-        let handler: MockHandler = { mock, request in
-            return mockResponse
-        }
-
-        let requestMock = RequestMock(host: "horizon-testnet.stellar.org",
-                                     path: "/trades",
-                                     httpMethod: "GET",
-                                     mockHandler: handler)
-        ServerMock.add(mock: requestMock)
-
-        let response = await sdk.trades.getTrades()
-
-        switch response {
-        case .success(let page):
-            XCTAssertTrue(page.hasNextPage())
-            XCTAssertFalse(page.hasPreviousPage())
-        case .failure(let error):
-            XCTFail("Request failed: \(error)")
-        }
-
-        ServerMock.remove(mock: requestMock)
     }
 
-    func testPageResponseHasPreviousPage() async {
-        let mockResponse = """
-        {
-            "_embedded": {
-                "records": []
-            },
-            "_links": {
-                "self": {
-                    "href": "https://horizon-testnet.stellar.org/trades"
-                },
-                "prev": {
-                    "href": "https://horizon-testnet.stellar.org/trades?cursor=456&limit=10"
-                }
-            }
+    func testPageResponseRejectsMissingNextLink() throws {
+        let json = #"{"_links":{"self":{"href":"self"},"prev":{"href":"prev"}},"_embedded":{"records":[]}}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(PageResponse<TradeResponse>.self, from: Data(json.utf8))) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing next link") }
+            XCTAssertEqual(key.stringValue, "next")
         }
-        """
-
-        let handler: MockHandler = { mock, request in
-            return mockResponse
-        }
-
-        let requestMock = RequestMock(host: "horizon-testnet.stellar.org",
-                                     path: "/trades",
-                                     httpMethod: "GET",
-                                     mockHandler: handler)
-        ServerMock.add(mock: requestMock)
-
-        let response = await sdk.trades.getTrades()
-
-        switch response {
-        case .success(let page):
-            XCTAssertFalse(page.hasNextPage())
-            XCTAssertTrue(page.hasPreviousPage())
-        case .failure(let error):
-            XCTFail("Request failed: \(error)")
-        }
-
-        ServerMock.remove(mock: requestMock)
     }
 
-    func testPageResponseHasNoNavigation() async {
-        let mockResponse = """
-        {
-            "_embedded": {
-                "records": []
-            },
-            "_links": {
-                "self": {
-                    "href": "https://horizon-testnet.stellar.org/trades"
-                }
-            }
+    func testPageResponseRejectsMissingNavigation() throws {
+        let json = #"{"_links":{"self":{"href":"self"}},"_embedded":{"records":[]}}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(PageResponse<TradeResponse>.self, from: Data(json.utf8))) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing next link") }
+            XCTAssertEqual(key.stringValue, "next")
         }
-        """
-
-        let handler: MockHandler = { mock, request in
-            return mockResponse
-        }
-
-        let requestMock = RequestMock(host: "horizon-testnet.stellar.org",
-                                     path: "/trades",
-                                     httpMethod: "GET",
-                                     mockHandler: handler)
-        ServerMock.add(mock: requestMock)
-
-        let response = await sdk.trades.getTrades()
-
-        switch response {
-        case .success(let page):
-            XCTAssertFalse(page.hasNextPage())
-            XCTAssertFalse(page.hasPreviousPage())
-        case .failure(let error):
-            XCTFail("Request failed: \(error)")
-        }
-
-        ServerMock.remove(mock: requestMock)
     }
 
     func testPageResponseGetNextPage() async {
@@ -187,7 +94,8 @@ class HorizonMarketServicesUnitTests: XCTestCase {
                 },
                 "next": {
                     "href": "https://horizon-testnet.stellar.org/trades?cursor=123"
-                }
+                },
+                "prev": {"href":"https://horizon-testnet.stellar.org/trades"}
             }
         }
         """
@@ -228,7 +136,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trades?cursor=123"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trades?cursor=123"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/trades?cursor=123"}
             }
         }
         """
@@ -315,7 +225,8 @@ class HorizonMarketServicesUnitTests: XCTestCase {
                 },
                 "prev": {
                     "href": "https://horizon-testnet.stellar.org/trades?cursor=456"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trades?cursor=123"}
             }
         }
         """
@@ -356,7 +267,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trades?cursor=456"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trades?cursor=456"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/trades?cursor=456"}
             }
         }
         """
@@ -403,102 +316,37 @@ class HorizonMarketServicesUnitTests: XCTestCase {
         ServerMock.remove(mock: requestMock)
     }
 
-    func testPageResponseGetNextPageNotFound() async {
-        let mockResponse = """
-        {
-            "_embedded": {
-                "records": []
-            },
-            "_links": {
-                "self": {
-                    "href": "https://horizon-testnet.stellar.org/trades"
-                }
-            }
+    func testPageResponseRejectsNullNextLinkThroughService() async {
+        let body = #"{"_links":{"self":{"href":"self"},"next":{"href":"next"},"prev":{"href":"prev"}},"_embedded":{"records":[]}}"#
+        let invalid = body.replacingOccurrences(of: #""next":{"href":"next"}"#, with: #""next":null"#)
+        let mock = RequestMock(host: "horizon-testnet.stellar.org", path: "/trades", httpMethod: "GET") { _, _ in invalid }
+        ServerMock.add(mock: mock)
+        guard case .failure(.parsingResponseFailed(let message)) = await sdk.trades.getTrades() else {
+            return XCTFail("Expected null next link rejection")
         }
-        """
-
-        let handler: MockHandler = { mock, request in
-            return mockResponse
+        do {
+            _ = try JSONDecoder().decode(PageResponse<TradeResponse>.self, from: Data(invalid.utf8))
+            XCTFail("Expected null next link rejection")
+        } catch {
+            XCTAssertEqual(message, error.localizedDescription)
         }
-
-        let requestMock = RequestMock(host: "horizon-testnet.stellar.org",
-                                     path: "/trades",
-                                     httpMethod: "GET",
-                                     mockHandler: handler)
-        ServerMock.add(mock: requestMock)
-
-        let response = await sdk.trades.getTrades()
-
-        switch response {
-        case .success(let page):
-            XCTAssertFalse(page.hasNextPage())
-
-            let nextPageResponse = await page.getNextPage()
-            switch nextPageResponse {
-            case .success(_):
-                XCTFail("Expected error but got success")
-            case .failure(let error):
-                switch error {
-                case .notFound(let message, _):
-                    XCTAssertTrue(message.contains("next page not found"))
-                default:
-                    XCTFail("Expected notFound error but got: \(error)")
-                }
-            }
-        case .failure(let error):
-            XCTFail("Request failed: \(error)")
-        }
-
-        ServerMock.remove(mock: requestMock)
     }
 
-    func testPageResponseGetPreviousPageNotFound() async {
-        let mockResponse = """
-        {
-            "_embedded": {
-                "records": []
-            },
-            "_links": {
-                "self": {
-                    "href": "https://horizon-testnet.stellar.org/trades"
-                }
-            }
+
+    func testPageResponseRejectsNullPreviousLinkThroughService() async {
+        let body = #"{"_links":{"self":{"href":"self"},"next":{"href":"next"},"prev":{"href":"prev"}},"_embedded":{"records":[]}}"#
+        let invalid = body.replacingOccurrences(of: #""prev":{"href":"prev"}"#, with: #""prev":null"#)
+        let mock = RequestMock(host: "horizon-testnet.stellar.org", path: "/trades", httpMethod: "GET") { _, _ in invalid }
+        ServerMock.add(mock: mock)
+        guard case .failure(.parsingResponseFailed(let message)) = await sdk.trades.getTrades() else {
+            return XCTFail("Expected null prev link rejection")
         }
-        """
-
-        let handler: MockHandler = { mock, request in
-            return mockResponse
+        do {
+            _ = try JSONDecoder().decode(PageResponse<TradeResponse>.self, from: Data(invalid.utf8))
+            XCTFail("Expected null prev link rejection")
+        } catch {
+            XCTAssertEqual(message, error.localizedDescription)
         }
-
-        let requestMock = RequestMock(host: "horizon-testnet.stellar.org",
-                                     path: "/trades",
-                                     httpMethod: "GET",
-                                     mockHandler: handler)
-        ServerMock.add(mock: requestMock)
-
-        let response = await sdk.trades.getTrades()
-
-        switch response {
-        case .success(let page):
-            XCTAssertFalse(page.hasPreviousPage())
-
-            let prevPageResponse = await page.getPreviousPage()
-            switch prevPageResponse {
-            case .success(_):
-                XCTFail("Expected error but got success")
-            case .failure(let error):
-                switch error {
-                case .notFound(let message, _):
-                    XCTAssertTrue(message.contains("previous page not found"))
-                default:
-                    XCTFail("Expected notFound error but got: \(error)")
-                }
-            }
-        case .failure(let error):
-            XCTFail("Request failed: \(error)")
-        }
-
-        ServerMock.remove(mock: requestMock)
     }
 
     // MARK: - OrderbookService Tests
@@ -715,7 +563,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trades"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trades"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/trades"}
             }
         }
         """
@@ -777,7 +627,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trades"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trades"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/trades"}
             }
         }
         """
@@ -820,7 +672,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/trades"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/trades?cursor=abc123&limit=25&order=desc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/trades?cursor=abc123&limit=25&order=asc"}
             }
         }
         """
@@ -866,7 +720,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/accounts/\(accountId)/trades"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/trades?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/accounts/\(accountId)/trades?cursor=&limit=10&order=desc"}
             }
         }
         """
@@ -909,7 +765,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trades"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trades"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/trades"}
             }
         }
         """
@@ -951,7 +809,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trades"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trades"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/trades"}
             }
         }
         """
@@ -1197,7 +1057,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/liquidity_pools"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/liquidity_pools"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/liquidity_pools"}
             }
         }
         """
@@ -1247,7 +1109,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/liquidity_pools"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/liquidity_pools"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/liquidity_pools"}
             }
         }
         """
@@ -1283,7 +1147,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/liquidity_pools"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/liquidity_pools"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/liquidity_pools"}
             }
         }
         """
@@ -1336,7 +1202,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/liquidity_pools/\(poolId)/trades"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/liquidity_pools/\(poolId)/trades?cursor=trade123&limit=75&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/liquidity_pools/\(poolId)/trades?cursor=trade123&limit=75&order=desc"}
             },
             "_embedded": {
                 "records": []
@@ -1387,7 +1255,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/liquidity_pools/\(poolId)/trades"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/liquidity_pools/\(poolId)/trades?cursor=&limit=10&order=asc"},
+                "prev": {"href":"https://horizon-testnet.stellar.org/liquidity_pools/\(poolId)/trades?cursor=&limit=10&order=desc"}
             },
             "_embedded": {
                 "records": []
@@ -1573,14 +1443,20 @@ class HorizonMarketServicesUnitTests: XCTestCase {
                         "high": "0.6000000",
                         "low": "0.4000000",
                         "open": "0.4500000",
-                        "close": "0.5500000"
+                        "close": "0.5500000",
+                        "high_r": {"n":"3","d":"5"},
+                        "low_r": {"n":"2","d":"5"},
+                        "open_r": {"n":"9","d":"20"},
+                        "close_r": {"n":"11","d":"20"}
                     }
                 ]
             },
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """
@@ -1637,7 +1513,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """
@@ -1685,7 +1563,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """
@@ -1733,7 +1613,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """
@@ -1781,7 +1663,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """
@@ -1831,7 +1715,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """
@@ -1881,7 +1767,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """
@@ -1929,7 +1817,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """
@@ -1977,7 +1867,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """
@@ -2032,7 +1924,11 @@ class HorizonMarketServicesUnitTests: XCTestCase {
                         "high": "0.7000000",
                         "low": "0.3000000",
                         "open": "0.4000000",
-                        "close": "0.6000000"
+                        "close": "0.6000000",
+                        "high_r": {"n":"7","d":"10"},
+                        "low_r": {"n":"3","d":"10"},
+                        "open_r": {"n":"2","d":"5"},
+                        "close_r": {"n":"3","d":"5"}
                     }
                 ]
             },
@@ -2042,7 +1938,8 @@ class HorizonMarketServicesUnitTests: XCTestCase {
                 },
                 "next": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations?cursor=next123"
-                }
+                },
+                "prev": {"href":""}
             }
         }
         """
@@ -2191,7 +2088,11 @@ class HorizonMarketServicesUnitTests: XCTestCase {
                         "high": "0.8000000",
                         "low": "0.2000000",
                         "open": "0.3000000",
-                        "close": "0.7000000"
+                        "close": "0.7000000",
+                        "high_r": {"n":"4","d":"5"},
+                        "low_r": {"n":"1","d":"5"},
+                        "open_r": {"n":"3","d":"10"},
+                        "close_r": {"n":"7","d":"10"}
                     },
                     {
                         "timestamp": "1609462800000",
@@ -2202,7 +2103,11 @@ class HorizonMarketServicesUnitTests: XCTestCase {
                         "high": "0.9000000",
                         "low": "0.1000000",
                         "open": "0.7000000",
-                        "close": "0.4000000"
+                        "close": "0.4000000",
+                        "high_r": {"n":"9","d":"10"},
+                        "low_r": {"n":"1","d":"10"},
+                        "open_r": {"n":"7","d":"10"},
+                        "close_r": {"n":"2","d":"5"}
                     }
                 ]
             },
@@ -2214,7 +2119,7 @@ class HorizonMarketServicesUnitTests: XCTestCase {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations?cursor=next456"
                 },
                 "prev": {
-                    "href": "https://horizon-testnet.stellar.org/trade_aggregations?cursor=prev789"
+                    "href": ""
                 }
             }
         }
@@ -2241,7 +2146,7 @@ class HorizonMarketServicesUnitTests: XCTestCase {
         case .success(let page):
             XCTAssertEqual(page.records.count, 2)
             XCTAssertTrue(page.hasNextPage())
-            XCTAssertTrue(page.hasPreviousPage())
+            XCTAssertFalse(page.hasPreviousPage())
 
             let first = page.records[0]
             XCTAssertEqual(first.timestamp, "1609459200000")
@@ -2283,14 +2188,20 @@ class HorizonMarketServicesUnitTests: XCTestCase {
                         "high": "0.5500000",
                         "low": "0.4500000",
                         "open": "0.4800000",
-                        "close": "0.5200000"
+                        "close": "0.5200000",
+                        "high_r": {"n":"11","d":"20"},
+                        "low_r": {"n":"9","d":"20"},
+                        "open_r": {"n":"12","d":"25"},
+                        "close_r": {"n":"13","d":"25"}
                     }
                 ]
             },
             "_links": {
                 "self": {
                     "href": "\(customUrl)"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations?base_asset_type=native&counter_asset_code=USD&counter_asset_issuer=GISSUER&counter_asset_type=credit_alphanum4&resolution=3600000&start_time=0"},
+                "prev": {"href":""}
             }
         }
         """
@@ -2329,7 +2240,9 @@ class HorizonMarketServicesUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon-testnet.stellar.org/trade_aggregations"
-                }
+                },
+                "next": {"href":"https://horizon-testnet.stellar.org/trade_aggregations"},
+                "prev": {"href":""}
             }
         }
         """

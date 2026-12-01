@@ -39,7 +39,23 @@ public struct TradeAggregationResponse: Decodable, Sendable {
     /// price as seen on last trade aggregated.
     public let closePrice:String
 
+    /// The exact rational high price Horizon sends for this aggregation period.
+    public let highPriceR:TradePrice
+
+    /// The exact rational low price Horizon sends for this aggregation period.
+    public let lowPriceR:TradePrice
+
+    /// The exact rational open price Horizon sends for this aggregation period.
+    public let openPriceR:TradePrice
+
+    /// The exact rational close price Horizon sends for this aggregation period.
+    public let closePriceR:TradePrice
+
     private enum CodingKeys: String, CodingKey {
+        case closePriceR = "close_r"
+        case openPriceR = "open_r"
+        case lowPriceR = "low_r"
+        case highPriceR = "high_r"
 
         case timestamp
         case tradeCount = "trade_count"
@@ -60,6 +76,10 @@ public struct TradeAggregationResponse: Decodable, Sendable {
     public init(from decoder: Decoder) throws {
 
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        closePriceR = try values.decode(TradePrice.self, forKey: .closePriceR)
+        openPriceR = try values.decode(TradePrice.self, forKey: .openPriceR)
+        lowPriceR = try values.decode(TradePrice.self, forKey: .lowPriceR)
+        highPriceR = try values.decode(TradePrice.self, forKey: .highPriceR)
         timestamp = try values.decode(String.self, forKey: .timestamp)
         tradeCount = try values.decode(String.self, forKey: .tradeCount)
         baseVolume = try values.decode(String.self, forKey: .baseVolume)
