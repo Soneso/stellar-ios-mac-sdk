@@ -1467,7 +1467,7 @@ let response = await sdk.transactions.getTransactionDetails(transactionHash: "ab
 switch response {
 case .success(let tx):
     print("Ledger: \(tx.ledger)")
-    print("Fee paid: \(tx.feeCharged ?? "")")
+    print("Fee paid: \(tx.feeCharged)")
     print("Operation count: \(tx.operationCount)")
 case .failure(let error):
     print("Error: \(error)")
@@ -1906,7 +1906,7 @@ let response = await sdk.assets.getAssets(for: "USD", limit: 20)
 switch response {
 case .success(let page):
     for asset in page.records {
-        print("\(asset.assetCode ?? "") by \(asset.assetIssuer ?? "")")
+        print("\(asset.assetCode) by \(asset.assetIssuer)")
 
         // Account statistics by authorization status
         print("Authorized holders: \(asset.accounts.authorized)")

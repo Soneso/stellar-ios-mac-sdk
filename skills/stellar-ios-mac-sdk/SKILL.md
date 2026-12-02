@@ -376,7 +376,7 @@ case .success(let response):
 case .failure(let error):
     if case .badRequest(_, let errorResponse) = error {
         if let resultCodes = errorResponse?.extras?.resultCodes {
-            print("TX code: \(resultCodes.transaction ?? "unknown")")
+            print("TX code: \(resultCodes.transaction)")
             print("Op codes: \(resultCodes.operations ?? [])")
         }
     }
