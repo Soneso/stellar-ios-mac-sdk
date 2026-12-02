@@ -24,20 +24,20 @@ public class AllowTrustOperationResponse: OperationResponse, @unchecked Sendable
     /// ID of the multiplexed trustee account (if used).
     public let trusteeMuxedId:String?
 
-    /// Asset type (native / alphanum4 / alphanum12).
+    /// The credit asset type: credit_alphanum4 or credit_alphanum12.
     public let assetType:String
 
     /// Asset code being authorized.
-    public let assetCode:String?
+    public let assetCode:String
 
     /// Asset issuer (the trustee).
-    public let assetIssuer:String?
+    public let assetIssuer:String
 
     /// True when allowing trust, false when revoking trust.
     public let authorize:Bool
 
-    /// True when authorizing the trustline to maintain liabilities.
-    public let authorizeToMaintainLiabilities:Bool?
+    /// True when authorizing the trustline to maintain liabilities; false when that authorization is not granted.
+    public let authorizeToMaintainLiabilities:Bool
     
     /// The limit for the asset.
     private enum CodingKeys: String, CodingKey {
@@ -64,10 +64,10 @@ public class AllowTrustOperationResponse: OperationResponse, @unchecked Sendable
         trusteeMuxed = try values.decodeIfPresent(String.self, forKey: .trusteeMuxed)
         trusteeMuxedId = try values.decodeIfPresent(String.self, forKey: .trusteeMuxedId)
         assetType = try values.decode(String.self, forKey: .assetType)
-        assetCode = try values.decodeIfPresent(String.self, forKey: .assetCode)
-        assetIssuer = try values.decodeIfPresent(String.self, forKey: .assetIssuer)
+        assetCode = try values.decode(String.self, forKey: .assetCode)
+        assetIssuer = try values.decode(String.self, forKey: .assetIssuer)
         authorize = try values.decode(Bool.self, forKey: .authorize)
-        authorizeToMaintainLiabilities = try values.decodeIfPresent(Bool.self, forKey: .authorizeToMaintainLiabilities)
+        authorizeToMaintainLiabilities = try values.decode(Bool.self, forKey: .authorizeToMaintainLiabilities)
         
         try super.init(from: decoder)
     }

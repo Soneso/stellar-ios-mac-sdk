@@ -377,7 +377,8 @@ class StreamItemParsingTests: XCTestCase {
             "type_i": 10,
             "created_at": "2023-01-15T10:00:00Z",
             "weight": 5,
-            "public_key": "GBIA4FH6TV64KSPDAJCNUQSM7PFL4ILGUVJDPCLUOPJ7ONMKBBVUQHRO"
+            "public_key": "GBIA4FH6TV64KSPDAJCNUQSM7PFL4ILGUVJDPCLUOPJ7ONMKBBVUQHRO",
+            "key": ""
         }
         """
         let mock = mockHelper(json: json)
@@ -950,14 +951,12 @@ class StreamItemParsingTests: XCTestCase {
             switch response {
             case .response(_, let transaction):
                 XCTAssertEqual(transaction.memoType, "hash")
-                XCTAssertNotNil(transaction.memo)
-                if let memo = transaction.memo {
-                    switch memo {
-                    case .hash(let hash):
-                        XCTAssertEqual(hash.count, 32, "Hash memo should be exactly 32 bytes")
-                    default:
-                        XCTFail("Expected hash memo")
-                    }
+                let memo = transaction.memo
+                switch memo {
+                case .hash(let hash):
+                    XCTAssertEqual(hash.count, 32, "Hash memo should be exactly 32 bytes")
+                default:
+                    XCTFail("Expected hash memo")
                 }
                 expectation.fulfill()
             case .open:
@@ -1012,14 +1011,12 @@ class StreamItemParsingTests: XCTestCase {
             switch response {
             case .response(_, let transaction):
                 XCTAssertEqual(transaction.memoType, "return")
-                XCTAssertNotNil(transaction.memo)
-                if let memo = transaction.memo {
-                    switch memo {
-                    case .returnHash(let returnHash):
-                        XCTAssertEqual(returnHash.count, 32, "Return hash memo should be exactly 32 bytes")
-                    default:
-                        XCTFail("Expected return memo")
-                    }
+                let memo = transaction.memo
+                switch memo {
+                case .returnHash(let returnHash):
+                    XCTAssertEqual(returnHash.count, 32, "Return hash memo should be exactly 32 bytes")
+                default:
+                    XCTFail("Expected return memo")
                 }
                 expectation.fulfill()
             case .open:

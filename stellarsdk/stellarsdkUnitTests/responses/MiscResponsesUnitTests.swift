@@ -11,6 +11,60 @@ import stellarsdk
 
 class MiscResponsesUnitTests: XCTestCase {
 
+    func testLedgerBoundsWithoutMaximum() throws {
+        for json in [#"{"min_ledger":12}"#, #"{"min_ledger":12,"max_ledger":null}"#] {
+            let bounds = try JSONDecoder().decode(PreconditionsLedgerBoundsResponse.self, from: Data(json.utf8))
+            XCTAssertEqual(bounds.minLedger, 12)
+            XCTAssertNil(bounds.maxLedger)
+        }
+    }
+
+    func testTradeAggregationRationalPrices() throws {
+        let price = ["n":"4294967296", "d":"3"]
+        var json: [String: Any] = ["timestamp":"1", "trade_count":"2", "base_volume":"3", "counter_volume":"4", "avg":"5", "high":"6", "low":"7", "open":"8", "close":"9"]
+        for key in ["high_r", "low_r", "open_r", "close_r"] { json[key] = price }
+        let response = try assertRequiredHorizonFields(TradeAggregationResponse.self, json: json, keys: ["high_r", "low_r", "open_r", "close_r"])
+        for rational in [response.highPriceR, response.lowPriceR, response.openPriceR, response.closePriceR] {
+            XCTAssertEqual(rational.n, "4294967296")
+            XCTAssertEqual(rational.d, "3")
+        }
+        XCTAssertEqual(response.timestamp, "1")
+        XCTAssertEqual(response.tradeCount, "2")
+        XCTAssertEqual(response.baseVolume, "3")
+        XCTAssertEqual(response.counterVolume, "4")
+        XCTAssertEqual(response.averagePrice, "5")
+        XCTAssertEqual(response.highPrice, "6")
+        XCTAssertEqual(response.lowPrice, "7")
+        XCTAssertEqual(response.openPrice, "8")
+        XCTAssertEqual(response.closePrice, "9")
+    }
+
+    func testAsyncSubmissionErrorResultXdr() throws {
+        for result in [nil, NSNull(), "AAAAAAAAAGT////7AAAAAA=="] as [Any?] {
+            var json: [String: Any] = ["tx_status":"ERROR", "hash":"hash"]
+            json["error_result_xdr"] = result
+            let response = try JSONDecoder().decode(SubmitTransactionAsyncResponse.self, from: JSONSerialization.data(withJSONObject: json))
+            XCTAssertEqual(response.txStatus, "ERROR")
+            XCTAssertEqual(response.txHash, "hash")
+            XCTAssertEqual(response.errorResultXdr, result as? String)
+        }
+    }
+
+    func testLiquidityPoolTradesPageLinks() throws {
+        let value: [String: Any] = ["href":"page", "templated":false]
+        var links: [String: Any] = ["self":["href":"self"]]
+        links["next"] = value
+        links["prev"] = value
+        let json: [String: Any] = ["_links":links,"_embedded":["records":[]]]
+        let response = try JSONDecoder().decode(LiquidityPoolTradesResponse.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(response.records.isEmpty)
+        XCTAssertEqual(response.links.selflink.href, "self")
+        XCTAssertEqual(response.links.next.href, "page")
+        XCTAssertEqual(response.links.prev.href, "page")
+        XCTAssertEqual(response.links.next.templated, false)
+        XCTAssertEqual(response.links.prev.templated, false)
+    }
+
     // MARK: - FeeChargedResponse Tests
 
     func testParseFeeChargedResponse() throws {
@@ -609,7 +663,11 @@ class MiscResponsesUnitTests: XCTestCase {
             "high": "0.5500000",
             "low": "0.4500000",
             "open": "0.4800000",
-            "close": "0.5200000"
+            "close": "0.5200000",
+            "high_r": {"n":"11","d":"20"},
+            "low_r": {"n":"9","d":"20"},
+            "open_r": {"n":"12","d":"25"},
+            "close_r": {"n":"13","d":"25"}
         }
         """
 
@@ -639,7 +697,11 @@ class MiscResponsesUnitTests: XCTestCase {
             "high": "1.0000000",
             "low": "0.0100000",
             "open": "0.5000000",
-            "close": "0.5000000"
+            "close": "0.5000000",
+            "high_r": {"n":"1","d":"1"},
+            "low_r": {"n":"1","d":"100"},
+            "open_r": {"n":"1","d":"2"},
+            "close_r": {"n":"1","d":"2"}
         }
         """
 
@@ -666,7 +728,11 @@ class MiscResponsesUnitTests: XCTestCase {
             "high": "0.5000000",
             "low": "0.5000000",
             "open": "0.5000000",
-            "close": "0.5000000"
+            "close": "0.5000000",
+            "high_r": {"n":"1","d":"2"},
+            "low_r": {"n":"1","d":"2"},
+            "open_r": {"n":"1","d":"2"},
+            "close_r": {"n":"1","d":"2"}
         }
         """
 
@@ -866,7 +932,7 @@ class MiscResponsesUnitTests: XCTestCase {
         XCTAssertNil(response.maxTime)
     }
 
-    func testParsePreconditionsTimeBoundsResponseWithMaxTimeOnly() throws {
+    func testRejectPreconditionsTimeBoundsResponseWithMaxTimeOnly() throws {
         let jsonResponse = """
         {
             "max_time": "1609545600"
@@ -875,10 +941,10 @@ class MiscResponsesUnitTests: XCTestCase {
 
         let jsonData = jsonResponse.data(using: .utf8)!
         let decoder = JSONDecoder()
-        let response = try decoder.decode(PreconditionsTimeBoundsResponse.self, from: jsonData)
-
-        XCTAssertNil(response.minTime)
-        XCTAssertEqual(response.maxTime, "1609545600")
+        XCTAssertThrowsError(try decoder.decode(PreconditionsTimeBoundsResponse.self, from: jsonData)) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing min_time") }
+            XCTAssertEqual(key.stringValue, "min_time")
+        }
     }
 
     func testParsePreconditionsTimeBoundsResponseWithZeroValues() throws {
@@ -897,17 +963,17 @@ class MiscResponsesUnitTests: XCTestCase {
         XCTAssertEqual(response.maxTime, "0")
     }
 
-    func testParsePreconditionsTimeBoundsResponseEmpty() throws {
+    func testRejectPreconditionsTimeBoundsResponseEmpty() throws {
         let jsonResponse = """
         {}
         """
 
         let jsonData = jsonResponse.data(using: .utf8)!
         let decoder = JSONDecoder()
-        let response = try decoder.decode(PreconditionsTimeBoundsResponse.self, from: jsonData)
-
-        XCTAssertNil(response.minTime)
-        XCTAssertNil(response.maxTime)
+        XCTAssertThrowsError(try decoder.decode(PreconditionsTimeBoundsResponse.self, from: jsonData)) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing min_time") }
+            XCTAssertEqual(key.stringValue, "min_time")
+        }
     }
 
     // MARK: - SubmitTransactionAsyncResponse Tests

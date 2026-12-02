@@ -18,13 +18,19 @@ public class ClaimableBalanceSponsorshipCreatedEffectResponse: EffectResponse, @
     /// The account ID of the sponsor paying the claimable balance's base reserve.
     public let sponsor:String
     
+    /// The claimable balance ID Horizon sends for this sponsorship effect.
+    public let balanceId:String
+
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
+        case balanceId = "balance_id"
         case sponsor
     }
     
+    /// Decodes the fields supplied by Horizon.
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        balanceId = try values.decode(String.self, forKey: .balanceId)
         sponsor = try values.decode(String.self, forKey: .sponsor)
         try super.init(from: decoder)
     }

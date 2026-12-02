@@ -14,7 +14,7 @@ import Foundation
 public class PathPaymentStrictReceiveOperationResponse:PathPaymentOperationResponse, @unchecked Sendable {
 
     /// Maximum amount willing to send.
-    public let sourceMax:String?
+    public let sourceMax:String
     
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
@@ -23,7 +23,7 @@ public class PathPaymentStrictReceiveOperationResponse:PathPaymentOperationRespo
     
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        sourceMax = try values.decodeIfPresent(String.self, forKey: .sourceMax)
+        sourceMax = try values.decode(String.self, forKey: .sourceMax)
         try super.init(from: decoder)
     }
 }

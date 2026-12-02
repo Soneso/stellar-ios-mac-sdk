@@ -21,8 +21,8 @@ public class TrustlineSponsorshipCreatedEffectResponse: EffectResponse, @uncheck
     /// The asset identifier for the trustline.
     public let asset:String?
 
-    /// The asset type for the trustline.
-    public let assetType:String?
+    /// The trustline asset type: credit_alphanum4, credit_alphanum12, or liquidity_pool.
+    public let assetType:String
 
     /// The liquidity pool ID if the trustline is for liquidity pool shares.
     public let liquidityPoolId:String?
@@ -39,7 +39,7 @@ public class TrustlineSponsorshipCreatedEffectResponse: EffectResponse, @uncheck
         let values = try decoder.container(keyedBy: CodingKeys.self)
         sponsor = try values.decode(String.self, forKey: .sponsor)
         asset = try values.decodeIfPresent(String.self, forKey: .asset)
-        assetType = try values.decodeIfPresent(String.self, forKey: .assetType)
+        assetType = try values.decode(String.self, forKey: .assetType)
         liquidityPoolId = try values.decodeIfPresent(String.self, forKey: .liquidityPoolId)
         try super.init(from: decoder)
     }

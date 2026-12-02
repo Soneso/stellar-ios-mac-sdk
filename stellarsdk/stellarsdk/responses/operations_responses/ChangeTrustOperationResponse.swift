@@ -34,7 +34,7 @@ public class ChangeTrustOperationResponse: OperationResponse, @unchecked Sendabl
     public let assetIssuer:String?
 
     /// Trust limit for the asset (if 0, removes the trustline).
-    public let limit:String?
+    public let limit:String
 
     /// Liquidity pool ID (if asset type is liquidity_pool_shares).
     public let liquidityPoolId:String?
@@ -66,7 +66,7 @@ public class ChangeTrustOperationResponse: OperationResponse, @unchecked Sendabl
         assetType = try values.decode(String.self, forKey: .assetType)
         assetCode = try values.decodeIfPresent(String.self, forKey: .assetCode)
         assetIssuer = try values.decodeIfPresent(String.self, forKey: .assetIssuer)
-        limit = try values.decodeIfPresent(String.self, forKey: .limit)
+        limit = try values.decode(String.self, forKey: .limit)
         liquidityPoolId = try values.decodeIfPresent(String.self, forKey: .liquidityPoolId)
         
         try super.init(from: decoder)

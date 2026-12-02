@@ -316,15 +316,15 @@ class LiquidityPoolsLocalTestCase: XCTestCase {
 
             let reserve0 = pool.reserves[0]
             XCTAssertEqual(reserve0.amount, "1000.0000005")
-            XCTAssertTrue(reserve0.asset.type == AssetType.ASSET_TYPE_CREDIT_ALPHANUM4)
-            XCTAssertEqual(reserve0.asset.code, "EURT")
-            XCTAssertEqual(reserve0.asset.issuer?.accountId, "GAP5LETOV6YIE62YAM56STDANPRDO7ZFDBGSNHJQIYGGKSMOZAHOOS2S")
+            XCTAssertTrue(reserve0.asset?.type == AssetType.ASSET_TYPE_CREDIT_ALPHANUM4)
+            XCTAssertEqual(reserve0.asset?.code, "EURT")
+            XCTAssertEqual(reserve0.asset?.issuer?.accountId, "GAP5LETOV6YIE62YAM56STDANPRDO7ZFDBGSNHJQIYGGKSMOZAHOOS2S")
 
             let reserve1 = pool.reserves[1]
             XCTAssertEqual(reserve1.amount, "2000.0000000")
-            XCTAssertTrue(reserve1.asset.type == AssetType.ASSET_TYPE_CREDIT_ALPHANUM4)
-            XCTAssertEqual(reserve1.asset.code, "PHP")
-            XCTAssertEqual(reserve1.asset.issuer?.accountId, "GBUQWP3BOUZX34TOND2QV7QQ7K7VJTG6VSE7WMLBTMDJLLAW7YKGU6EP")
+            XCTAssertTrue(reserve1.asset?.type == AssetType.ASSET_TYPE_CREDIT_ALPHANUM4)
+            XCTAssertEqual(reserve1.asset?.code, "PHP")
+            XCTAssertEqual(reserve1.asset?.issuer?.accountId, "GBUQWP3BOUZX34TOND2QV7QQ7K7VJTG6VSE7WMLBTMDJLLAW7YKGU6EP")
         case .failure(let error):
             StellarSDKLog.printHorizonRequestErrorMessage(tag: "testLiquidityPoolReserves()", horizonRequestError: error)
             XCTFail("Expected success but got failure: \(error)")

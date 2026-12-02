@@ -15,14 +15,14 @@ public struct AssetResponse: Decodable, Sendable {
     /// A list of links related to this asset.
     public var links:AssetLinksResponse
     
-    /// The type of this asset. Possible values: (native, credit_alphanum4, credit_alphanum12). See Constants.AssetType.
+    /// The type of this credit asset: credit_alphanum4 or credit_alphanum12. The assets endpoint excludes native assets.
     public var assetType:String
     
-    /// The code of this asset. E.g. BTC. Nil if assetType is "native".
-    public var assetCode:String?
+    /// The code of this credit asset, for example BTC.
+    public var assetCode:String
     
-     /// The issuer of this asset. Nil if assetType is "native"
-    public var assetIssuer:String?
+    /// The account ID of this credit asset's issuer.
+    public var assetIssuer:String
 
     /// Statistics about the number of accounts holding this asset by authorization status.
     public var accounts:AssetAccounts
@@ -48,14 +48,18 @@ public struct AssetResponse: Decodable, Sendable {
     /// The total amount of this asset held in liquidity pools.
     public var liquidityPoolsAmount:String
 
-    /// The number of Soroban smart contracts that hold this asset. Optional, only present for Soroban-enabled networks.
-    public var numContracts:Int?
+    /// The number of Soroban smart contracts that hold this asset.
+    public var numContracts:Int
 
-    /// The total amount of this asset held in Soroban smart contracts. Optional, only present for Soroban-enabled networks.
-    public var contractsAmount:String?
+    /// The total amount of this asset held in Soroban smart contracts.
+    public var contractsAmount:String
     
+    /// The Stellar Asset Contract ID, when Horizon has a contract associated with this asset.
+    public var contractId:String?
+
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
+        case contractId = "contract_id"
         case links = "_links"
         case assetType = "asset_type"
         case assetCode = "asset_code"
@@ -69,7 +73,8 @@ public struct AssetResponse: Decodable, Sendable {
         case numLiquidityPools = "num_liquidity_pools"
         case liquidityPoolsAmount = "liquidity_pools_amount"
         case numContracts = "num_contracts"
-        case contractsAmount = "contract_amount"
+        case contractsAmount = "contracts_amount"
+        case legacyContractsAmount = "contract_amount"
     }
     
     /**
@@ -79,10 +84,11 @@ public struct AssetResponse: Decodable, Sendable {
      */
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        contractId = try values.decodeIfPresent(String.self, forKey: .contractId)
         links = try values.decode(AssetLinksResponse.self, forKey: .links)
         assetType = try values.decode(String.self, forKey: .assetType)
-        assetCode = try values.decodeIfPresent(String.self, forKey: .assetCode)
-        assetIssuer = try values.decodeIfPresent(String.self, forKey: .assetIssuer)
+        assetCode = try values.decode(String.self, forKey: .assetCode)
+        assetIssuer = try values.decode(String.self, forKey: .assetIssuer)
         accounts = try values.decode(AssetAccounts.self, forKey: .accounts)
         numClaimableBalances = try values.decode(Int.self, forKey: .numClaimableBalances)
         balances = try values.decode(AssetBalances.self, forKey: .balances)
@@ -95,8 +101,8 @@ public struct AssetResponse: Decodable, Sendable {
         pagingToken = try values.decode(String.self, forKey: .pagingToken)
         numLiquidityPools = try values.decode(Int.self, forKey: .numLiquidityPools)
         liquidityPoolsAmount = try values.decode(String.self, forKey: .liquidityPoolsAmount)
-        numContracts = try values.decodeIfPresent(Int.self, forKey: .numContracts)
-        contractsAmount = try values.decodeIfPresent(String.self, forKey: .contractsAmount)
+        numContracts = try values.decode(Int.self, forKey: .numContracts)
+        contractsAmount = try values.decode(String.self, forKey: values.contains(.contractsAmount) ? .contractsAmount : .legacyContractsAmount)
     }
 }
 

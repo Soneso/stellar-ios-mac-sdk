@@ -234,7 +234,7 @@ class AmmTestCase: XCTestCase, @unchecked Sendable {
                         print("liquidity pool id strKey: \(try! poolIdFromEffect.encodeLiquidityPoolIdHex())")
                     }
                     print("shares received: " + effect.sharesReceived)
-                    if (effect.reservesDeposited.first?.asset.code == "COOL") {
+                    if (effect.reservesDeposited.first?.asset?.code == "COOL") {
                         expectation.fulfill()
                     }
                 }
@@ -303,7 +303,7 @@ class AmmTestCase: XCTestCase, @unchecked Sendable {
                 if let effect = effectResponse as? LiquidityPoolDepositedEffectResponse {
                     print("liquidity pool id: " + effect.liquidityPool.poolId)
                     print("shares received: " + effect.sharesReceived)
-                    if (effect.reservesDeposited.last?.asset.code == "COOL") {
+                    if (effect.reservesDeposited.last?.asset?.code == "COOL") {
                         expectation.fulfill()
                     }
                 }
@@ -374,7 +374,7 @@ class AmmTestCase: XCTestCase, @unchecked Sendable {
                 if let operation = operationResponse as? LiquidityPoolWithdrawOperationResponse {
                     print("liquidity pool id: " + operation.liquidityPoolId)
                     print("shares: " + operation.shares)
-                    if (operation.reservesReceived.first?.asset.code == "COOL") {
+                    if (operation.reservesReceived.first?.asset?.code == "COOL") {
                         expectation.fulfill()
                     }
                 }
@@ -443,7 +443,7 @@ class AmmTestCase: XCTestCase, @unchecked Sendable {
                 if let operation = operationResponse as? LiquidityPoolWithdrawOperationResponse {
                     print("liquidity pool id: " + operation.liquidityPoolId)
                     print("shares: " + operation.shares)
-                    if (operation.reservesReceived.last?.asset.code == "COOL") {
+                    if (operation.reservesReceived.last?.asset?.code == "COOL") {
                         expectation.fulfill()
                     }
                 }

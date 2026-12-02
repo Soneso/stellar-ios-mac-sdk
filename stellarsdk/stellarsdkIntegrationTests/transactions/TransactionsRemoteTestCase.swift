@@ -64,6 +64,80 @@ class TransactionsRemoteTestCase: XCTestCase, @unchecked Sendable {
         }
     }
     
+    func testHorizonResponseFields() async throws {
+        guard case .success(let account) = await sdk.accounts.getAccountDetails(accountId: testKeyPair.accountId) else {
+            return XCTFail("Could not load issuer")
+        }
+        let muxed = MuxedAccount(keyPair: testKeyPair, sequenceNumber: account.sequenceNumber, id: 123)
+        let asset = try XCTUnwrap(Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "FLDS", issuer: testKeyPair))
+        let flags = AccountFlags.AUTH_REQUIRED_FLAG | AccountFlags.AUTH_REVOCABLE_FLAG | AccountFlags.AUTH_CLAWBACK_ENABLED_FLAG
+        let setFlags = try SetOptionsOperation(sourceAccountId: nil, setFlags: flags)
+        let create = CreateClaimableBalanceOperation(asset: asset, amount: 1, claimants: [Claimant(destination: claimantKeyPair.accountId, predicate: Claimant.predicateUnconditional())])
+        let begin = BeginSponsoringFutureReservesOperation(sponsoredAccountId: testKeyPair.accountId, sponsoringAccountId: payerKeyPair.accountId)
+        let data = ManageDataOperation(sourceAccountId: testKeyPair.accountId, name: "response-fields", data: Data("value".utf8))
+        let end = EndSponsoringFutureReservesOperation(sponsoredAccountId: testKeyPair.accountId)
+        let transaction = try Transaction(sourceAccount: muxed, operations: [setFlags, create, begin, data, end], memo: Memo.none)
+        try transaction.sign(keyPair: testKeyPair, network: network)
+        try transaction.sign(keyPair: payerKeyPair, network: network)
+        guard case .success(let submitted) = await sdk.transactions.submitTransaction(transaction: transaction) else {
+            return XCTFail("Could not submit response field transaction")
+        }
+        XCTAssertEqual(submitted.successful, true)
+        XCTAssertEqual(submitted.sourceAccountMuxed, muxed.accountId)
+        XCTAssertEqual(submitted.sourceAccountMuxedId, "123")
+        guard case .success(let fetched) = await sdk.transactions.getTransactionDetails(transactionHash: submitted.transactionHash) else {
+            return XCTFail("Could not fetch muxed transaction")
+        }
+        XCTAssertEqual(fetched.successful, true)
+        XCTAssertEqual(fetched.sourceAccountMuxed, muxed.accountId)
+        XCTAssertEqual(fetched.sourceAccountMuxedId, "123")
+
+        let balanceId = try XCTUnwrap(submitted.getCreatedClaimableBalanceId(operationIndex: 1))
+        guard case .success(let balance) = await sdk.claimableBalances.getClaimableBalance(balanceId: balanceId) else {
+            return XCTFail("Could not fetch claimable balance")
+        }
+        XCTAssertEqual(balance.flags.clawbackEnabled, true)
+        XCTAssertEqual(balance.sponsor, testKeyPair.accountId)
+        let transactionsLink = balance.links.transactions
+        let operationsLink = balance.links.operations
+        XCTAssertTrue(transactionsLink.href.contains("/transactions"))
+        XCTAssertEqual(transactionsLink.templated, true)
+        XCTAssertTrue(operationsLink.href.contains("/operations"))
+        XCTAssertEqual(operationsLink.templated, true)
+
+        guard case .success(let operations) = await sdk.operations.getOperations(forTransaction: submitted.transactionHash, join: "transactions") else {
+            return XCTFail("Could not fetch sponsored operations")
+        }
+        let sponsoredData = try XCTUnwrap(operations.records.compactMap { $0 as? ManageDataOperationResponse }.first)
+        XCTAssertEqual(sponsoredData.sponsor, payerKeyPair.accountId)
+        XCTAssertEqual(sponsoredData.transaction?.sourceAccountMuxedId, "123")
+        XCTAssertEqual(sponsoredData.transaction?.successful, true)
+        let created = try XCTUnwrap(operations.records.compactMap { $0 as? CreateClaimableBalanceOperationResponse }.first)
+        XCTAssertEqual(created.sponsor, testKeyPair.accountId)
+
+        guard case .success(let effects) = await sdk.effects.getEffects(forTransaction: submitted.transactionHash) else {
+            return XCTFail("Could not fetch account flag effects")
+        }
+        let enabled = try XCTUnwrap(effects.records.compactMap { $0 as? AccountFlagsUpdatedEffectResponse }.first)
+        XCTAssertEqual(enabled.authRequired, true)
+        XCTAssertNil(enabled.authImmutable)
+
+        guard case .success(let updatedAccount) = await sdk.accounts.getAccountDetails(accountId: testKeyPair.accountId) else {
+            return XCTFail("Could not reload issuer")
+        }
+        let clear = try SetOptionsOperation(sourceAccountId: nil, clearFlags: AccountFlags.AUTH_REQUIRED_FLAG)
+        let clearTransaction = try Transaction(sourceAccount: updatedAccount, operations: [clear], memo: Memo.none)
+        try clearTransaction.sign(keyPair: testKeyPair, network: network)
+        guard case .success(let cleared) = await sdk.transactions.submitTransaction(transaction: clearTransaction),
+              case .success(let clearedEffects) = await sdk.effects.getEffects(forTransaction: cleared.transactionHash) else {
+            return XCTFail("Could not fetch cleared flag effect")
+        }
+        let disabled = try XCTUnwrap(clearedEffects.records.compactMap { $0 as? AccountFlagsUpdatedEffectResponse }.first)
+        XCTAssertEqual(disabled.authRequired, false)
+        XCTAssertNil(disabled.authRevocable)
+        XCTAssertNil(disabled.authImmutable)
+    }
+
     func testAll() async {
         await getTransactions()
         await getTransactionsForAccount()
