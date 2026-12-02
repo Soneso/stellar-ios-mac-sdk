@@ -129,7 +129,7 @@ The [Wallet Operations](#wallet-operations) module. Drives wallet creation, conn
 public var transactionOperations: OZTransactionOperations { get }
 ```
 
-The [Transaction Operations](#transaction-operations) module. Provides the SEP-41 token transfer entry point, the direct external-contract call entry point, the smart-account-mediated `execute` entry point, the low-level `submit(hostFunction:auth:)` escape hatch, and the testnet Friendbot funding helper.
+The [Transaction Operations](#transaction-operations) module. Provides the SEP-41 token transfer entry point, the direct external-contract call entry point, the smart-account-mediated `execute` entry point, the low-level `submit(hostFunction:auth:)` escape hatch, and the testnet Friendbot funding helper. Its admin entry point `adminContractCall` signs a call that changes the wallet.
 
 #### signerManager
 
@@ -470,7 +470,7 @@ Every connect checks the code of the resolved contract against `acceptedWasmHash
 public func connectToContract(contractId: String) async throws -> OZConnectToContractResult
 ```
 
-Connects to an existing smart account by its contract address alone. Runs no WebAuthn ceremony, consults no credential, and persists no session (any previously saved session is cleared). Verifies the contract exists on-chain (a one-shot existence check, not a poll) and that its code is in `acceptedWasmHashes` ([Accepted account code](README.md#accepted-account-code)), then sets the connected state with `credentialId == nil` and emits `OZSmartAccountEvent.walletConnectedHeadless(contractId:)`. A headless connection holds no passkey credential, so the single-passkey operations (`submit`, `transfer`, `contractCall`, `executeAndSubmit`, signer/manager calls left at the default empty `selectedSigners`) reject it. Those calls must use the multi-signer / external-signer path with an explicit non-empty `selectedSigners`. Intended for an autonomous agent or backend service that signs through the external-signer path.
+Connects to an existing smart account by its contract address alone. Runs no WebAuthn ceremony, consults no credential, and persists no session (any previously saved session is cleared). Verifies the contract exists on-chain (a one-shot existence check, not a poll) and that its code is in `acceptedWasmHashes` ([Accepted account code](README.md#accepted-account-code)), then sets the connected state with `credentialId == nil` and emits `OZSmartAccountEvent.walletConnectedHeadless(contractId:)`. A headless connection holds no passkey credential, so the single-passkey operations (`submit`, `transfer`, `contractCall`, `adminContractCall`, `executeAndSubmit`, signer/manager calls left at the default empty `selectedSigners`) reject it. Those calls must use the multi-signer / external-signer path with an explicit non-empty `selectedSigners`. Intended for an autonomous agent or backend service that signs through the external-signer path.
 
 **Parameters**:
 - `contractId`: Smart-account contract address (`C…` strkey).
@@ -661,7 +661,7 @@ Transfers SEP-41-compatible tokens from the connected smart account to a recipie
 
 Delegates to `contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)` to drive the pipeline.
 
-**Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountWalletException.CodeNotAccepted`, `SmartAccountValidationException` (invalid address, invalid amount, self-transfer), `SmartAccountTransactionException`, `WebAuthnException`.
+**Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountWalletException.CodeNotAccepted`, `SmartAccountValidationException` (invalid address, invalid amount, self-transfer, and `InvalidInput` with code 7003 for a wallet change in the simulated token call, see [`adminContractCall(...)`](#admincontractcall)), `SmartAccountTransactionException`, `WebAuthnException`.
 
 #### fetchTokenDecimals(...)
 
@@ -699,7 +699,77 @@ public func contractCall(
 
 Calls a function on an external contract directly from the smart account. The smart account authorizes the call via Soroban's `require_auth` mechanism triggered by the target contract. Use this for any external-contract interaction (token approvals, token transfers, DeFi protocol calls) where the smart account is the authorized party.
 
-**Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountWalletException.CodeNotAccepted`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountCredentialException`.
+After simulation, a wallet change in the authorization tree of the smart account throws `SmartAccountValidationException.InvalidInput` (code 7003) before the kit asks any signer. Submit the wallet change itself through [`adminContractCall(...)`](#admincontractcall), so that it is the submitted call and the root of the authorization tree.
+
+**Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountWalletException.CodeNotAccepted`, `SmartAccountValidationException` (`InvalidInput` for a wallet change), `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountCredentialException`.
+
+#### adminContractCall(...)
+
+```swift
+public func adminContractCall(
+    target: String,
+    targetFn: String,
+    targetArgs: [SCValXDR] = [],
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
+) async throws -> OZTransactionResult
+```
+
+Calls `targetFn` on `target` as `contractCall(...)` does and signs on the admin path, the signing path for a call that changes the wallet. A wallet change is a call to a wallet function on the connected smart account, at any depth of an authorization entry of that smart account. The wallet functions are `execute`, `upgrade`, `add_policy`, `remove_policy`, `add_signer`, `remove_signer`, `add_context_rule`, `remove_context_rule`, `batch_add_signer`, `update_context_rule_name`, and `update_context_rule_valid_until`.
+
+The generic methods `transfer`, `contractCall`, `submit`, `fundWallet`, `OZMultiSignerManager.multiSignerTransfer`, `multiSignerContractCall`, and `submitWithMultipleSigners` refuse every wallet change: one you pass, and one that the simulation of your host function contains. The check runs after simulation and before the kit asks any signer, so the kit signs and submits nothing. It throws `SmartAccountValidationException.InvalidInput` (code 7003) with this message:
+
+```text
+Refusing a smart-account mutation on a generic signing path. Use the dedicated admin signing method.
+```
+
+Sign a wallet change with the method built for it:
+
+- Signers, policies, and context rules: the methods of `OZSignerManager`, `OZPolicyManager`, and `OZContextRuleManager`.
+- `execute`: `executeAndSubmit(...)`, or `multiSignerExecuteAndSubmit(...)` for several signers.
+- A wallet function that no manager builds, such as `upgrade` or `batch_add_signer`: `adminContractCall`, or `multiSignerAdminContractCall(...)` for several signers.
+
+These methods sign on the admin path. There, an authorization tree of the smart account holds at most one wallet change, at its root. That root equals the submitted host function byte for byte: the same contract, function, and arguments. A tree without a wallet change passes, so `adminContractCall` signs an ordinary call as `contractCall` does. A nested or second wallet change, and a root that differs from the submitted call, throw `SmartAccountValidationException.InvalidInput` with these messages:
+
+```text
+Refusing nested or multiple smart-account mutations in one authorization tree.
+The admin authorization root does not match the transaction host function.
+```
+
+An `upgrade` root needs a 32-byte WASM hash as its first argument, listed in `acceptedWasmHashes` ([Accepted account code](README.md#accepted-account-code)), and the smart account itself as its second argument, the operator. The contract function is `upgrade(new_wasm_hash: BytesN<32>, operator: Address)`. A hash outside the list throws `SmartAccountValidationException.InvalidInput`:
+
+```text
+newWasmHash <hex> is not in `acceptedWasmHashes`, so the SDK would refuse to connect to the wallet after the upgrade
+```
+
+After the wallet-change check, the admin path checks the signers that an `add_signer`, `batch_add_signer`, or `add_context_rule` call on the wallet adds. It refuses a Delegated signer that `OZSignerManager.addDelegated` refuses, and a muxed contract address (`W...`) as a Delegated address or External verifier, with a `SmartAccountValidationException`.
+
+`OZExternalSignerManager.signAuthEntry(address:authEntry:)` and `signEd25519AuthDigest(...)` produce signatures, and `OZSmartAccountAuth.signAuthEntry(...)` and `addRawSignatureMapEntry(...)` attach a supplied signature or map entry. None of the four checks whether the entry changes the smart account; the signing pipelines of the kit make that check.
+
+**Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountWalletException.CodeNotAccepted`, `SmartAccountValidationException` (`InvalidInput` for a wallet change or an `upgrade` that the admin path refuses; `InvalidInput` or `InvalidAddress` (code 7001) for an added signer that fails validation), `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountCredentialException`.
+
+The example upgrades the connected wallet. Pass a kit connected with a passkey and configured with a WebAuthn provider. `newWasmHash` is the 64-character hexadecimal hash of the new account WASM. Upload that WASM to the configured network first, and list its hash in the kit's `OZSmartAccountConfig.acceptedWasmHashes`.
+
+```swift
+import stellarsdk
+import Foundation
+
+func upgradeWallet(
+    kit: OZSmartAccountKit,
+    newWasmHash: String
+) async throws -> OZTransactionResult {
+    let walletId = kit.contractId!
+    let result = try await kit.transactionOperations.adminContractCall(
+        target: walletId,
+        targetFn: "upgrade",
+        targetArgs: [
+            .bytes(try Data(base16Encoded: newWasmHash)),     // new_wasm_hash
+            .address(try SCAddressXDR(contractId: walletId))  // operator: the smart account itself
+        ]
+    )
+    return result
+}
+```
 
 #### executeAndSubmit(...)
 
@@ -715,6 +785,8 @@ public func executeAndSubmit(
 
 Calls `execute(target, target_fn, target_args)` on the smart-account contract itself. The contract dispatches the inner call on behalf of the smart account after evaluating its context rules and policies. Use this when the call must flow through the smart account's `execute` entry point rather than originate from the smart account directly.
 
+It signs on the admin path. Passing the connected wallet as `target` fails simulation with `SmartAccountTransactionException.SimulationFailed` (code 5001), because Soroban prohibits contract re-entry. To change the wallet, use the matching manager method or call the wallet function directly through [`adminContractCall(...)`](#admincontractcall).
+
 **Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountWalletException.CodeNotAccepted`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountCredentialException`.
 
 #### submit(...)
@@ -728,11 +800,9 @@ public func submit(
 ) async throws -> OZTransactionResult
 ```
 
-Low-level escape hatch. Submits a manually constructed host function through the full simulate / sign / re-simulate / submit pipeline. `transfer`, `contractCall`, and `executeAndSubmit` all delegate here. Use it directly to submit a host function whose shape is not covered by the higher-level entry points. When `auth` is empty, simulation discovers the authorization entries; the transaction is re-simulated after signing so resource fees reflect the real signature size.
+Low-level escape hatch. Submits a manually constructed host function through the full simulate / sign / re-simulate / submit pipeline. It signs on the generic path that `transfer` and `contractCall` use, which refuses a wallet change ([`adminContractCall(...)`](#admincontractcall)). Use it directly to submit a host function whose shape is not covered by the higher-level entry points. When `auth` is empty, simulation discovers the authorization entries; the transaction is re-simulated after signing so resource fees reflect the real signature size.
 
-Before it asks any signer, it checks the signers that `add_signer`, `batch_add_signer` and `add_context_rule` calls on the wallet add. It refuses a Delegated signer that `OZSignerManager.addDelegated` refuses, and a muxed contract address (`W...`) as a Delegated address or External verifier, with a `SmartAccountValidationException`.
-
-**Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountWalletException.CodeNotAccepted`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountCredentialException`.
+**Throws**: `SmartAccountWalletException.NotConnected`, `SmartAccountWalletException.CodeNotAccepted`, `SmartAccountValidationException` (`InvalidInput` for a wallet change), `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountCredentialException`.
 
 #### fundWallet(...)
 
@@ -782,9 +852,9 @@ public typealias OZResolveContextRuleIds = @Sendable (
 
 Callback used to override the automatic context-rule resolution that runs during the signing loop. Invoked once per auth entry of the connected smart account; source-account entries and entries of other addresses skip it. The first argument carries the authorization entry being signed; the second is the entry's index in the simulation-supplied list. The returned identifiers replace the resolution that otherwise runs against the signer set. Errors thrown from the callback propagate to the caller of `submit(...)`.
 
-`transfer`, `contractCall`, `executeAndSubmit`, `submit`, and the four multi-signer methods take the callback as the optional `resolveContextRuleIds` parameter, default `nil`. So does every method of `OZSignerManager`, `OZPolicyManager`, and `OZContextRuleManager` that submits a transaction. Provide a callback when automatic resolution cannot choose one rule or to bypass auto-resolution.
+`transfer`, `contractCall`, `adminContractCall`, `executeAndSubmit`, `submit`, and the multi-signer methods take the callback as the optional `resolveContextRuleIds` parameter, default `nil`. So does every method of `OZSignerManager`, `OZPolicyManager`, and `OZContextRuleManager` that submits a transaction. Provide a callback when automatic resolution cannot choose one rule or to bypass auto-resolution.
 
-Automatic resolution chooses one rule for each invocation context of the entry. On `transfer`, `contractCall`, `executeAndSubmit`, `submit`, and a manager method called without `selectedSigners` or with an empty list, the connected passkey signs. On the multi-signer methods and a manager method called with a non-empty `selectedSigners`, the `selectedSigners` sign.
+Automatic resolution chooses one rule for each invocation context of the entry. On `transfer`, `contractCall`, `adminContractCall`, `executeAndSubmit`, `submit`, and a manager method called without `selectedSigners` or with an empty list, the connected passkey signs. On the multi-signer methods and a manager method called with a non-empty `selectedSigners`, the `selectedSigners` sign.
 
 - It leaves out a rule whose `validUntil` lies before the latest ledger. `listContextRules()` still returns such rules. A call that names an expired rule through the callback fails in the contract with 3002 `UnvalidatedContext`.
 - When exactly one rule for the context remains, it uses that rule, whatever its signers.
@@ -1540,7 +1610,26 @@ public func multiSignerContractCall(
 
 Multi-signer counterpart to `OZTransactionOperations.contractCall(...)`. Builds a host function that invokes `target.targetFn(targetArgs)` directly. A `callContract(target)` rule or a Default rule matches the authorization, so contract-specific multi-signer rules apply.
 
-**Throws**: `SmartAccountWalletException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountConfigurationException`.
+After simulation, a wallet change in the authorization tree of the smart account throws `SmartAccountValidationException.InvalidInput` (code 7003) before the kit asks any signer. Submit the wallet change itself through [`multiSignerAdminContractCall(...)`](#multisigneradmincontractcall), so that it is the submitted call and the root of the authorization tree.
+
+**Throws**: `SmartAccountWalletException`, `SmartAccountValidationException` (`InvalidInput` for a wallet change), `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountConfigurationException`.
+
+#### multiSignerAdminContractCall(...)
+
+```swift
+public func multiSignerAdminContractCall(
+    target: String,
+    targetFn: String,
+    targetArgs: [SCValXDR] = [],
+    selectedSigners: [OZSelectedSigner],
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
+) async throws -> OZTransactionResult
+```
+
+Multi-signer form of [`OZTransactionOperations.adminContractCall(...)`](#admincontractcall): it signs, on the admin path and under the same rules, a call that changes the wallet. `selectedSigners` works as for `multiSignerContractCall(...)`: a non-empty list of every signer that signs.
+
+**Throws**: `SmartAccountWalletException`, `SmartAccountValidationException` (`InvalidInput` for a wallet change or an `upgrade` that the admin path refuses; `InvalidInput` or `InvalidAddress` (code 7001) for an added signer that fails validation), `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountConfigurationException`.
 
 #### multiSignerExecuteAndSubmit(...)
 
@@ -1557,6 +1646,8 @@ public func multiSignerExecuteAndSubmit(
 
 Multi-signer counterpart to `OZTransactionOperations.executeAndSubmit(...)`. Routes the call through the smart-account contract's `execute(target, target_fn, target_args)` entry point with multi-signer authorization. Use this when a contract call must be authorized by multiple signers — for example a governance vote, a multi-sig swap, or any operation gated by a multi-signer context rule.
 
+It signs on the admin path. Passing the connected wallet as `target` fails simulation with `SmartAccountTransactionException.SimulationFailed` (code 5001), because Soroban prohibits contract re-entry. To change the wallet, use the matching manager method or call the wallet function directly through [`multiSignerAdminContractCall(...)`](#multisigneradmincontractcall).
+
 **Throws**: `SmartAccountWalletException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountConfigurationException`.
 
 #### submitWithMultipleSigners(...)
@@ -1570,11 +1661,11 @@ public func submitWithMultipleSigners(
 ) async throws -> OZTransactionResult
 ```
 
-Shared low-level multi-signer signing pipeline. Validates the complete signer set, simulates the host function to discover authorization entries, signs every matching entry with every supplied signer, re-simulates so the resource fees reflect the real signature payload size, and submits the final envelope. Entries with legacy `ADDRESS` or protocol-27 `ADDRESS_V2` credentials are signed with the arm preserved; entries carrying `ADDRESS_WITH_DELEGATES` credentials are rejected with `SigningFailed` — delegated entries must be signed per delegate node via `SorobanAuthorizationEntryXDR.sign(forAddress:)` before submission. The three higher-level entry points delegate here; the signer, policy, and context-rule managers also reach this method internally when a non-empty `selectedSigners` list is supplied to one of their state-changing methods.
+Shared low-level multi-signer signing pipeline. Validates the complete signer set, simulates the host function to discover authorization entries, signs every matching entry with every supplied signer, re-simulates so the resource fees reflect the real signature payload size, and submits the final envelope. Entries with legacy `ADDRESS` or protocol-27 `ADDRESS_V2` credentials are signed with the arm preserved; entries carrying `ADDRESS_WITH_DELEGATES` credentials are rejected with `SigningFailed`. Delegated entries must be signed per delegate node via `SorobanAuthorizationEntryXDR.sign(forAddress:)` before submission. It signs on the generic multi-signer path that `multiSignerTransfer` and `multiSignerContractCall` use.
 
-Validation order: connection check, per-wallet-signer reachability via `kit.externalSigners.canSignFor(address:)` (covers both in-memory keypairs and the configured wallet adapter), per-passkey-signer `keyData` precondition (every passkey entry must carry pre-fetched `keyData` so context-rule resolution and signature binding can run without an extra on-chain lookup), per-Ed25519-signer registration check via `kit.externalSigners.canSignEd25519For(verifierAddress:publicKey:)` and public-key length enforcement (must be 32 bytes), initial simulation surface error, the check of added signers that `submit` describes, re-simulation surface error.
+Validation order: connection check, per-wallet-signer reachability via `kit.externalSigners.canSignFor(address:)` (covers both in-memory keypairs and the configured wallet adapter), per-passkey-signer `keyData` precondition (every passkey entry must carry pre-fetched `keyData` so context-rule resolution and signature binding can run without an extra on-chain lookup), per-Ed25519-signer verifier-address format, 32-byte public-key length, then registration through `kit.externalSigners.canSignEd25519For(verifierAddress:publicKey:)`, initial simulation surface error, the wallet-change refusal ([`multiSignerAdminContractCall(...)`](#multisigneradmincontractcall)), re-simulation surface error.
 
-**Throws**: `SmartAccountWalletException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountConfigurationException`.
+**Throws**: `SmartAccountWalletException`, `SmartAccountValidationException` (`InvalidInput` for a wallet change), `SmartAccountTransactionException`, `WebAuthnException`, `SmartAccountConfigurationException`.
 
 ### OZSelectedSigner
 
@@ -1709,6 +1800,8 @@ public func signAuthEntry(
 
 Signs a base64-encoded Soroban authorization preimage on behalf of the named signer. Keypair signers run an in-process Ed25519 sign; wallet signers delegate to the configured `walletAdapter`. Returns an `OZSignAuthEntryResult` containing the signature and (when available) the address that produced it.
 
+It does not check whether the authorization entry behind the preimage changes the smart account; the signing pipelines of the kit make that check.
+
 **Throws**: `SmartAccountSignerException.NotFound` when no signer matches the address; `SmartAccountTransactionException.SigningFailed` when `address` is a muxed account (`M...`) or muxed contract (`W...`) address or when signing fails.
 
 #### remove(address:)
@@ -1808,6 +1901,8 @@ public func signEd25519AuthDigest(
 Produces a 64-byte Ed25519 signature over the supplied auth digest. Resolves the signing source using adapter-first precedence: the adapter is consulted first; if it claims it can sign, it signs. Otherwise the in-memory keypair registry is used. Throws when neither source is available.
 
 The multi-signer pipeline calls this method automatically for each `OZSelectedSigner.ed25519(...)` entry in `selectedSigners`. Direct calls are available for advanced integrations that need to produce signatures outside the pipeline.
+
+It does not check whether the authorization entry behind the digest changes the smart account; the signing pipelines of the kit make that check.
 
 **Parameters**:
 - `verifierAddress`: C-strkey of the Ed25519 verifier contract.
@@ -3171,6 +3266,8 @@ public enum OZSmartAccountAuth {
 - `buildSourceAccountAuthPayloadHash(entry:address:nonce:expirationLedger:networkPassphrase:useUpgradedAuth:)`: variant for source-account credentials, typically used when converting them to address credentials for relayer fee sponsoring. `address:` is required and must be the address carried by the credentials the resulting signature is attached to; the host reconstructs the preimage from the submitted credentials. A muxed account (`M...`) or muxed contract (`W...`) `address:` throws `SmartAccountTransactionException.SigningFailed`. `useUpgradedAuth:` selects the credential arm of the replacement credentials and with it the preimage envelope type: `true` (the default) builds `ADDRESS_V2` credentials and hashes the `HashIDPreimage::SorobanAuthorizationWithAddress` preimage; `false` builds the legacy `ADDRESS` arm and hashes the `HashIDPreimage::SorobanAuthorization` preimage, which carries no address.
 - `signAuthEntry(entry:signer:signature:expirationLedger:contextRuleIds:)` — attaches a pre-computed signature to an authorization entry. Does NOT perform cryptographic signing. Returns a fresh entry; when `contextRuleIds` is non-empty it overrides any existing identifiers in the payload.
 - `addRawSignatureMapEntry(entry:signerKey:signatureValue:contextRuleIds:)` — adds a raw key/value entry to the auth entry's signature map. Used for delegated-signer placeholders where the value is `Bytes` rather than a signature.
+
+Neither `signAuthEntry(entry:signer:signature:expirationLedger:contextRuleIds:)` nor `addRawSignatureMapEntry(entry:signerKey:signatureValue:contextRuleIds:)` checks whether the entry changes the smart account; the signing pipelines of the kit make that check.
 
 ### OZSmartAccountAuthPayload
 

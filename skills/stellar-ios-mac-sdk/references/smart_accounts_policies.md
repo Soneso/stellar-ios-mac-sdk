@@ -1012,6 +1012,7 @@ _ = try await kit.multiSignerManager.multiSignerExecuteAndSubmit(
 - **Any state-changing manager method with a non-empty `selectedSigners`** — signer/policy/context-rule edits routed through the multi-signer pipeline.
 - **`multiSignerTransfer`** — SEP-41 `transfer` on a token contract, authorized by multiple signers.
 - **`multiSignerContractCall`** — arbitrary contract call authorized directly under a matching context rule, such as a `callContract(target)` rule or a Default rule.
+- **`multiSignerAdminContractCall`**: a call that changes the smart account itself and that no manager method builds, such as `upgrade` or `batch_add_signer`.
 - **`multiSignerExecuteAndSubmit`** — arbitrary contract call routed through the smart account's own `execute(target, target_fn, target_args)` entry point; the target contract sees the smart account as the invoker.
 
 ### OZSelectedSigner
@@ -1134,6 +1135,8 @@ if result.success { print("Multi-sig transfer ok: \(result.hash ?? "n/a")") }
 
 Direct call to an external contract, authorized under a matching context rule, such as a `callContract(target)` rule or a Default rule.
 
+After simulation, a wallet change in the authorization tree of the smart account throws `SmartAccountValidationException.InvalidInput` (code 7003) before the kit asks any signer. Submit the wallet change itself through [multiSignerAdminContractCall](#multisigneradmincontractcall), so that it is the submitted call and the root of the authorization tree.
+
 ```swift
 public func multiSignerContractCall(
     target: String,                       // C-address
@@ -1171,6 +1174,21 @@ _ = try await kit.multiSignerManager.multiSignerContractCall(
 )
 ```
 
+### multiSignerAdminContractCall
+
+```swift
+public func multiSignerAdminContractCall(
+    target: String,                       // C-address
+    targetFn: String,
+    targetArgs: [SCValXDR] = [],
+    selectedSigners: [OZSelectedSigner],
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
+) async throws -> OZTransactionResult
+```
+
+Multi-signer form of `adminContractCall`: it signs, on the admin path and under the rules of [adminContractCall](./smart_accounts.md#admincontractcall), a call that changes the smart account itself. `selectedSigners` works as for `multiSignerContractCall`: a non-empty list of every signer that signs.
+
 ### multiSignerExecuteAndSubmit
 
 Routes the call through the smart account's `execute(target, target_fn, target_args)` entry point. The target sees `kit.contractId` as the `require_auth` caller, not the underlying signers. Use it for governance votes, multi-sig swaps, or any operation gated by a multi-signer rule on the smart-account side.
@@ -1185,6 +1203,8 @@ public func multiSignerExecuteAndSubmit(
     resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
+
+It signs on the admin path. Passing the connected wallet as `target` fails simulation; [executeAndSubmit](./smart_accounts.md#executeandsubmit) gives the reason and the method to use instead.
 
 ```swift
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
@@ -1203,7 +1223,7 @@ let result = try await kit.multiSignerManager.multiSignerExecuteAndSubmit(
 
 ### submitWithMultipleSigners (low-level)
 
-Shared pipeline behind the three entry points: validates the signer set, simulates to discover auth entries, signs each entry with every supplied signer, re-simulates, and submits. Use it directly only for a host function the higher-level methods do not cover.
+`multiSignerTransfer` and `multiSignerContractCall` share this generic multi-signer path. It validates the signer set, simulates the call, signs the entries of the connected smart account with the selected signers, re-simulates, and submits. Source-account entries pass unchanged; an entry of another address needs a matching wallet signer. It refuses a wallet change (see [adminContractCall](./smart_accounts.md#admincontractcall)). Use it directly only for a host function the higher-level methods do not cover.
 
 ```swift
 public func submitWithMultipleSigners(
@@ -1223,9 +1243,9 @@ public typealias OZResolveContextRuleIds = @Sendable (
 ) async throws -> [UInt32]
 ```
 
-`resolveContextRuleIds` is an optional `OZResolveContextRuleIds` parameter, default `nil`, on `transfer`, `contractCall`, `executeAndSubmit`, `submit`, and the four multi-signer methods. Every signer, policy, and context-rule method that submits a transaction takes it too. Provide a callback when automatic resolution cannot choose one rule or to bypass auto-resolution.
+`resolveContextRuleIds` is an optional `OZResolveContextRuleIds` parameter, default `nil`, on `transfer`, `contractCall`, `adminContractCall`, `executeAndSubmit`, `submit`, and the multi-signer methods. Every signer, policy, and context-rule method that submits a transaction takes it too. Provide a callback when automatic resolution cannot choose one rule or to bypass auto-resolution.
 
-Without the callback, automatic resolution picks one rule for each invocation context of an auth entry. On `transfer`, `contractCall`, `executeAndSubmit`, `submit`, and a manager method called without `selectedSigners` or with an empty list, the connected passkey signs. On the multi-signer methods and a manager method called with a non-empty `selectedSigners`, the `selectedSigners` sign.
+Without the callback, automatic resolution picks one rule for each invocation context of an auth entry. On `transfer`, `contractCall`, `adminContractCall`, `executeAndSubmit`, `submit`, and a manager method called without `selectedSigners` or with an empty list, the connected passkey signs. On the multi-signer methods and a manager method called with a non-empty `selectedSigners`, the `selectedSigners` sign.
 
 - It leaves out a rule whose `validUntil` lies before the latest ledger. `listContextRules()` still returns such a rule. A call that names it through the callback fails in the contract with 3002 (`UnvalidatedContext`).
 - When exactly one rule for the context remains, it uses that rule, whatever its signers.
