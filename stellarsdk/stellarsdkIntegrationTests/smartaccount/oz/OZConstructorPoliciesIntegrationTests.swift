@@ -97,6 +97,28 @@ final class OZConstructorPoliciesIntegrationTests: XCTestCase {
         }
     }
 
+    /// `createWallet(autoSubmit: false)` leaves the kit disconnected; a later
+    /// `deployPendingCredential(credentialId:)` confirms the deployment on-chain
+    /// and connects to the same contract address.
+    func testDeployPendingCredentialConnectsAfterConfirmedDeployment() async throws {
+        try await withKit { kit in
+            let created = try await kit.walletOperations.createWallet(
+                userName: "Deferred Deploy Test",
+                autoSubmit: false
+            )
+            XCTAssertFalse(kit.isConnected, "createWallet(autoSubmit: false) must not connect")
+            XCTAssertNil(kit.contractId, "createWallet(autoSubmit: false) must leave contractId nil")
+
+            let deployed = try await kit.walletOperations.deployPendingCredential(
+                credentialId: created.credentialId
+            )
+            XCTAssertEqual(deployed.contractId, created.contractId)
+            XCTAssertTrue(kit.isConnected, "kit must be connected after confirmed deployment")
+            XCTAssertEqual(kit.contractId, deployed.contractId)
+            XCTAssertEqual(kit.credentialId, created.credentialId)
+        }
+    }
+
     // MARK: - Helpers
 
     /// Creates a kit backed by a freshly funded deployer, runs `body`, and closes the kit on

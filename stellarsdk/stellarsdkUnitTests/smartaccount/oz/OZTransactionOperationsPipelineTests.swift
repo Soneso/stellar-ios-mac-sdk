@@ -691,12 +691,13 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
 
         enqueueDeployerAccount(deployer: deployer)
         script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.enableConfirmingSubmission(ledger: 1001)
 
         let paddedCredentialId = credentialIdB64Url + "=="
         let walletOps = OZWalletOperations(kit: kit)
         let result = try await walletOps.deployPendingCredential(
             credentialId: paddedCredentialId,
-            autoSubmit: false
+            autoSubmit: true
         )
         XCTAssertEqual(result.contractId, derivedContractId)
         XCTAssertEqual(
@@ -1855,25 +1856,17 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
 
         enqueueDeployerAccount(deployer: deployer)
         script.enqueueSimulate(authEntries: [], minResourceFee: 50000)
-        script.setSendSuccess(
-            status: SendTransactionResponse.STATUS_PENDING,
-            hash: "deploy-hash"
-        )
-        // The deploy uses a hand-rolled getTransaction polling loop (10
-        // attempts, 2 seconds each) with the default getTransaction return.
-        script.setGetTransactionDefault(
-            payload: OZPipelineFixtures.validGetTransactionResponse(
-                status: GetTransactionResponse.STATUS_SUCCESS,
-                ledger: 1001
-            )
-        )
+        script.enableConfirmingSubmission(ledger: 1001)
 
         let walletOps = OZWalletOperations(kit: kit)
         // No `autoSubmit:` argument — default value must be true.
         let result = try await walletOps.deployPendingCredential(
             credentialId: credentialIdB64Url
         )
-        XCTAssertEqual(result.transactionHash, "deploy-hash",
+        let expectedHash = try MockSorobanServerScript.envelopeHashHex(
+            envelopeXdr: result.signedTransactionXdr
+        )
+        XCTAssertEqual(result.transactionHash, expectedHash,
                        "deployPendingCredential default autoSubmit must submit")
         XCTAssertEqual(script.sendCallCount, 1)
     }

@@ -139,8 +139,11 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     /// random keypair is created on every call.
     var configuredDeployer: KeyPair?
 
-    /// Underlying storage adapter (also returned by `getStorage()`).
+    /// Underlying storage adapter (also returned by `getStorage()` unless `storageOverride` is set).
     let storage: OZInMemoryStorageAdapter
+
+    /// Optional storage adapter returned by `getStorage()` instead of `storage`.
+    var storageOverride: OZStorageAdapter?
 
     /// Records the last `setConnectedState` invocation so tests can assert
     /// state writes occurred. The credential id is `nil` for a headless connection.
@@ -175,7 +178,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     }
 
     func getStorage() -> OZStorageAdapter {
-        return storage
+        return storageOverride ?? storage
     }
 
     func getDeployer() async throws -> KeyPair {
@@ -218,8 +221,9 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     }
 
     func removeSessionIfFor(contractId: String) async throws {
-        if let session = try await storage.getSession(), session.contractId == contractId {
-            try await storage.clearSession()
+        let activeStorage = getStorage()
+        if let session = try await activeStorage.getSession(), session.contractId == contractId {
+            try await activeStorage.clearSession()
         }
     }
 
@@ -285,6 +289,14 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
     var throwOnSetPrimary: SmartAccountException?
     var throwOnUpdateLastUsed: SmartAccountException?
     var throwOnDeleteCredential: SmartAccountException?
+    private var _onDidDeleteCredential: (@Sendable (String) -> Void)?
+
+    /// Optional hook invoked after `deleteCredential(credentialId:)` completes
+    /// deletion so tests can observe state at that exact point in a workflow.
+    var onDidDeleteCredential: (@Sendable (String) -> Void)? {
+        get { stateQueue.sync { _onDidDeleteCredential } }
+        set { stateQueue.sync { _onDidDeleteCredential = newValue } }
+    }
 
     var createPendingCalls: [(credentialId: String, publicKey: Data, contractId: String)] {
         return stateQueue.sync { _createPendingCalls }
@@ -335,7 +347,8 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
     }
 
     func getCredential(credentialId: String) async throws -> OZStoredCredential? {
-        if let hook = throwOnGetCredential { throw hook }
+        let hook: SmartAccountException? = stateQueue.sync { throwOnGetCredential }
+        if let hook = hook { throw hook }
         return try await storage.get(credentialId: credentialId)
     }
 
@@ -377,6 +390,8 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
         }
         if let hook = hook { throw hook }
         try await storage.delete(credentialId: credentialId)
+        let onDidDelete = stateQueue.sync { _onDidDeleteCredential }
+        onDidDelete?(credentialId)
     }
 }
 
