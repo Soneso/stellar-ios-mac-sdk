@@ -259,9 +259,9 @@ After deployment, the deployer has no privileges over the contract. It cannot mo
 
 The SDK provides a default deployer derived from `SHA-256("openzeppelin-smart-account-kit")`, where the hash is used as the Ed25519 seed to generate a deterministic keypair. Because the deployer has no privileges after deployment, its publicly derivable key is not a security concern — it only matters for address derivation and signing the deployment transaction. This default is suitable for testing and simple deployments. Other compatible Smart Account SDK implementations use the same derivation, so all compatible SDKs produce identical results from the same inputs. Production wallet applications will typically use a custom deployer (via `deployerKeypair` in the config) for attribution and traceability, since the deployer's public key is visible on-chain.
 
-When a relayer is configured, the SDK still uses the deployer to derive the contract address and build the deployment transaction, but submits it to the relayer, which wraps it in a fee bump transaction and pays the fees. The deployer account does not need to pay fees in this case, but it must still exist on the network with the minimum XLM reserve. On testnet, the default deployer is automatically funded via Friendbot.
+When a relayer is configured, the SDK still uses the deployer to derive the contract address and build the deployment transaction, but submits it to the relayer, which wraps it in a fee bump transaction and pays the fees. The deployer account does not need to pay fees in this case, but it must still exist on the network with the minimum XLM reserve. On testnet, fund the deployer account with Friendbot if it does not exist.
 
-Without a relayer, the deployer pays the deployment fees directly, so you must provide your own funded deployer via `deployerKeypair` in `OZSmartAccountConfig`.
+Without a relayer, the deployer pays the deployment fees directly, so it must be funded before deployment: fund the default deployer's address or provide your own funded deployer via `deployerKeypair` in `OZSmartAccountConfig`.
 
 If you use a custom deployer, an indexer is recommended for wallet discovery, since clients that do not know the deployer keypair cannot derive the contract address independently.
 

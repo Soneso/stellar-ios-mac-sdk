@@ -421,7 +421,7 @@ _ = try await kit.walletOperations.connectWallet(
 
 ### Create, deploy, and fund on testnet
 
-On a fresh testnet, the default deployer's `G…` account may not exist on-chain, in which case the deploy transaction fails. Fund the deployer via Friendbot first. Skip this when a relayer pays deploy fees, or when a funded custom `deployerKeypair` is supplied.
+On a fresh testnet, the default deployer's `G…` account may not exist on-chain, in which case the deploy transaction fails. Fund the deployer via Friendbot first. A relayer pays only the deploy fee, so the deployer account must exist with a relayer too. Skip this when the deployer account already exists.
 
 ```swift
 let deployer = try await OZSmartAccountConfig.createDefaultDeployer()
@@ -1747,7 +1747,7 @@ let defaultDeployer = try await OZSmartAccountConfig.createDefaultDeployer()
 
 When `deployerKeypair` is `nil`, this default is used. The default deployer's seed is **publicly derivable** — anyone who knows the SDK can reconstruct the keypair. This is safe by design: the deployer has no post-deploy authority. After deployment only the configured signers can authorize operations; the deployer is not a signer, not an admin, and cannot move funds.
 
-The shared default address has no attribution and, if funded on mainnet, anyone can spend its XLM on deploys — so keep it funded only via a relayer (deployer never holds funds), or set `deployerKeypair` to a keypair you control for mainnet.
+The shared default address has no attribution and, if funded on mainnet, anyone can spend its XLM on deploys. On mainnet, pair it with a relayer, which pays the fees, or set `deployerKeypair` to a keypair you control.
 
 ### Custom deployer
 

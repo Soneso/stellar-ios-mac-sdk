@@ -232,13 +232,15 @@ let connection = try await kit.walletOperations.connectWallet(
 A wallet created with `createWallet(autoSubmit: false)`, or one whose deployment failed, keeps its credential in local storage. After a creation call that threw, take the credential ID from `credentialManager.getPendingCredentials()` or from the earlier `credentialCreated` event. A call with `autoSubmit: false` leaves the kit's connection and session as they are, and `signedTransactionXdr` on `OZCreateWalletResult` is always populated, so you can submit it yourself. The next step depends on whether the wallet is on chain:
 
 - **Not on chain**: deploy it with `deployPendingCredential`. With `autoSubmit: true`, it connects the kit to the wallet once the network confirms the deployment.
-- **On chain**, because you submitted `signedTransactionXdr` yourself or a failed call had already deployed it: connect with `connectWallet(options: OZConnectWalletOptions(credentialId: createResult.credentialId))` before you fund or use the wallet. `connectWallet()` without options restores the saved session of the previous wallet, if any.
+- **On chain**, because you submitted `signedTransactionXdr` yourself or a failed call had already deployed it: connect with `connectWallet(options: OZConnectWalletOptions(credentialId: wallet.credentialId))` before you fund or use the wallet. Here `wallet` is the `OZCreateWalletResult` of `createWallet(autoSubmit: false)`. `connectWallet()` without options restores the saved session of the previous wallet, if any.
 
 When you do not know, connect first: the connect throws `SmartAccountWalletException.NotFound` when the wallet is not on chain. See [createWallet(...)](api-reference.md#createwallet) and [connectWallet(...)](api-reference.md#connectwallet).
 
 ```swift
+// kit is the OZSmartAccountKit configured in the Quick Start above
+// wallet: the OZCreateWalletResult of createWallet(autoSubmit: false)
 let result = try await kit.walletOperations.deployPendingCredential(
-    credentialId: createResult.credentialId,
+    credentialId: wallet.credentialId,
     autoSubmit: true
 )
 print("Deployed: \(result.contractId), tx: \(String(describing: result.transactionHash))")
