@@ -229,7 +229,12 @@ let connection = try await kit.walletOperations.connectWallet(
 
 ### Retrying Failed Deployments
 
-When `createWallet(autoSubmit: false)` is used, or if a deployment fails after the credential is created, use `deployPendingCredential` to submit the deploy transaction later. The credential must exist in local storage. The `signedTransactionXdr` field on `OZCreateWalletResult` is always populated regardless of `autoSubmit`, so it can also be submitted externally.
+A wallet created with `createWallet(autoSubmit: false)`, or one whose deployment failed, keeps its credential in local storage. After a creation call that threw, take the credential ID from `credentialManager.getPendingCredentials()` or from the earlier `credentialCreated` event. A call with `autoSubmit: false` leaves the kit's connection and session as they are, and `signedTransactionXdr` on `OZCreateWalletResult` is always populated, so you can submit it yourself. The next step depends on whether the wallet is on chain:
+
+- **Not on chain**: deploy it with `deployPendingCredential`. With `autoSubmit: true`, it connects the kit to the wallet once the network confirms the deployment.
+- **On chain**, because you submitted `signedTransactionXdr` yourself or a failed call had already deployed it: connect with `connectWallet(options: OZConnectWalletOptions(credentialId: createResult.credentialId))` before you fund or use the wallet. `connectWallet()` without options restores the saved session of the previous wallet, if any.
+
+When you do not know, connect first: the connect throws `SmartAccountWalletException.NotFound` when the wallet is not on chain. See [createWallet(...)](api-reference.md#createwallet) and [connectWallet(...)](api-reference.md#connectwallet).
 
 ```swift
 let result = try await kit.walletOperations.deployPendingCredential(
@@ -498,7 +503,7 @@ The command prints a hex string. Use it as `accountWasmHash` in your `OZSmartAcc
 
 ## How wallet deployment works
 
-When `createWallet` is called, the SDK deploys a Soroban smart account contract. The deployment involves two roles:
+`createWallet` builds and signs a transaction that deploys a Soroban smart account contract, and the SDK submits it when you pass `autoSubmit: true`. The deployment involves two roles:
 
 **Deployer keypair**: The deployer is the source account of the deployment transaction. It serves two purposes:
 
@@ -507,7 +512,7 @@ When `createWallet` is called, the SDK deploys a Soroban smart account contract.
 
 After deployment, the deployer has no privileges over the contract. Only the configured signers (passkeys, delegated accounts, Ed25519 keys) can authorize operations on the smart account.
 
-**Fee payment**: The deployer account pays the deployment transaction fee. When a relayer is configured, the relayer wraps the deployment in a fee-bump transaction and sponsors the fee instead, so the deployer only needs to exist on the network with the minimum XLM reserve. If you use the default deployer (derived from a well-known seed — see below), you need either a relayer for fee sponsoring or to fund the deployer account before deployment. You can also provide your own funded keypair via `deployerKeypair` in the config.
+**Fee payment**: The deployer account pays the deployment transaction fee. When a relayer is configured, the relayer wraps the deployment in a fee-bump transaction and sponsors the fee instead, so the deployer only needs to exist on the network with the minimum XLM reserve. If you use the default deployer (derived from a well-known seed, see below), you need either a relayer for fee sponsoring or to fund the deployer account before deployment. You can also provide your own funded keypair via `deployerKeypair` in the config. A relayer must return the hash of the fee-bump transaction it submits. The SDK waits for the transaction under that hash and checks that it contains the wallet creation before it connects ([sendXdr](api-reference.md#sendxdr)).
 
 ## Deterministic address derivation
 

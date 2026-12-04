@@ -282,7 +282,7 @@ With a relayer:
 - The relayer pays for deployment and all subsequent transactions
 - Users only need tokens in their smart account for actual transfers
 
-Relayer authentication and rate limiting are implementation-specific. The SDK submits transactions to the relayer URL; the relayer operator is responsible for access control.
+Relayer authentication and rate limiting are implementation-specific. The SDK submits transactions to the relayer URL; the relayer operator is responsible for access control. For a wallet deployment, the relayer must return the hash of the fee bump transaction it submits. The SDK confirms the deployment under that hash before it connects ([sendXdr](api-reference.md#sendxdr)).
 
 SDK configuration:
 ```swift
@@ -363,8 +363,9 @@ Recall that authorization entries (defined in section 4) are how Soroban authori
 4. The public key and credential ID are passed from the platform's WebAuthn API to the SDK.
 5. The SDK computes the deterministic contract address: it hashes the credential ID (SHA-256) to produce a salt, then derives the address from the deployer's public key, the salt, and the network passphrase.
 6. A deployment transaction is built that creates the smart account contract on-chain. The contract is initialized with a Default context rule (ID 0) containing the passkey as its sole signer.
-7. The deployer signs the deployment transaction. It is submitted either directly to Soroban RPC or through a relayer for fee sponsoring.
-8. The smart account contract is now live on Stellar at the derived address. It can receive tokens and authorize transactions.
+7. The deployer signs the deployment transaction. The SDK submits it either directly to Soroban RPC or through a relayer for fee sponsoring. With `autoSubmit: false`, `createWallet` returns the signed transaction instead, and the app submits it.
+8. Once the network confirms the transaction, the smart account contract is live on Stellar at the derived address. It can receive tokens and authorize transactions.
+9. When the SDK submits the transaction, it checks that the confirmed transaction contains this wallet creation, then connects to the new wallet and saves a session. After its own submission, the app connects by credential ID (see [createWallet(...)](api-reference.md#createwallet)).
 
 ### Sending Tokens
 
@@ -393,7 +394,7 @@ App builds tx --> SDK simulates --> Passkey signs auth entry --> SDK assembles t
 1. On app relaunch, the app calls `connectWallet()` with default options. The SDK checks for a saved session in the `OZStorageAdapter` (a platform-specific interface for persisting credentials and session data, covered in the [SDK guide](README.md)).
 2. If a valid (non-expired) session exists, the wallet is silently reconnected. No biometric prompt is shown. The SDK loads the credential ID and contract ID from the session and returns `OZConnectWalletResult.connected(...)` with `restoredFromSession: true`. Sessions last 7 days by default, configurable via `sessionExpiryMs` in `OZSmartAccountConfig`. When the wallet runs a build that is not in `acceptedWasmHashes`, the SDK clears the session and continues as in step 3 (see [Accepted account code](README.md#accepted-account-code)).
 3. If no session exists or it has expired, `connectWallet()` returns `nil`. The app can then show a "Connect" button and call `connectWallet(options: OZConnectWalletOptions(prompt: true))` when the user taps it, which triggers a WebAuthn biometric prompt.
-4. After authentication, the SDK runs a storage → derivation → indexer cascade to resolve the contract address and verifies it exists on-chain. A wallet that runs a build outside `acceptedWasmHashes` throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects. If the indexer reports the passkey on multiple contracts, the SDK returns `OZConnectWalletResult.ambiguous(credentialId:candidates:)` so the app can let the user pick (see the [SDK guide](README.md#reconnecting-to-an-existing-wallet) for the picker pattern).
+4. After authentication, the SDK runs a storage → derivation → indexer cascade to resolve the contract address and verifies it exists on-chain. A stored credential supplies its address even when the deployment was marked failed, so a wallet that reached the chain connects ([connectWallet(...)](api-reference.md#connectwallet)). A wallet that runs a build outside `acceptedWasmHashes` throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects. If the indexer reports the passkey on multiple contracts, the SDK returns `OZConnectWalletResult.ambiguous(credentialId:candidates:)` so the app can let the user pick (see the [SDK guide](README.md#reconnecting-to-an-existing-wallet) for the picker pattern).
 
 ---
 
