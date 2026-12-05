@@ -370,7 +370,7 @@ final class OZSmartAccountKitTests: XCTestCase {
             let walletError = error as? SmartAccountWalletException.NotConnected
             XCTAssertEqual(
                 walletError?.message,
-                "No wallet connected. Call createWallet() or connectWallet() first."
+                "No wallet connected. Call connectWallet() first."
             )
         }
     }

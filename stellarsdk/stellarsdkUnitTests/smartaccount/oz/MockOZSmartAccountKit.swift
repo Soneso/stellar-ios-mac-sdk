@@ -277,18 +277,19 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
 
     // Recorded invocations
     private var _createPendingCalls: [(credentialId: String, publicKey: Data, contractId: String)] = []
+    private var _getCredentialCalls: [String] = []
     private var _markDeploymentFailedCalls: [(credentialId: String, error: String)] = []
     private var _setPrimaryCalls: [String] = []
     private var _updateLastUsedCalls: [String] = []
     private var _deleteCredentialCalls: [String] = []
 
     // Hooks
-    var throwOnCreatePending: SmartAccountException?
+    var throwOnCreatePending: Error?
     var throwOnGetCredential: SmartAccountException?
-    var throwOnMarkDeploymentFailed: SmartAccountException?
-    var throwOnSetPrimary: SmartAccountException?
+    var throwOnMarkDeploymentFailed: Error?
+    var throwOnSetPrimary: Error?
     var throwOnUpdateLastUsed: SmartAccountException?
-    var throwOnDeleteCredential: SmartAccountException?
+    var throwOnDeleteCredential: Error?
     private var _onDidDeleteCredential: (@Sendable (String) -> Void)?
 
     /// Optional hook invoked after `deleteCredential(credentialId:)` completes
@@ -300,6 +301,9 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
 
     var createPendingCalls: [(credentialId: String, publicKey: Data, contractId: String)] {
         return stateQueue.sync { _createPendingCalls }
+    }
+    var getCredentialCalls: [String] {
+        return stateQueue.sync { _getCredentialCalls }
     }
     var markDeploymentFailedCalls: [(credentialId: String, error: String)] {
         return stateQueue.sync { _markDeploymentFailedCalls }
@@ -327,7 +331,7 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
         deviceType: String?,
         backedUp: Bool?
     ) async throws -> OZStoredCredential {
-        let hook: SmartAccountException? = stateQueue.sync {
+        let hook: Error? = stateQueue.sync {
             _createPendingCalls.append((credentialId, publicKey, contractId))
             return throwOnCreatePending
         }
@@ -347,13 +351,16 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
     }
 
     func getCredential(credentialId: String) async throws -> OZStoredCredential? {
-        let hook: SmartAccountException? = stateQueue.sync { throwOnGetCredential }
+        let hook: SmartAccountException? = stateQueue.sync {
+            _getCredentialCalls.append(credentialId)
+            return throwOnGetCredential
+        }
         if let hook = hook { throw hook }
         return try await storage.get(credentialId: credentialId)
     }
 
     func markDeploymentFailed(credentialId: String, error: String) async throws {
-        let hook: SmartAccountException? = stateQueue.sync {
+        let hook: Error? = stateQueue.sync {
             _markDeploymentFailedCalls.append((credentialId, error))
             return throwOnMarkDeploymentFailed
         }
@@ -368,7 +375,7 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
     }
 
     func setPrimary(credentialId: String) async throws {
-        let hook: SmartAccountException? = stateQueue.sync {
+        let hook: Error? = stateQueue.sync {
             _setPrimaryCalls.append(credentialId)
             return throwOnSetPrimary
         }
@@ -384,7 +391,7 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
     }
 
     func deleteCredential(credentialId: String) async throws {
-        let hook: SmartAccountException? = stateQueue.sync {
+        let hook: Error? = stateQueue.sync {
             _deleteCredentialCalls.append(credentialId)
             return throwOnDeleteCredential
         }

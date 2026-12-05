@@ -298,6 +298,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///   deployed instance.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` if the confirmed
     ///   transaction does not hold exactly the wallet creation this call built.
+    ///   `CancellationError` when the surrounding task is cancelled, in place of any other error.
     public func createWallet(
         userName: String = "Smart Account User",
         autoSubmit: Bool = false,
@@ -305,6 +306,27 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         nativeTokenContract: String? = nil,
         forceMethod: OZSubmissionMethod? = nil,
         policies: [String: SCValXDR]? = nil
+    ) async throws -> OZCreateWalletResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performCreateWallet(
+                userName: userName,
+                autoSubmit: autoSubmit,
+                autoFund: autoFund,
+                nativeTokenContract: nativeTokenContract,
+                forceMethod: forceMethod,
+                policies: policies
+            )
+        }
+    }
+
+    /// Body of ``createWallet(userName:autoSubmit:autoFund:nativeTokenContract:forceMethod:policies:)``.
+    private func performCreateWallet(
+        userName: String,
+        autoSubmit: Bool,
+        autoFund: Bool,
+        nativeTokenContract: String?,
+        forceMethod: OZSubmissionMethod?,
+        policies: [String: SCValXDR]?
     ) async throws -> OZCreateWalletResult {
         guard let webauthnProvider = kit.config.webauthnProvider else {
             throw WebAuthnException.notSupported(
@@ -328,6 +350,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         let challengeData = try OZWalletOperations.secureRandomData(count: 32)
         let userIdData = try OZWalletOperations.secureRandomData(count: 32)
 
+        // A cancelled call shows no passkey prompt.
+        try Task.checkCancellation()
         let registrationResult: WebAuthnRegistrationResult
         do {
             registrationResult = try await webauthnProvider.register(
@@ -336,6 +360,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 userName: userName
             )
         } catch let error as WebAuthnException {
+            throw error
+        } catch let error as CancellationError {
             throw error
         } catch {
             throw WebAuthnException.registrationFailed(
@@ -396,6 +422,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             throw error
         } catch let error as SmartAccountStorageException {
             throw error
+        } catch let error as CancellationError {
+            throw error
         } catch {
             throw SmartAccountStorageException.writeFailed(
                 key: credentialIdBase64url,
@@ -405,6 +433,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
         do {
             try await credentialManager.setPrimary(credentialId: credentialIdBase64url)
+        } catch let error as CancellationError {
+            throw error
         } catch {
             // best-effort; primary tracking is metadata only
         }
@@ -451,8 +481,9 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         let createContractArgs: CreateContractV2ArgsXDR
     }
 
-    /// Builds the deploy transaction, captures its envelope XDR, and marks the
-    /// pending credential as failed when the build raises an error.
+    /// Builds the deploy transaction and captures its envelope XDR. When the
+    /// build raises an error, marks the pending credential as failed while the
+    /// task is not cancelled.
     ///
     /// - Parameters:
     ///   - publicKey: 65-byte uncompressed secp256r1 public key extracted from
@@ -467,7 +498,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// - Returns: ``BuiltDeploy`` carrying the built `Transaction`, its
     ///   serialised envelope XDR, and the expected `CreateContractV2ArgsXDR`.
     /// - Throws: ``SmartAccountTransactionException``, ``WebAuthnException``,
-    ///   ``SmartAccountValidationException``.
+    ///   ``SmartAccountValidationException``, `CancellationError`.
     private func buildCreateContractTransaction(
         publicKey: Data,
         credentialId: Data,
@@ -484,7 +515,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 forceMethod: forceMethod
             )
         } catch {
-            await markDeploymentFailedSafely(
+            try await markDeploymentFailedSafely(
                 credentialId: credentialIdBase64url,
                 error: SmartAccountException.messageOf(error) ?? "Build failed"
             )
@@ -531,7 +562,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///   - forceMethod: Optional submission-method override.
     /// - Returns: Stellar transaction hash returned by the submission path.
     /// - Throws: ``SmartAccountTransactionException``, ``SmartAccountValidationException``,
-    ///   ``SmartAccountStorageException``, ``WebAuthnException``.
+    ///   ``SmartAccountStorageException``, ``WebAuthnException``, `CancellationError`.
     private func signAndSubmitDeploy(
         deployTransaction: Transaction,
         expectedCreateContractArgs: CreateContractV2ArgsXDR,
@@ -570,6 +601,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             let instanceEntry = try await transactionOperations.waitForContractVisibleToRpc(
                 contractId: contractId
             )
+            // A cancelled call keeps the connection it made, so it stops before the refusal cleanup.
+            try Task.checkCancellation()
             // The wallet is connected at this point; a refused wallet must not stay connected.
             try await checkAcceptedCode(contractId: contractId, entry: instanceEntry)
             _ = try await transactionOperations.fundWallet(
@@ -578,8 +611,12 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
+        // A cancelled call keeps the stored credential.
+        try Task.checkCancellation()
         do {
             try await credentialManager.deleteCredential(credentialId: credentialIdBase64url)
+        } catch let error as CancellationError {
+            throw error
         } catch {
             // best-effort: the transitional credential is no longer needed
             // after the deploy confirms; failure to delete it is not fatal.
@@ -1027,6 +1064,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///   deployed instance.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` if the confirmed
     ///   transaction does not hold exactly the wallet creation this call built.
+    ///   `CancellationError` when the surrounding task is cancelled, in place of any other error.
     public func deployPendingCredential(
         credentialId: String,
         autoSubmit: Bool = true,
@@ -1034,6 +1072,27 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         nativeTokenContract: String? = nil,
         forceMethod: OZSubmissionMethod? = nil,
         policies: [String: SCValXDR]? = nil
+    ) async throws -> OZDeployPendingResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performDeployPendingCredential(
+                credentialId: credentialId,
+                autoSubmit: autoSubmit,
+                autoFund: autoFund,
+                nativeTokenContract: nativeTokenContract,
+                forceMethod: forceMethod,
+                policies: policies
+            )
+        }
+    }
+
+    /// Body of ``deployPendingCredential(credentialId:autoSubmit:autoFund:nativeTokenContract:forceMethod:policies:)``.
+    private func performDeployPendingCredential(
+        credentialId: String,
+        autoSubmit: Bool,
+        autoFund: Bool,
+        nativeTokenContract: String?,
+        forceMethod: OZSubmissionMethod?,
+        policies: [String: SCValXDR]?
     ) async throws -> OZDeployPendingResult {
         // Validate autoFund requirements early so the failure occurs before
         // any storage / network calls.
@@ -1055,6 +1114,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         // form produced by ``Data.base64URLEncodedString()``.
         let credentialId = OZSmartAccountBuilders.strippedBase64URLPadding(credentialId)
 
+        // A cancelled call reads no credential.
+        try Task.checkCancellation()
         let credential = try await credentialManager.getCredential(
             credentialId: credentialId
         )
@@ -1110,7 +1171,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 forceMethod: forceMethod
             )
         } catch {
-            await markDeploymentFailedSafely(
+            try await markDeploymentFailedSafely(
                 credentialId: credentialId,
                 error: SmartAccountException.messageOf(error) ?? "Build failed"
             )
@@ -1168,6 +1229,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             let instanceEntry = try await transactionOperations.waitForContractVisibleToRpc(
                 contractId: contractId
             )
+            // A cancelled call keeps the connection it made, so it stops before the refusal cleanup.
+            try Task.checkCancellation()
             // The wallet is connected at this point; a refused wallet must not stay connected.
             try await checkAcceptedCode(contractId: contractId, entry: instanceEntry)
             _ = try await transactionOperations.fundWallet(
@@ -1176,8 +1239,12 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
+        // A cancelled call keeps the stored credential.
+        try Task.checkCancellation()
         do {
             try await credentialManager.deleteCredential(credentialId: credentialId)
+        } catch let error as CancellationError {
+            throw error
         } catch {
             // best-effort
         }
@@ -1190,6 +1257,21 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     }
 
     // MARK: - Private helpers
+
+    /// Runs `body` and ends the call as `CancellationError` when the task is cancelled.
+    private func endingCancelledCallAsCancellation<T>(
+        _ body: () async throws -> T
+    ) async throws -> T {
+        // Shared helpers turn a cancelled request into their own error or a normal return.
+        do {
+            let result = try await body()
+            try Task.checkCancellation()
+            return result
+        } catch {
+            try Task.checkCancellation()
+            throw error
+        }
+    }
 
     /// Passthrough to the kit's transaction-operations instance.
     private var transactionOperations: OZTransactionOperations {
@@ -1451,6 +1533,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         credentialId: String,
         contractId: String
     ) async throws {
+        // A cancelled call keeps the previous connection and session.
+        try Task.checkCancellation()
         kit.setConnectedState(
             credentialId: credentialId,
             contractId: contractId
@@ -1675,7 +1759,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             do {
                 envelope = try transaction.transactionXDR.toEnvelopeXDR()
             } catch {
-                await markDeploymentFailedSafely(
+                try await markDeploymentFailedSafely(
                     credentialId: credentialIdBase64url,
                     error: "Failed to build signed envelope: \(SmartAccountException.messageOf(error) ?? "unknown")"
                 )
@@ -1687,7 +1771,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             let relayerResponse = await relayer.sendXdr(transactionEnvelope: envelope)
             if !relayerResponse.success {
                 let errorMsg = relayerResponse.error ?? "Relayer submission failed"
-                await markDeploymentFailedSafely(
+                try await markDeploymentFailedSafely(
                     credentialId: credentialIdBase64url,
                     error: "Relayer error: \(errorMsg)"
                 )
@@ -1696,7 +1780,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 )
             }
             guard let hash = relayerResponse.hash, !hash.isEmpty else {
-                await markDeploymentFailedSafely(
+                try await markDeploymentFailedSafely(
                     credentialId: credentialIdBase64url,
                     error: "No transaction hash returned from relayer"
                 )
@@ -1720,7 +1804,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                     if let errorResultXdr = sendResult.errorResultXdr {
                         errorMessage += ", error transaction result xdr: \(errorResultXdr)"
                     }
-                    await markDeploymentFailedSafely(
+                    try await markDeploymentFailedSafely(
                         credentialId: credentialIdBase64url,
                         error: errorMessage
                     )
@@ -1729,7 +1813,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                     )
                 }
                 guard !sendResult.transactionId.isEmpty else {
-                    await markDeploymentFailedSafely(
+                    try await markDeploymentFailedSafely(
                         credentialId: credentialIdBase64url,
                         error: "No transaction hash returned from submission"
                     )
@@ -1739,7 +1823,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 }
                 transactionHash = sendResult.transactionId
             case .failure(let error):
-                await markDeploymentFailedSafely(
+                try await markDeploymentFailedSafely(
                     credentialId: credentialIdBase64url,
                     error: "Failed to send transaction: \(rpcErrorMessage(error))"
                 )
@@ -1769,7 +1853,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                     )
                     confirmed = true
                 case GetTransactionResponse.STATUS_FAILED:
-                    await markDeploymentFailedSafely(
+                    try await markDeploymentFailedSafely(
                         credentialId: credentialIdBase64url,
                         error: txStatus.resultXdr ?? "Deployment failed on-chain"
                     )
@@ -1783,7 +1867,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 if attempt < 10 {
                     continue
                 }
-                await markDeploymentFailedSafely(
+                try await markDeploymentFailedSafely(
                     credentialId: credentialIdBase64url,
                     error: "Deployment confirmation timed out"
                 )
@@ -1795,7 +1879,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         }
 
         if !confirmed {
-            await markDeploymentFailedSafely(
+            try await markDeploymentFailedSafely(
                 credentialId: credentialIdBase64url,
                 error: "Deployment confirmation timed out"
             )
@@ -1808,8 +1892,9 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     }
 
     /// Verifies that the confirmed `getTransaction` response holds the exact
-    /// wallet creation transaction built by this call. Marks the credential
-    /// failed before throwing on any confirmation mismatch.
+    /// wallet creation transaction built by this call. On any confirmation
+    /// mismatch it marks the credential failed while the task is not
+    /// cancelled, then throws.
     private func verifyConfirmedDeployment(
         txStatus: GetTransactionResponse,
         reportedHash: String,
@@ -1817,7 +1902,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         credentialIdBase64url: String
     ) async throws {
         func fail(_ reason: String, cause: Error? = nil) async throws -> Never {
-            await markDeploymentFailedSafely(
+            try await markDeploymentFailedSafely(
                 credentialId: credentialIdBase64url,
                 error: reason
             )
@@ -1828,7 +1913,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         }
 
         let unavailableReason =
-            "The confirmed deployment transaction is unavailable or has the wrong ledger (transaction \(reportedHash))"
+            "The confirmed deployment transaction is unavailable (transaction \(reportedHash))"
         let wrongHashReason =
             "The confirmed deployment envelope has the wrong transaction hash (transaction \(reportedHash))"
         let unexpectedDeploymentReason =
@@ -1915,12 +2000,16 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         }
     }
 
-    private func markDeploymentFailedSafely(credentialId: String, error: String) async {
+    private func markDeploymentFailedSafely(credentialId: String, error: String) async throws {
+        // A cancelled call leaves the credential with the status and error it has.
+        try Task.checkCancellation()
         do {
             try await credentialManager.markDeploymentFailed(
                 credentialId: credentialId,
                 error: error
             )
+        } catch let error as CancellationError {
+            throw error
         } catch {
             // best-effort; the credential update is non-critical
         }

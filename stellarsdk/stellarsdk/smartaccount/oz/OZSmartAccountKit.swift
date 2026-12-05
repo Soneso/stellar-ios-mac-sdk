@@ -397,7 +397,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
         defer { stateLock.unlock() }
         guard let ctId = _contractId else {
             throw SmartAccountWalletException.notConnected(
-                details: "No wallet connected. Call createWallet() or connectWallet() first."
+                details: "No wallet connected. Call connectWallet() first."
             )
         }
         return ConnectedState(credentialId: _credentialId, contractId: ctId)

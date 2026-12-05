@@ -456,7 +456,7 @@ final class OZSessionLifecycleTests: XCTestCase {
     /// `requireConnected` throws `SmartAccountWalletException.NotConnected` whenever the
     /// kit's in-memory state has no credential / contract pair. The message
     /// must be the kit-level guidance pointing the caller at
-    /// `createWallet()` / `connectWallet()`. Also asserts the post-disconnect
+    /// `connectWallet()`. Also asserts the post-disconnect
     /// transition produces the same error type, distinct from the
     /// initial-state coverage in `OZSmartAccountKitTests`.
     func testKitRequireConnected_throwsWhenNotConnected() async throws {
@@ -468,7 +468,7 @@ final class OZSessionLifecycleTests: XCTestCase {
             let typed = error as? SmartAccountWalletException.NotConnected
             XCTAssertEqual(
                 typed?.message,
-                "No wallet connected. Call createWallet() or connectWallet() first."
+                "No wallet connected. Call connectWallet() first."
             )
         }
 
@@ -482,7 +482,7 @@ final class OZSessionLifecycleTests: XCTestCase {
             let typed = error as? SmartAccountWalletException.NotConnected
             XCTAssertEqual(
                 typed?.message,
-                "No wallet connected. Call createWallet() or connectWallet() first."
+                "No wallet connected. Call connectWallet() first."
             )
         }
     }

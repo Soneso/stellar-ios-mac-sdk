@@ -2760,7 +2760,7 @@ final class OZWalletOperationsTests: XCTestCase {
     }
 
     private func confirmationUnavailableReason(hash: String) -> String {
-        return "The confirmed deployment transaction is unavailable or has the wrong ledger (transaction \(hash))"
+        return "The confirmed deployment transaction is unavailable (transaction \(hash))"
     }
 
     private func confirmationWrongHashReason(hash: String) -> String {
@@ -2769,6 +2769,92 @@ final class OZWalletOperationsTests: XCTestCase {
 
     private func confirmationUnexpectedDeploymentReason(hash: String) -> String {
         return "The confirmed transaction does not contain the expected wallet deployment (transaction \(hash))"
+    }
+
+    /// Runs `operation` in its own task, so a dependency can cancel that task
+    /// without cancelling the test, and asserts that it throws `CancellationError`.
+    private func assertThrowsCancellationError<T: Sendable>(
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ operation: @escaping @Sendable () async throws -> T
+    ) async {
+        let task = Task { try await operation() }
+        do {
+            _ = try await task.value
+            XCTFail("expected CancellationError", file: file, line: line)
+        } catch is CancellationError {
+            // expected
+        } catch {
+            XCTFail("expected CancellationError, got \(error)", file: file, line: line)
+        }
+    }
+
+    private func assertStoredPipelineCredential(
+        fixture: DeployPipelineFixture,
+        status: OZCredentialDeploymentStatus,
+        error: String?,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertEqual(stored?.deploymentStatus, status, file: file, line: line)
+        XCTAssertEqual(stored?.deploymentError, error, file: file, line: line)
+    }
+
+    private let previousWalletCredentialId = "existing-wallet-cred"
+
+    /// Connects the kit to the wallet at `validContractAddress` and stores its session.
+    private func connectPreviousWallet(in fixture: DeployPipelineFixture) async throws {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        fixture.kit.setConnectedState(
+            credentialId: previousWalletCredentialId,
+            contractId: validContractAddress
+        )
+        try await fixture.storage.saveSession(OZStoredSession(
+            credentialId: previousWalletCredentialId,
+            contractId: validContractAddress,
+            connectedAt: now,
+            expiresAt: now + 3_600_000
+        ))
+    }
+
+    /// Asserts that the connection and session of `connectPreviousWallet(in:)`
+    /// stay and that no `walletConnected` was emitted.
+    private func assertPreviousWalletKept(
+        fixture: DeployPipelineFixture,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        XCTAssertEqual(
+            fixture.kit.currentConnectedState,
+            ConnectedState(credentialId: previousWalletCredentialId, contractId: validContractAddress),
+            file: file,
+            line: line
+        )
+        XCTAssertEqual(fixture.kit.setConnectedStateInvocations.count, 1, file: file, line: line)
+        let session = try await fixture.storage.getSession()
+        XCTAssertEqual(session?.credentialId, previousWalletCredentialId, file: file, line: line)
+        XCTAssertEqual(session?.contractId, validContractAddress, file: file, line: line)
+        XCTAssertTrue(fixture.events.walletConnectedEvents.isEmpty, file: file, line: line)
+    }
+
+    /// Asserts that the kit is connected to the pipeline wallet, emitted
+    /// `walletConnected` once, and stored the wallet's session.
+    private func assertConnectedToPipelineWallet(
+        fixture: DeployPipelineFixture,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        XCTAssertEqual(
+            fixture.kit.currentConnectedState,
+            ConnectedState(credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId),
+            file: file,
+            line: line
+        )
+        XCTAssertEqual(fixture.events.walletConnectedEvents.count, 1, file: file, line: line)
+        let session = try await fixture.storage.getSession()
+        XCTAssertEqual(session?.credentialId, pipelineCredentialIdB64Url, file: file, line: line)
+        XCTAssertEqual(session?.contractId, fixture.derivedContractId, file: file, line: line)
     }
 
     // ========================================================================
@@ -3471,6 +3557,588 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertEqual(stored?.deploymentStatus, .pending)
         XCTAssertNil(stored?.deploymentError)
         try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_canceledOnEntry_throwsCancellationErrorWithoutPromptOrCredential() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+
+        await assertThrowsCancellationError {
+            cancelCurrentTask()
+            return try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertTrue(fixture.provider.registerCalls.isEmpty)
+        XCTAssertTrue(fixture.credentialManager.createPendingCalls.isEmpty)
+        let storedCredentials = try await fixture.storage.getAll()
+        XCTAssertTrue(storedCredentials.isEmpty)
+        XCTAssertEqual(script.simulateCallCount, 0)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_deployPendingCredential_canceledOnEntry_throwsCancellationErrorWithoutReadingCredential() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        try await savePipelineCredential(in: fixture)
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+        let credentialId = pipelineCredentialIdB64Url
+
+        await assertThrowsCancellationError {
+            cancelCurrentTask()
+            return try await fixture.walletOps.deployPendingCredential(credentialId: credentialId)
+        }
+
+        XCTAssertTrue(fixture.credentialManager.getCredentialCalls.isEmpty)
+        XCTAssertEqual(script.simulateCallCount, 0)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_passkeyProviderThrowsCancellationError_throwsItWithoutStoringCredential() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.provider.enqueueRegisterError(CancellationError())
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(fixture.provider.registerCalls.count, 1)
+        XCTAssertTrue(fixture.credentialManager.createPendingCalls.isEmpty)
+        XCTAssertEqual(script.sendCallCount, 0)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_baseline_passkeyPromptDismissed_throwsSameWebAuthnCancelledWithoutStoringCredential() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        let dismissal = WebAuthnException.cancelled()
+        fixture.provider.enqueueRegisterError(dismissal)
+
+        do {
+            _ = try await fixture.walletOps.createWallet(autoSubmit: true)
+            XCTFail("expected WebAuthnException.Cancelled")
+        } catch let error as WebAuthnException.Cancelled {
+            XCTAssertTrue(error === dismissal)
+            XCTAssertEqual(error.code, .webAuthnCancelled)
+            XCTAssertEqual(error.code.rawValue, 4004)
+        }
+
+        XCTAssertEqual(fixture.provider.registerCalls.count, 1)
+        XCTAssertTrue(fixture.credentialManager.createPendingCalls.isEmpty)
+        XCTAssertEqual(script.sendCallCount, 0)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_credentialSaveThrowsCancellationError_throwsItWithoutSubmitting() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.credentialManager.throwOnCreatePending = CancellationError()
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(fixture.credentialManager.createPendingCalls.count, 1)
+        XCTAssertEqual(script.simulateCallCount, 0)
+        XCTAssertEqual(script.sendCallCount, 0)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_setPrimaryThrowsCancellationError_throwsItWithoutSubmitting() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.credentialManager.throwOnSetPrimary = CancellationError()
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(fixture.credentialManager.setPrimaryCalls, [pipelineCredentialIdB64Url])
+        XCTAssertEqual(script.simulateCallCount, 0)
+        XCTAssertEqual(script.sendCallCount, 0)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_sendErrorWithMarkingThrowingCancellationError_throwsItInsteadOfSubmissionFailed() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.credentialManager.throwOnMarkDeploymentFailed = CancellationError()
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.setSendSuccess(
+            status: SendTransactionResponse.STATUS_ERROR,
+            hash: "rejected",
+            errorResultXdr: "AAAAAA=="
+        )
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(script.sendCallCount, 1)
+        XCTAssertTrue(script.getTransactionCalls.isEmpty)
+        XCTAssertEqual(fixture.credentialManager.markDeploymentFailedCalls.count, 1)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_deleteCredentialThrowsCancellationError_throwsItAndKeepsConnection() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.credentialManager.throwOnDeleteCredential = CancellationError()
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(fixture.credentialManager.deleteCredentialCalls, [pipelineCredentialIdB64Url])
+        try await assertConnectedToPipelineWallet(fixture: fixture)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+    }
+
+    func test_deployPendingCredential_deleteCredentialThrowsCancellationError_throwsItAndKeepsConnection() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.credentialManager.throwOnDeleteCredential = CancellationError()
+        try await savePipelineCredential(in: fixture)
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+        let credentialId = pipelineCredentialIdB64Url
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.deployPendingCredential(credentialId: credentialId)
+        }
+
+        XCTAssertEqual(fixture.credentialManager.deleteCredentialCalls, [pipelineCredentialIdB64Url])
+        try await assertConnectedToPipelineWallet(fixture: fixture)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+    }
+
+    func test_createWallet_canceledDuringFailingSessionSave_throwsCancellationErrorAndKeepsConnection() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.kit.storageOverride = ObservingSessionStorageAdapter(
+            backing: fixture.storage,
+            saveSessionError: SmartAccountStorageException.writeFailed(
+                key: "session:\(pipelineCredentialIdB64Url)"
+            ),
+            onSaveSession: { cancelCurrentTask() }
+        )
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(
+            fixture.kit.currentConnectedState,
+            ConnectedState(credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId)
+        )
+        XCTAssertEqual(fixture.events.walletConnectedEvents.count, 1)
+        let session = try await fixture.storage.getSession()
+        XCTAssertNil(session)
+        XCTAssertTrue(fixture.credentialManager.deleteCredentialCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+    }
+
+    func test_createWallet_canceledAfterSimulationWithoutSubmit_throwsCancellationError() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture(
+            sorobanServer: CancellingSorobanServer(cancelPoint: .simulateTransaction)
+        )
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: false)
+        }
+
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_deployPendingCredential_canceledAfterSimulationWithoutSubmit_throwsCancellationError() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture(
+            sorobanServer: CancellingSorobanServer(cancelPoint: .simulateTransaction)
+        )
+        try await savePipelineCredential(
+            in: fixture,
+            deploymentStatus: .failed,
+            deploymentError: "prior failure"
+        )
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        let credentialId = pipelineCredentialIdB64Url
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.deployPendingCredential(credentialId: credentialId, autoSubmit: false)
+        }
+
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .failed, error: "prior failure")
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_canceledDuringCredentialDeletion_throwsCancellationErrorAndKeepsConnection() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.credentialManager.onDidDeleteCredential = { _ in cancelCurrentTask() }
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(fixture.credentialManager.deleteCredentialCalls, [pipelineCredentialIdB64Url])
+        let remaining = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertNil(remaining)
+        try await assertConnectedToPipelineWallet(fixture: fixture)
+    }
+
+    func test_deployPendingCredential_canceledDuringCredentialDeletion_throwsCancellationErrorAndKeepsConnection() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.credentialManager.onDidDeleteCredential = { _ in cancelCurrentTask() }
+        try await savePipelineCredential(in: fixture)
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+        let credentialId = pipelineCredentialIdB64Url
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.deployPendingCredential(credentialId: credentialId)
+        }
+
+        XCTAssertEqual(fixture.credentialManager.deleteCredentialCalls, [pipelineCredentialIdB64Url])
+        let remaining = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertNil(remaining)
+        try await assertConnectedToPipelineWallet(fixture: fixture)
+    }
+
+    func test_createWallet_canceledDuringFailedSend_throwsCancellationErrorWithoutMarking() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture(
+            sorobanServer: CancellingSorobanServer(cancelPoint: .sendTransaction)
+        )
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        // No send response is scripted, so the RPC answers the send with an error.
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(script.sendCallCount, 1)
+        XCTAssertTrue(script.getTransactionCalls.isEmpty)
+        XCTAssertTrue(fixture.credentialManager.markDeploymentFailedCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_deployPendingCredential_canceledDuringFailedSend_keepsFailedStatusAndError() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture(
+            sorobanServer: CancellingSorobanServer(cancelPoint: .sendTransaction)
+        )
+        try await savePipelineCredential(
+            in: fixture,
+            deploymentStatus: .failed,
+            deploymentError: "prior failure"
+        )
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        // No send response is scripted, so the RPC answers the send with an error.
+        let credentialId = pipelineCredentialIdB64Url
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.deployPendingCredential(credentialId: credentialId)
+        }
+
+        XCTAssertEqual(script.sendCallCount, 1)
+        XCTAssertTrue(script.getTransactionCalls.isEmpty)
+        XCTAssertTrue(fixture.credentialManager.markDeploymentFailedCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .failed, error: "prior failure")
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_canceledDuringMismatchedConfirmation_throwsCancellationErrorWithoutMarking() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture(
+            sorobanServer: CancellingSorobanServer(cancelPoint: .getTransaction)
+        )
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+
+        let otherPreimage = try defaultCreationPreimage(
+            deployer: fixture.deployer,
+            salt: Data(repeating: 0xAA, count: 32)
+        )
+        let args = try defaultCreationConstructorArgs(
+            publicKey: generatorPointPublicKey(),
+            credentialId: fixture.credentialIdBytes
+        )
+        let otherTx = try buildCreationTransaction(
+            deployer: fixture.deployer,
+            preimage: otherPreimage,
+            wasmHashHex: pipelineWasmHashHex,
+            constructorArgs: args
+        )
+        let otherHash = try otherTx.getTransactionHash(network: .testnet)
+
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: otherHash)
+        script.setGetTransactionDefault(
+            payload: OZPipelineFixtures.validGetTransactionResponse(
+                status: GetTransactionResponse.STATUS_SUCCESS,
+                ledger: 4242,
+                envelopeXdr: try otherTx.encodedEnvelope()
+            )
+        )
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(script.getTransactionCalls, [otherHash])
+        XCTAssertTrue(fixture.credentialManager.markDeploymentFailedCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+        try await assertNoConnection(fixture: fixture)
+    }
+
+    func test_createWallet_canceledDuringConfirmation_keepsPreviousWalletAndPendingCredential() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture(
+            sorobanServer: CancellingSorobanServer(cancelPoint: .getTransaction)
+        )
+        try await connectPreviousWallet(in: fixture)
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        XCTAssertEqual(script.getTransactionCalls.count, 1)
+        try await assertPreviousWalletKept(fixture: fixture)
+        XCTAssertTrue(fixture.credentialManager.markDeploymentFailedCalls.isEmpty)
+        XCTAssertTrue(fixture.credentialManager.deleteCredentialCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+    }
+
+    func test_deployPendingCredential_canceledDuringConfirmation_keepsPreviousWalletAndCredential() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture(
+            sorobanServer: CancellingSorobanServer(cancelPoint: .getTransaction)
+        )
+        try await connectPreviousWallet(in: fixture)
+        try await savePipelineCredential(
+            in: fixture,
+            deploymentStatus: .failed,
+            deploymentError: "prior failure"
+        )
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+        let credentialId = pipelineCredentialIdB64Url
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.deployPendingCredential(credentialId: credentialId)
+        }
+
+        XCTAssertEqual(script.getTransactionCalls.count, 1)
+        try await assertPreviousWalletKept(fixture: fixture)
+        XCTAssertTrue(fixture.credentialManager.markDeploymentFailedCalls.isEmpty)
+        XCTAssertTrue(fixture.credentialManager.deleteCredentialCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .failed, error: "prior failure")
+    }
+
+    func test_createWallet_autoFund_canceledAtVisibilityRead_keepsNewConnectionWithoutCodeCheck() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture(
+            sorobanServer: CancellingSorobanServer(cancelPoint: .contractInstanceRead)
+        )
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        try script.setWalletInstanceResponse(
+            contractId: fixture.derivedContractId,
+            executable: .wasm(WrappedData32(Data(repeating: 0xff, count: 32)))
+        )
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+        let nativeTokenContract = validContractAddress2
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(
+                autoSubmit: true,
+                autoFund: true,
+                nativeTokenContract: nativeTokenContract
+            )
+        }
+
+        let instanceKey = try contractInstanceKeyBase64(contractId: fixture.derivedContractId)
+        XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: instanceKey), 1)
+        try await assertConnectedToPipelineWallet(fixture: fixture)
+        XCTAssertFalse(
+            fixture.events.allEvents.contains(.walletDisconnected(contractId: fixture.derivedContractId))
+        )
+        XCTAssertTrue(fixture.credentialManager.deleteCredentialCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+    }
+
+    func test_deployPendingCredential_autoFund_canceledAtVisibilityRead_keepsNewConnectionWithoutCodeCheck() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture(
+            sorobanServer: CancellingSorobanServer(cancelPoint: .contractInstanceRead)
+        )
+        try await savePipelineCredential(in: fixture)
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        try script.setWalletInstanceResponse(
+            contractId: fixture.derivedContractId,
+            executable: .wasm(WrappedData32(Data(repeating: 0xff, count: 32)))
+        )
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+        let credentialId = pipelineCredentialIdB64Url
+        let nativeTokenContract = validContractAddress2
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.deployPendingCredential(
+                credentialId: credentialId,
+                autoFund: true,
+                nativeTokenContract: nativeTokenContract
+            )
+        }
+
+        let instanceKey = try contractInstanceKeyBase64(contractId: fixture.derivedContractId)
+        XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: instanceKey), 1)
+        try await assertConnectedToPipelineWallet(fixture: fixture)
+        XCTAssertFalse(
+            fixture.events.allEvents.contains(.walletDisconnected(contractId: fixture.derivedContractId))
+        )
+        XCTAssertTrue(fixture.credentialManager.deleteCredentialCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+    }
+
+    func test_createWallet_canceledDuringSessionSave_keepsConnectionAndStoredCredential() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.kit.storageOverride = ObservingSessionStorageAdapter(
+            backing: fixture.storage,
+            onSaveSession: { cancelCurrentTask() }
+        )
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.createWallet(autoSubmit: true)
+        }
+
+        try await assertConnectedToPipelineWallet(fixture: fixture)
+        XCTAssertTrue(fixture.credentialManager.deleteCredentialCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
+    }
+
+    func test_deployPendingCredential_canceledDuringSessionSave_keepsConnectionAndStoredCredential() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+
+        let fixture = try makeDeployPipelineFixture()
+        fixture.kit.storageOverride = ObservingSessionStorageAdapter(
+            backing: fixture.storage,
+            onSaveSession: { cancelCurrentTask() }
+        )
+        try await savePipelineCredential(in: fixture)
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
+        script.enableConfirmingSubmission(ledger: 4242)
+        let credentialId = pipelineCredentialIdB64Url
+
+        await assertThrowsCancellationError {
+            try await fixture.walletOps.deployPendingCredential(credentialId: credentialId)
+        }
+
+        try await assertConnectedToPipelineWallet(fixture: fixture)
+        XCTAssertTrue(fixture.credentialManager.deleteCredentialCalls.isEmpty)
+        try await assertStoredPipelineCredential(fixture: fixture, status: .pending, error: nil)
     }
 
     func test_deployPendingCredential_relayerEmptyHash_throwsSubmissionFailedMarksFailedWithoutPolling() async throws {
@@ -4468,6 +5136,73 @@ private final class SignalingSorobanServer: SorobanServer, @unchecked Sendable {
             || sendResult.status == SendTransactionResponse.STATUS_DUPLICATE,
            !sendResult.transactionId.isEmpty {
             await onSendDelivered()
+        }
+        return response
+    }
+}
+
+/// Cancels the task that runs the caller.
+private func cancelCurrentTask() {
+    withUnsafeCurrentTask { $0?.cancel() }
+}
+
+/// Passes each RPC call to the scripted transport and cancels the calling
+/// task when the chosen call returns its response.
+private final class CancellingSorobanServer: SorobanServer, @unchecked Sendable {
+
+    enum CancelPoint {
+        case simulateTransaction
+        case sendTransaction
+        case getTransaction
+        /// A `getLedgerEntries` read whose first key is a contract instance key.
+        case contractInstanceRead
+    }
+
+    private let cancelPoint: CancelPoint
+
+    init(cancelPoint: CancelPoint) {
+        self.cancelPoint = cancelPoint
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        super.init(
+            endpoint: "https://mock-rpc.invalid/rpc",
+            urlSession: URLSession(configuration: configuration)
+        )
+    }
+
+    override func simulateTransaction(
+        simulateTxRequest: SimulateTransactionRequest
+    ) async -> SimulateTransactionResponseEnum {
+        let response = await super.simulateTransaction(simulateTxRequest: simulateTxRequest)
+        if cancelPoint == .simulateTransaction {
+            cancelCurrentTask()
+        }
+        return response
+    }
+
+    override func sendTransaction(transaction: Transaction) async -> SendTransactionResponseEnum {
+        let response = await super.sendTransaction(transaction: transaction)
+        if cancelPoint == .sendTransaction {
+            cancelCurrentTask()
+        }
+        return response
+    }
+
+    override func getTransaction(transactionHash: String) async -> GetTransactionResponseEnum {
+        let response = await super.getTransaction(transactionHash: transactionHash)
+        if cancelPoint == .getTransaction {
+            cancelCurrentTask()
+        }
+        return response
+    }
+
+    override func getLedgerEntries(base64EncodedKeys: [String]) async -> GetLedgerEntriesResponseEnum {
+        let response = await super.getLedgerEntries(base64EncodedKeys: base64EncodedKeys)
+        if cancelPoint == .contractInstanceRead,
+           let firstKey = base64EncodedKeys.first,
+           case .contractData(let contractDataKey)? = try? LedgerKeyXDR(fromBase64: firstKey),
+           case .ledgerKeyContractInstance = contractDataKey.key {
+            cancelCurrentTask()
         }
         return response
     }
