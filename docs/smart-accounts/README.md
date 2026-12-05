@@ -338,7 +338,7 @@ See the [API Reference](api-reference.md#multi-signer-operations) for `OZSelecte
 
 ### Error Handling
 
-All operations throw typed exceptions from the `SmartAccountException` hierarchy:
+Operations throw typed exceptions from the `SmartAccountException` hierarchy. When the app cancels the task that runs `createWallet`, the call throws Swift's `CancellationError`; see [createWallet(...)](api-reference.md#createwallet) for the state it leaves:
 
 ```swift
 import stellarsdk
@@ -348,6 +348,8 @@ do {
     let wallet = try await kit.walletOperations.createWallet(userName: "Alice", autoSubmit: true)
 } catch is WebAuthnException.Cancelled {
     print("User cancelled the biometric prompt")
+} catch is CancellationError {
+    print("Wallet creation cancelled by the app")
 } catch let error as WebAuthnException.NotSupported {
     print("WebAuthn not configured: \(error.message)")
 } catch let error as SmartAccountTransactionException.SimulationFailed {

@@ -464,11 +464,13 @@ The credential must already exist in storage with a valid `publicKey` and `contr
 
 ### Failures
 
-`createWallet` and `deployPendingCredential` throw from `WebAuthnException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `SmartAccountCredentialException`, or `SmartAccountStorageException`. See [Error Handling](#error-handling).
+`createWallet` and `deployPendingCredential` throw from `WebAuthnException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `SmartAccountCredentialException`, or `SmartAccountStorageException`, and throw Swift's `CancellationError` when the app cancels the task that runs them. See [Error Handling](#error-handling).
+
+A canceled call does not mark the stored credential `failed` and does not delete it, though a credential update that has already started may complete. A `createWallet` call canceled before it starts shows no passkey prompt and stores no credential. A transaction the call has already submitted stays submitted, so the wallet can be on chain while its credential stays in storage (see [Credential lifecycle](#credential-lifecycle)).
 
 With `autoSubmit: true`, both wait for the transaction under the hash that the relayer or the RPC returned. They check that the confirmed transaction contains the wallet creation the call built, exactly once. They throw `SmartAccountTransactionException.SubmissionFailed` (5003) at once when that hash is missing or empty. After the confirmation they throw it when the confirmed transaction is unavailable, carries a different hash, or fails that check. When the network confirms no transaction under the hash while they poll, they throw `SmartAccountTransactionException.Timeout` (5004). Before they throw, they try to mark the stored credential `failed` (see [Credential lifecycle](#credential-lifecycle)).
 
-Both connect the kit, emit `walletConnected` and save the session only after that check passes. An error or a cancellation before that point leaves the kit's previous connection and session in place. With `autoSubmit` and `autoFund` they check the code of the deployed wallet: a build outside `acceptedWasmHashes` throws `SmartAccountWalletException.CodeNotAccepted`, and the kit disconnects from the new wallet and removes its session. Any other error of the funding step leaves the kit connected to the new wallet.
+Both connect the kit, emit `walletConnected` and save the session only after that check passes. An error or a cancellation before that point leaves the kit's previous connection and session in place. With `autoSubmit` and `autoFund` they check the code of the deployed wallet: a build outside `acceptedWasmHashes` throws `SmartAccountWalletException.CodeNotAccepted`, and the kit disconnects from the new wallet and removes its session. Unless the code check refuses the wallet, an error or a cancellation after the connect leaves the kit connected to the new wallet.
 
 ### WebAuthn provider required
 
@@ -1112,7 +1114,7 @@ failed  --[connect, wallet on-chain]----> deleted from storage
 failed  --[deleteCredential]------------> deleted from storage
 ```
 
-Marking a credential `failed` and removing it after a confirmed deployment or a connect are best effort: a failed storage write does not fail the call. A credential can stay `pending` after a failed deployment, or stay in storage after the kit connected to its wallet. Connect or retry it as in [Contract lookup cascade](#contract-lookup-cascade), or remove it with `cm.sync(credentialId:)` once its wallet is on-chain (see [Syncing with on-chain state](#syncing-with-on-chain-state)). Reconnection uses sessions (short-term) or the indexer (long-term); the public key stays on-chain as part of the context-rule signers.
+Marking a credential `failed` and removing it after a confirmed deployment or a connect are best effort. A failed storage write does not fail the call, but a cancellation ends `createWallet` or `deployPendingCredential` with `CancellationError` (see [Failures](#failures)). A credential can stay `pending` after a failed or canceled deployment, or stay in storage after the kit connected to its wallet. Connect or retry it as in [Contract lookup cascade](#contract-lookup-cascade), or remove it with `cm.sync(credentialId:)` once its wallet is on-chain (see [Syncing with on-chain state](#syncing-with-on-chain-state)). Reconnection uses sessions (short-term) or the indexer (long-term); the public key stays on-chain as part of the context-rule signers.
 
 ### Common operations
 
@@ -1792,7 +1794,7 @@ Tradeoff: clients without the deployer keypair cannot derive addresses locally â
 
 ## Error Handling
 
-Every error is a subclass of `SmartAccountException` carrying a `code: SmartAccountErrorCode` and a `message: String`.
+Every kit exception is a subclass of `SmartAccountException` carrying a `code: SmartAccountErrorCode` and a `message: String`. A canceled task can end a call with Swift's `CancellationError`, which a catch for `SmartAccountException` does not catch; catch it with `catch is CancellationError`.
 
 ```swift
 public class SmartAccountException: Error, CustomStringConvertible {
@@ -1837,11 +1839,14 @@ Smart account <contractId> runs no WASM code, so it cannot match acceptedWasmHas
 ### Handling pattern
 
 ```swift
+// kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
 do {
     let wallet = try await kit.walletOperations.createWallet(userName: "Alice", autoSubmit: true)
     print("Created: \(wallet.contractId)")
 } catch let e as WebAuthnException.Cancelled {
     print("User cancelled biometric prompt")
+} catch is CancellationError {
+    print("Wallet creation cancelled by the app")
 } catch let e as WebAuthnException.AuthenticationFailed {
     print("WebAuthn authentication failed: \(e.message)")
 } catch let e as WebAuthnException.NotSupported {

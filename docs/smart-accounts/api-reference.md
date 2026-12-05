@@ -412,7 +412,7 @@ Constructs the configuration through the initializer; the same validation rules 
 public final class OZWalletOperations: @unchecked Sendable { ... }
 ```
 
-Accessed via `kit.walletOperations`. Handles wallet creation (WebAuthn registration plus deterministic contract derivation plus deploy-transaction build and submission), wallet connection (session restore, storage-to-derivation-to-indexer cascade, ambiguous multi-contract handling), standalone passkey authentication, and retry of a previously incomplete or failed deployment. Every state-changing method respects task cancellation at each `await` point.
+Accessed via `kit.walletOperations`. Handles wallet creation (WebAuthn registration plus deterministic contract derivation plus deploy-transaction build and submission), wallet connection (session restore, storage-to-derivation-to-indexer cascade, ambiguous multi-contract handling), standalone passkey authentication, and retry of a previously incomplete or failed deployment. [createWallet(...)](#createwallet) and [deployPendingCredential(...)](#deploypendingcredential) state what a canceled call throws and leaves in place.
 
 #### createWallet(...)
 
@@ -445,7 +445,9 @@ When `autoFund == true`, the freshly deployed contract is funded through Friendb
 
 **Returns**: An `OZCreateWalletResult` describing the new wallet.
 
-**Throws**: `WebAuthnException` (missing provider, ceremony failure), `SmartAccountValidationException` (input validation), `SmartAccountTransactionException` (build, sign, submit failure), `SmartAccountCredentialException`, `SmartAccountStorageException`. With `autoSubmit`, it throws `SmartAccountTransactionException.SubmissionFailed` (code 5003) at once when the relayer or the RPC returns a missing or empty transaction hash. It throws the same error when the transaction confirmed under the returned hash is unavailable, carries a different hash, or does not contain this wallet creation exactly once. When the network confirms no transaction under that hash while the kit polls, it throws `SmartAccountTransactionException.Timeout` (code 5004). Before each of these errors, it tries to mark the credential `failed` ([OZCredentialManager](#ozcredentialmanager)). [sendXdr](#sendxdr) names the hash a relayer must return. With `autoSubmit` and `autoFund`, it throws `SmartAccountWalletException.CodeNotAccepted` when the deployed account runs code that is not in `acceptedWasmHashes`. The kit then disconnects from the new wallet and removes its session.
+**Throws**: `WebAuthnException` (missing provider, ceremony failure), `SmartAccountValidationException` (input validation), `SmartAccountTransactionException` (build, sign, submit failure), `SmartAccountCredentialException`, `SmartAccountStorageException`, `CancellationError` (the app canceled the task that runs the call). With `autoSubmit`, it throws `SmartAccountTransactionException.SubmissionFailed` (code 5003) at once when the relayer or the RPC returns a missing or empty transaction hash. It throws the same error when the transaction confirmed under the returned hash is unavailable, carries a different hash, or does not contain this wallet creation exactly once. When the network confirms no transaction under that hash while the kit polls, it throws `SmartAccountTransactionException.Timeout` (code 5004). Before each of these errors, it tries to mark the credential `failed` ([OZCredentialManager](#ozcredentialmanager)). [sendXdr](#sendxdr) names the hash a relayer must return. With `autoSubmit` and `autoFund`, it throws `SmartAccountWalletException.CodeNotAccepted` when the deployed account runs code that is not in `acceptedWasmHashes`. The kit then disconnects from the new wallet and removes its session.
+
+A call canceled before it starts shows no passkey prompt and stores no credential. A call canceled later does not mark the stored credential `failed` and does not delete it, though a credential update that has already started may complete. A connection the call has already made stays, unless the code check refuses the wallet. A transaction it has already submitted stays submitted, so the wallet can be on chain.
 
 #### connectWallet(...)
 
@@ -529,7 +531,7 @@ Retries deployment for a credential whose previous deploy attempt was skipped or
 
 **Returns**: An `OZDeployPendingResult`.
 
-**Throws**: `SmartAccountCredentialException.NotFound`, `WebAuthnException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `SmartAccountStorageException`. With `autoSubmit`, it throws `SmartAccountTransactionException.SubmissionFailed` (code 5003) and `SmartAccountTransactionException.Timeout` (code 5004) in the same cases as [createWallet(...)](#createwallet), and first tries to mark the credential `failed`. With `autoSubmit` and `autoFund`, it throws `SmartAccountWalletException.CodeNotAccepted` when the deployed account runs code that is not in `acceptedWasmHashes`. The kit then disconnects from the new wallet and removes its session.
+**Throws**: `SmartAccountCredentialException.NotFound`, `WebAuthnException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `SmartAccountStorageException`, `CancellationError` (the app canceled the task that runs the call). With `autoSubmit`, it throws `SmartAccountTransactionException.SubmissionFailed` (code 5003) and `SmartAccountTransactionException.Timeout` (code 5004) in the same cases as [createWallet(...)](#createwallet), and first tries to mark the credential `failed`. With `autoSubmit` and `autoFund`, it throws `SmartAccountWalletException.CodeNotAccepted` when the deployed account runs code that is not in `acceptedWasmHashes`. The kit then disconnects from the new wallet and removes its session. A canceled call leaves the stored credential, the kit's connection and a submitted transaction as [createWallet(...)](#createwallet) describes.
 
 ### Result Types
 
@@ -912,7 +914,7 @@ Accessed via `kit.credentialManager`. Persists, queries, updates, and deletes st
 
 Stored credentials occupy two persistent states after creation: `pending` and `failed`. There is no `success` state: the kit removes a credential from storage after a confirmed deployment or a connect to its wallet. A sync removes it when it finds the contract on-chain. Failed deployments can be retried by deleting the credential and re-creating one with the same identifier, or by calling `walletOperations.deployPendingCredential(...)`.
 
-Marking a credential `failed` and removing it after a deployment or a connect are best effort: a failed storage write does not fail the call. A credential can stay `pending` after a failed deployment, or stay in storage after the kit connected to its wallet. Connect it by credential ID as described under [connectWallet(...)](#connectwallet), or remove it with [sync(...)](#sync) once its wallet is on chain.
+Marking a credential `failed` and removing it after a deployment or a connect are best effort. A failed storage write does not fail the call, but a cancellation ends a wallet creation or pending deployment with `CancellationError` ([createWallet(...)](#createwallet)). A credential can stay `pending` after a failed or canceled deployment, or stay in storage after the kit connected to its wallet. Connect it by credential ID as described under [connectWallet(...)](#connectwallet), or remove it with [sync(...)](#sync) once its wallet is on chain.
 
 #### createPendingCredential(...)
 
@@ -2176,7 +2178,7 @@ The listener may throw; the emitter catches the error and routes it to the confi
 
 ## Errors
 
-Every error path in the kit funnels into a `SmartAccountException` subclass so callers can rely on a single typed channel for error handling and can map errors back to a stable numeric `SmartAccountErrorCode`.
+The kit's exceptions are `SmartAccountException` subclasses, so callers can map them back to a stable numeric `SmartAccountErrorCode`. A canceled task can end a call with Swift's `CancellationError`, which a catch for `SmartAccountException` does not catch; catch it with `catch is CancellationError`.
 
 ### SmartAccountErrorCode
 
@@ -3594,7 +3596,7 @@ Cross-cutting behavioral notes that affect multiple classes or are easy to miss.
 
 ## Error Handling Example
 
-Catch the specific arms you care about first, then fall back to the base type. Arm subclasses are nested (`WebAuthnException.Cancelled`, `SmartAccountTransactionException.SimulationFailed`); the base `SmartAccountException` catches everything else.
+Catch the specific arms you care about first, then fall back to the base type. Arm subclasses are nested (`WebAuthnException.Cancelled`, `SmartAccountTransactionException.SimulationFailed`); the base `SmartAccountException` catches the other kit exceptions, but not `CancellationError` ([Errors](#errors)).
 
 ```swift
 import stellarsdk
