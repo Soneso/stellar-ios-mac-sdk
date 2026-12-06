@@ -17,6 +17,139 @@ import XCTest
 /// ``MockSorobanServerScript`` for the on-chain sync paths.
 final class OZCredentialManagerTests: XCTestCase {
 
+    func test_sync_cancelledInstanceRead_keepsCredential() async throws {
+        for deleting in [false, true] {
+            let script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+            let fixture = try OZCancellationKitFixture(server: CancellingSorobanServer(cancelPoint: .contractInstanceRead))
+            let credential = OZStoredCredential(credentialId: "pending", publicKey: OZCancellationFixture.key,
+                contractId: OZCancellationFixture.contract)
+            try await fixture.backing.save(credential: credential)
+            if deleting { script.setEmptyGetLedgerEntriesResponse() }
+            else { try script.setWalletInstanceResponse(contractId: OZCancellationFixture.contract) }
+            let writes = LockedBox([String]())
+            fixture.storage.onOperation = { if $0 == "delete" { writes.modify { $0.append("delete") } } }
+            await assertThrowsCancellationError {
+                if deleting { try await fixture.kit.credentialManager.deleteCredential(credentialId: "pending") }
+                else { _ = try await fixture.kit.credentialManager.sync(credentialId: "pending") }
+            }
+            let stored = try await fixture.backing.get(credentialId: "pending")
+            XCTAssertEqual(stored, credential)
+            XCTAssertTrue(writes.get().isEmpty)
+            // The empty-read delete case also guards the sync boundary.
+            await fixture.kit.close()
+        }
+    }
+
+    func test_createPendingCredential_cancelledDuplicateRead_doesNotSave() async throws {
+        let fixture = try OZCancellationKitFixture()
+        let saves = LockedBox(0)
+        fixture.storage.onOperation = {
+            if $0 == "get" { cancelCurrentTask() }
+            if $0 == "save" { saves.modify { $0 += 1 } }
+        }
+        await assertThrowsCancellationError {
+            try await fixture.kit.credentialManager.createPendingCredential(credentialId: "pending",
+                publicKey: OZCancellationFixture.key, contractId: OZCancellationFixture.contract)
+        }
+        let stored = try await fixture.backing.getAll()
+        XCTAssertTrue(stored.isEmpty)
+        XCTAssertEqual(saves.get(), 0)
+        await fixture.kit.close()
+    }
+
+    func test_saveAndClear_cancelledOnEntry_doNotWrite() async throws {
+        let fixture = try OZCancellationKitFixture()
+        let credential = OZStoredCredential(credentialId: "existing", publicKey: OZCancellationFixture.key)
+        try await fixture.backing.save(credential: credential)
+        let operations = LockedBox([String]())
+        fixture.storage.onOperation = { operation in operations.modify { $0.append(operation) } }
+        await assertCancelledCalls([
+            ("save", { _ = try await fixture.kit.credentialManager.saveCredential(credentialId: "new", publicKey: OZCancellationFixture.key) }),
+            ("clear", { try await fixture.kit.credentialManager.clearAll() })
+        ], onEntry: true)
+        let stored = try await fixture.backing.getAll()
+        XCTAssertEqual(stored, [credential])
+        XCTAssertTrue(operations.get().isEmpty)
+        await fixture.kit.close()
+    }
+
+    func test_updateNickname_cancelledRead_doesNotWrite() async throws {
+        let fixture = try OZCancellationKitFixture()
+        let credential = OZStoredCredential(credentialId: "existing", publicKey: OZCancellationFixture.key, nickname: "original")
+        try await fixture.backing.save(credential: credential)
+        let updates = LockedBox(0)
+        fixture.storage.onOperation = {
+            if $0 == "get" { cancelCurrentTask() }
+            if $0 == "update" { updates.modify { $0 += 1 } }
+        }
+        await assertThrowsCancellationError {
+            try await fixture.kit.credentialManager.updateNickname(credentialId: "existing", nickname: "changed")
+        }
+        let stored = try await fixture.backing.get(credentialId: "existing")
+        XCTAssertEqual(stored, credential)
+        XCTAssertEqual(updates.get(), 0)
+        await fixture.kit.close()
+    }
+
+    func test_setPrimary_cancelledSiblingRead_doesNotDemoteOrPromote() async throws {
+        for hasPrimarySibling in [false, true] {
+            let fixture = try OZCancellationKitFixture()
+            let credential = OZStoredCredential(credentialId: "target", publicKey: OZCancellationFixture.key,
+                contractId: OZCancellationFixture.contract, isPrimary: false)
+            let sibling = OZStoredCredential(credentialId: "sibling", publicKey: OZCancellationFixture.key,
+                contractId: OZCancellationFixture.contract, isPrimary: hasPrimarySibling)
+            try await fixture.backing.save(credential: credential)
+            try await fixture.backing.save(credential: sibling)
+            let updates = LockedBox(0)
+            fixture.storage.onOperation = {
+                if $0 == "getByContract" { cancelCurrentTask() }
+                if $0 == "update" { updates.modify { $0 += 1 } }
+            }
+            await assertThrowsCancellationError { try await fixture.kit.credentialManager.setPrimary(credentialId: "target") }
+            let stored = try await fixture.backing.get(credentialId: "target")
+            let storedSibling = try await fixture.backing.get(credentialId: "sibling")
+            XCTAssertEqual(stored, credential)
+            XCTAssertEqual(storedSibling, sibling)
+            XCTAssertEqual(updates.get(), 0)
+            await fixture.kit.close()
+        }
+    }
+
+
+    func test_cancellationBoundary_table() async throws {
+        let fixture = try OZCancellationFixture()
+        let storage = ObservingSessionStorageAdapter(backing: fixture.kit.storage)
+        storage.onOperation = { _ in
+            cancelCurrentTask()
+            throw NSError(domain: "CancellationBoundary", code: 1)
+        }
+        fixture.kit.storageOverride = storage
+        let manager = OZCredentialManager(kit: fixture.kit)
+        let contract = OZCancellationFixture.contract
+        await assertCancelledCalls([
+            ("createPendingCredential", { _ = try await manager.createPendingCredential(credentialId: "Y3JlZA", publicKey: OZCancellationFixture.key, contractId: contract) }),
+            ("saveCredential", { _ = try await manager.saveCredential(credentialId: "Y3JlZA", publicKey: OZCancellationFixture.key) }),
+            ("sync", { _ = try await manager.sync(credentialId: "Y3JlZA") }),
+            ("syncAll", { _ = try await manager.syncAll() }),
+            ("deleteCredential", { try await manager.deleteCredential(credentialId: "Y3JlZA") }),
+            ("getCredential", { _ = try await manager.getCredential(credentialId: "Y3JlZA") }),
+            ("getCredentialsByContract", { _ = try await manager.getCredentialsByContract(contractId: contract) }),
+            ("getAllCredentials", { _ = try await manager.getAllCredentials() }),
+            ("getForConnectedWallet", { _ = try await manager.getForConnectedWallet() }),
+            ("getPendingCredentials", { _ = try await manager.getPendingCredentials() }),
+            ("updateNickname", { try await manager.updateNickname(credentialId: "Y3JlZA", nickname: "cancel") }),
+            ("clearAll", { try await manager.clearAll() })
+        ])
+        try await fixture.assertNoWrites()
+        fixture.kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("getForConnectedWallet disconnected", { _ = try await manager.getForConnectedWallet() })
+        ], onEntry: true)
+    }
+
+
     // MARK: - Fixtures
 
     private let contractA: String =
@@ -635,15 +768,10 @@ final class OZCredentialManagerTests: XCTestCase {
 
     // MARK: - Task cancellation propagation
 
-    /// `syncAll` walks every stored credential and issues an on-chain
-    /// `sync(credentialId:)` call per entry. Cancelling the parent task
-    /// between iterations must short-circuit the loop rather than continuing
-    /// through the full credential set. The test seeds two credentials so the
-    /// loop iterates at least once before the cancellation checkpoint fires.
+    /// Cancelling a sync before it starts preserves both stored credentials.
     func testSyncAll_cancellation_propagatesCancellationError() async throws {
-        // RPC points at a non-routable host so each sync call would otherwise
-        // hang on connection-refused; cancellation must short-circuit the loop.
-        let (manager, _, _) = try makeManager()
+        // Guard: cancellation before credential iteration preserves the stored set.
+        let (manager, _, storage) = try makeManager()
         _ = try await manager.createPendingCredential(
             credentialId: "cancel-cred-a",
             publicKey: testPublicKey(),
@@ -656,21 +784,19 @@ final class OZCredentialManagerTests: XCTestCase {
         )
 
         let task = Task { [manager] in
+            cancelCurrentTask()
             return try await manager.syncAll()
         }
-        task.cancel()
 
         do {
             _ = try await task.value
-            XCTFail("expected cancellation or error before full sync completes")
+            XCTFail("expected CancellationError")
         } catch is CancellationError {
-            // Expected: the loop's `Task.checkCancellation` fired between
-            // credential iterations.
         } catch {
-            // Acceptable alternative: an awaited RPC failure surfaced before
-            // the cancellation checkpoint observed. Any thrown error proves
-            // the loop did not return a fully-populated OZSyncResult.
+            XCTFail("expected CancellationError, got \(error)")
         }
+        let remaining = try await storage.getAll()
+        XCTAssertEqual(Set(remaining.map(\.credentialId)), ["cancel-cred-a", "cancel-cred-b"])
     }
 
     // ========================================================================

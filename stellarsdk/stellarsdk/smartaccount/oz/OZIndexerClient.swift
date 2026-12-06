@@ -438,6 +438,9 @@ public typealias OZJSONValue = StellarJSONValue
 /// Subclassing contract: subclassable inside the SDK (and from `@testable`
 /// consumers); not designed for outside-module subclassing — inject a custom
 /// `URLSession` instead.
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// The nonthrowing `isHealthy` keeps its return value when the task is cancelled.
 public class OZIndexerClient: @unchecked Sendable {
 
     // MARK: - Configuration
@@ -590,6 +593,7 @@ public class OZIndexerClient: @unchecked Sendable {
     ///   non-2xx response, or decoding failure. `SmartAccountIndexerException.Timeout` when the
     ///   request exceeds the configured timeout.
     public func lookupByCredentialId(credentialId: String) async throws -> OZCredentialLookupResponse {
+        try Task.checkCancellation()
         let hexCredentialId = try base64UrlToHex(credentialId)
         let url = "\(baseUrl)/api/lookup/\(hexCredentialId)"
         return try await performRequest(url: url)
@@ -603,6 +607,7 @@ public class OZIndexerClient: @unchecked Sendable {
     ///   `SmartAccountIndexerException.RequestFailed` on network failure, non-2xx response, or
     ///   decoding failure. `SmartAccountIndexerException.Timeout` on per-request timeout.
     public func lookupByAddress(address: String) async throws -> OZAddressLookupResponse {
+        try Task.checkCancellation()
         try requireStellarAddress(address, fieldName: "address")
         let url = "\(baseUrl)/api/lookup/address/\(address)"
         return try await performRequest(url: url)
@@ -617,6 +622,7 @@ public class OZIndexerClient: @unchecked Sendable {
     ///   response, or decoding failure. `SmartAccountIndexerException.Timeout` on per-request
     ///   timeout.
     public func getContract(contractId: String) async throws -> OZContractDetailsResponse {
+        try Task.checkCancellation()
         try requireContractAddress(contractId, fieldName: "contractId")
         let url = "\(baseUrl)/api/contract/\(contractId)"
         return try await performRequest(url: url)
@@ -718,7 +724,13 @@ public class OZIndexerClient: @unchecked Sendable {
 
     // MARK: - Private helpers
 
-    private func performRequest<T: Decodable>(url: String) async throws -> T {
+    private func performRequest<T: Decodable & Sendable>(url: String) async throws -> T {
+        return try await endingCancelledCallAsCancellation {
+            try await fetchAndDecode(url: url)
+        }
+    }
+
+    private func fetchAndDecode<T: Decodable & Sendable>(url: String) async throws -> T {
         guard let urlObject = URL(string: url) else {
             throw SmartAccountIndexerException.requestFailed(reason: "Invalid URL: \(url)")
         }

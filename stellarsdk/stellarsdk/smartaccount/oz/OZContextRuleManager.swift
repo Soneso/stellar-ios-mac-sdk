@@ -71,6 +71,10 @@ private enum ContextRuleMethod {
 ///     policies: [policyAddress: installParamsScVal]
 /// )
 /// ```
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// A transaction already submitted stays submitted; the `transactionSubmitted` event
+/// carries its hash even if the call subsequently ends with cancellation.
 public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManagerHelpers, @unchecked Sendable {
 
     // MARK: - Stored properties
@@ -137,6 +141,21 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         selectedSigners: [OZSelectedSigner] = [],
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performAddContextRule(contextType: contextType, name: name, validUntil: validUntil, signers: signers, policies: policies, selectedSigners: selectedSigners, forceMethod: forceMethod, resolveContextRuleIds: resolveContextRuleIds)
+        }
+    }
+
+    private func performAddContextRule(
+        contextType: OZContextRuleType,
+        name: String,
+        validUntil: UInt32?,
+        signers: [any OZSmartAccountSigner],
+        policies: [String: SCValXDR],
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
 
@@ -215,6 +234,12 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     /// - Returns: The raw `SCValXDR` returned by the contract.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountTransactionException/SimulationFailed``.
     public func getContextRule(id: UInt32) async throws -> SCValXDR {
+        return try await endingCancelledCallAsCancellation {
+            try await performGetContextRule(id: id)
+        }
+    }
+
+    private func performGetContextRule(id: UInt32) async throws -> SCValXDR {
         let connected = try kit.requireConnected()
 
         let invokeArgs = InvokeContractArgsXDR(
@@ -242,6 +267,12 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///   - ``SmartAccountValidationException/InvalidInput`` when the on-chain result is
     ///     not a `U32`.
     public func getContextRulesCount() async throws -> UInt32 {
+        return try await endingCancelledCallAsCancellation {
+            try await performGetContextRulesCount()
+        }
+    }
+
+    private func performGetContextRulesCount() async throws -> UInt32 {
         let connected = try kit.requireConnected()
 
         let invokeArgs = InvokeContractArgsXDR(
@@ -631,6 +662,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         try requireValidContextRuleName(name)
@@ -675,6 +707,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         let validUntilScVal: SCValXDR
@@ -721,6 +754,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         let invokeArgs = InvokeContractArgsXDR(

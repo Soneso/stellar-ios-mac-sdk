@@ -42,6 +42,8 @@ import Foundation
 /// example, `accountWasmHash` or an `authDigestSchemes` key is not a 64-character hex string,
 /// two `authDigestSchemes` keys that differ only in case map to different schemes, or
 /// `webauthnVerifierAddress` is not a valid C-address).
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
 public struct OZSmartAccountConfig: @unchecked Sendable {
 
     // MARK: - Required Configuration
@@ -335,6 +337,12 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// - Returns: A deterministic `KeyPair` for contract deployment.
     /// - Throws: `SmartAccountConfigurationException.InvalidConfig` if seed generation fails.
     public static func createDefaultDeployer() async throws -> KeyPair {
+        return try await endingCancelledCallAsCancellation {
+            try await performCreateDefaultDeployer()
+        }
+    }
+
+    private static func performCreateDefaultDeployer() async throws -> KeyPair {
         // why: the seed must remain byte-stable: the default deployer's contract address
         // is derived from this exact UTF-8 sequence, and changing it would orphan every
         // wallet deployed via the default deployer path.
@@ -385,6 +393,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// - Throws: `SmartAccountConfigurationException.InvalidConfig` if default deployer creation
     ///           fails.
     public func effectiveDeployer() async throws -> KeyPair {
+        try Task.checkCancellation()
         if let configured = deployerKeypair {
             return configured
         }

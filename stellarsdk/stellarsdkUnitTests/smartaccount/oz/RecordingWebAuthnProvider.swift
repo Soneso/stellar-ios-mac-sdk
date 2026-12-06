@@ -56,6 +56,9 @@ final class RecordingWebAuthnProvider: WebAuthnProvider, @unchecked Sendable {
         return stateQueue.sync { _authenticateCalls }
     }
 
+    var onRegister: (@Sendable () -> Void)?
+    var onAuthenticate: (@Sendable () async throws -> Void)?
+
     // MARK: - Script API
 
     /// Enqueues a successful registration response.
@@ -85,6 +88,7 @@ final class RecordingWebAuthnProvider: WebAuthnProvider, @unchecked Sendable {
         userId: Data,
         userName: String
     ) async throws -> WebAuthnRegistrationResult {
+        onRegister?()
         let outcome: Swift.Result<WebAuthnRegistrationResult, Error>? = stateQueue.sync {
             _registerCalls.append(
                 RegisterCall(
@@ -115,6 +119,7 @@ final class RecordingWebAuthnProvider: WebAuthnProvider, @unchecked Sendable {
         challenge: Data,
         allowCredentials: [WebAuthnAllowCredential]?
     ) async throws -> WebAuthnAuthenticationResult {
+        try await onAuthenticate?()
         let outcome: Swift.Result<WebAuthnAuthenticationResult, Error>? = stateQueue.sync {
             _authenticateCalls.append(
                 AuthenticateCall(

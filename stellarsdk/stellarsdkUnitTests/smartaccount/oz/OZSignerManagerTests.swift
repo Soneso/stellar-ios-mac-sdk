@@ -22,6 +22,43 @@ import XCTest
 /// remove path's id-resolution algorithm.
 final class OZSignerManagerTests: XCTestCase {
 
+    func test_completedRegistrationInCancelledTask_keepsPendingCredential() async throws {
+        try await assertCompletedRegistrationSurvivesCancellation(creatingWallet: false)
+    }
+
+
+    func test_cancellationBoundary_table() async throws {
+        let fixture = try OZCancellationFixture()
+        let kit = fixture.kit
+        let target = OZCancellationFixture.target
+        let account = OZCancellationFixture.account
+        let signer = try OZDelegatedSigner(address: account)
+        let manager = OZSignerManager(kit: kit, contextRuleParser: OZContextRuleManager(kit: kit))
+        await assertCancelledCalls([
+            ("addNewPasskeySigner", { _ = try await manager.addNewPasskeySigner(contextRuleId: 0, userName: "cancel") }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addPasskey", { _ = try await manager.addPasskey(contextRuleId: 0, publicKey: OZCancellationFixture.key, credentialId: Data([1])) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addDelegated", { _ = try await manager.addDelegated(contextRuleId: 0, address: account) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addEd25519", { _ = try await manager.addEd25519(contextRuleId: 0, verifierAddress: target, publicKey: Data(repeating: 1, count: 32)) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("removeSigner", { _ = try await manager.removeSigner(contextRuleId: 0, signerId: 1) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("removeSignerBySigner", { _ = try await manager.removeSignerBySigner(contextRuleId: 0, signer: signer) })
+        ])
+        try await fixture.assertNoWrites()
+        // Entry checks must win over the disconnected-kit error.
+        kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("removeSignerBySigner disconnected", { _ = try await manager.removeSignerBySigner(contextRuleId: 0, signer: signer) }),
+            ("addPasskey disconnected", { _ = try await manager.addPasskey(contextRuleId: 0, publicKey: OZCancellationFixture.key, credentialId: Data([1])) }),
+            ("addDelegated disconnected", { _ = try await manager.addDelegated(contextRuleId: 0, address: account) }),
+            ("addEd25519 disconnected", { _ = try await manager.addEd25519(contextRuleId: 0, verifierAddress: target, publicKey: Data(repeating: 1, count: 32)) }),
+            ("removeSigner disconnected", { _ = try await manager.removeSigner(contextRuleId: 0, signerId: 1) })
+        ], onEntry: true)
+    }
+
     // ========================================================================
     // MARK: - Fixtures
     // ========================================================================
@@ -663,14 +700,7 @@ final class OZSignerManagerTests: XCTestCase {
     // Task cancellation propagation
     // ========================================================================
 
-    /// `addNewPasskeySigner` performs WebAuthn registration first, then issues
-    /// a contract-level `add_signer` submission. Cancelling the parent task
-    /// after the WebAuthn step but before submission completes must surface
-    /// ``CancellationError`` rather than letting the on-chain submission fire.
-    /// The recording WebAuthn provider returns immediately so the cancellation
-    /// is observed at one of the manager's `Task.checkCancellation` points
-    /// (between WebAuthn and credential save, or between credential save and
-    /// the contract submit).
+    /// Cancellation on entry prevents registration and signer submission.
     func test_addNewPasskeySigner_cancellation_propagatesCancellationError() async throws {
         let provider = RecordingWebAuthnProvider()
         let storage = OZInMemoryStorageAdapter()
@@ -690,23 +720,21 @@ final class OZSignerManagerTests: XCTestCase {
         let manager = OZSignerManager(kit: kit)
 
         let task = Task { [manager] in
+            cancelCurrentTask()
             return try await manager.addNewPasskeySigner(
                 contextRuleId: 1,
                 userName: "tester"
             )
         }
-        task.cancel()
 
         do {
             _ = try await task.value
-            XCTFail("expected cancellation or error before contract submission completes")
+            XCTFail("expected CancellationError")
         } catch is CancellationError {
-            // Expected: pipeline observed cancellation at one of its checkpoints.
         } catch {
-            // Acceptable alternative: an awaited dependency surfaced an error
-            // before the cancellation checkpoint fired. Any thrown error proves
-            // the pipeline did not silently submit on chain.
+            XCTFail("expected CancellationError, got \(error)")
         }
+        XCTAssertTrue(provider.registerCalls.isEmpty)
     }
 
     // ========================================================================
@@ -1222,11 +1250,8 @@ private struct _PlainError: Error {
     let detail: String
 }
 
-/// Credential manager double whose `createPendingCredential` always throws a
-/// configurable error. The remaining protocol methods are no-ops; the signer
-/// manager's new-passkey flow only reaches `createPendingCredential` before the
-/// failure surfaces. Records how many times `createPendingCredential` was
-/// invoked so tests can assert the failure originated there.
+/// Credential manager double whose pending credential save throws a configurable error.
+/// Records each attempt; the remaining protocol methods are no-ops.
 private final class _ThrowingCredentialManager: OZCredentialManagerProtocol, @unchecked Sendable {
 
     private let error: Error
@@ -1253,6 +1278,18 @@ private final class _ThrowingCredentialManager: OZCredentialManagerProtocol, @un
     ) async throws -> OZStoredCredential {
         lock.withLock { _createPendingCalls += 1 }
         throw error
+    }
+
+    func createPendingCredentialUnchecked(
+        credentialId: String,
+        publicKey: Data,
+        contractId: String,
+        nickname: String?,
+        transports: [String]?,
+        deviceType: String?,
+        backedUp: Bool?
+    ) async throws -> OZStoredCredential {
+        return try await createPendingCredential(credentialId: credentialId, publicKey: publicKey, contractId: contractId, nickname: nickname, transports: transports, deviceType: deviceType, backedUp: backedUp)
     }
 
     func getCredential(credentialId: String) async throws -> OZStoredCredential? { nil }

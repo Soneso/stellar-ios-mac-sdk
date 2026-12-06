@@ -402,6 +402,10 @@ public struct OZSignerWeightEntry: Sendable {
 ///     threshold: 2
 /// )
 /// ```
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// A transaction already submitted stays submitted; the `transactionSubmitted` event
+/// carries its hash even if the call subsequently ends with cancellation.
 public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
 
     // MARK: - Stored properties
@@ -464,6 +468,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let params = OZPolicyInstallParams.simpleThreshold(threshold: threshold)
         let installParams = try params.toScVal()
         return try await addPolicy(
@@ -509,6 +514,20 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         selectedSigners: [OZSelectedSigner] = [],
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performAddWeightedThreshold(contextRuleId: contextRuleId, policyAddress: policyAddress, signerWeights: signerWeights, threshold: threshold, selectedSigners: selectedSigners, forceMethod: forceMethod, resolveContextRuleIds: resolveContextRuleIds)
+        }
+    }
+
+    private func performAddWeightedThreshold(
+        contextRuleId: UInt32,
+        policyAddress: String,
+        signerWeights: [OZSignerWeightEntry],
+        threshold: UInt32,
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?
     ) async throws -> OZTransactionResult {
         let params = OZPolicyInstallParams.weightedThreshold(
             signerWeights: signerWeights,
@@ -565,6 +584,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         // Convert the decimal string to base units using the same routine the
         // transaction-operations layer uses for token transfers. The result is a
         // non-negative integer base-units string.
@@ -622,6 +642,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         let hostFunction = try OZPolicyManager.buildRemovePolicyFunction(
@@ -672,6 +693,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         try requireContractAddress(policyAddress, fieldName: "policyAddress")
 
         let policyId = try await resolvePolicyIdByAddress(
@@ -720,6 +742,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
         try requireContractAddress(policyAddress, fieldName: "policyAddress")
 

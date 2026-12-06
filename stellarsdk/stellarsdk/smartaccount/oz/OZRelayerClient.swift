@@ -216,6 +216,8 @@ public struct OZRelayerResponse: Decodable, Equatable, Hashable, Sendable {
 /// the internal teardown helper, otherwise the owned `URLSession` will leak. The
 /// SDK recording mocks (`MockOZRelayerClient`) follow this pattern; consumer code
 /// is generally expected to inject a custom `urlSession` rather than subclass.
+///
+/// `send` and `sendXdr` return their value also when the caller's task is cancelled.
 public class OZRelayerClient: @unchecked Sendable {
 
     /// Normalized base URL (no trailing slashes).

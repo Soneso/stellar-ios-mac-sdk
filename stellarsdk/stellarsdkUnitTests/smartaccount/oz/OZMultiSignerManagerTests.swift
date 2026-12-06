@@ -34,6 +34,47 @@ import XCTest
 /// suite.
 final class OZMultiSignerManagerTests: XCTestCase {
 
+    func test_submit_cancelledLastUsedUpdate_stopsBeforeWriteOrSubmission() async throws {
+        try await assertCancelledLastUsedUpdate(multipleSigners: true)
+    }
+
+
+    func test_submit_activeStorageCancellation_remainsBestEffort() async throws {
+        try await assertActiveLastUsedCancellationIsBestEffort(multipleSigners: true)
+    }
+
+    func test_cancellationBoundary_table() async throws {
+        let fixture = try OZCancellationFixture()
+        let kit = fixture.kit
+        let target = OZCancellationFixture.target
+        let account = OZCancellationFixture.account
+        let hostFunction = HostFunctionXDR.invokeContract(InvokeContractArgsXDR(contractAddress: try SCAddressXDR(contractId: target), functionName: "noop", args: []))
+        let signers: [OZSelectedSigner] = [.passkey(credentialId: "Y3JlZA", credentialIdBytes: Data([1]), keyData: OZCancellationFixture.key)]
+        let manager = OZMultiSignerManager(kit: kit)
+        await assertCancelledCalls([
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("multiSignerTransfer", { _ = try await manager.multiSignerTransfer(tokenContract: target, recipient: account, amount: "1", selectedSigners: signers) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("multiSignerContractCall", { _ = try await manager.multiSignerContractCall(target: target, targetFn: "noop", selectedSigners: signers) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("multiSignerAdminContractCall", { _ = try await manager.multiSignerAdminContractCall(target: target, targetFn: "noop", selectedSigners: signers) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("multiSignerExecuteAndSubmit", { _ = try await manager.multiSignerExecuteAndSubmit(target: target, targetFn: "noop", selectedSigners: signers) }),
+            ("submitWithMultipleSigners", { _ = try await manager.submitWithMultipleSigners(hostFunction: hostFunction, selectedSigners: signers) })
+        ])
+        await assertCancelledCalls([
+            ("multiSignerTransfer validation", { _ = try await manager.multiSignerTransfer(tokenContract: target, recipient: "invalid", amount: "1", selectedSigners: signers) })
+        ], onEntry: true)
+        try await fixture.assertNoWrites()
+        // Entry checks must win over the disconnected-kit error.
+        kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("multiSignerContractCall disconnected", { _ = try await manager.multiSignerContractCall(target: target, targetFn: "noop", selectedSigners: signers) }),
+            ("multiSignerAdminContractCall disconnected", { _ = try await manager.multiSignerAdminContractCall(target: target, targetFn: "noop", selectedSigners: signers) }),
+            ("multiSignerExecuteAndSubmit disconnected", { _ = try await manager.multiSignerExecuteAndSubmit(target: target, targetFn: "noop", selectedSigners: signers) })
+        ], onEntry: true)
+    }
+
     // ========================================================================
     // Test fixtures
     // ========================================================================
@@ -532,13 +573,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
     // Task cancellation propagation
     // ========================================================================
 
-    /// `submitWithMultipleSigners` must observe Swift task cancellation. The
-    /// pipeline performs multiple async hops (RPC fetches, WebAuthn prompts,
-    /// re-simulation); cancelling the parent task between any of these hops
-    /// must stop the work and surface ``CancellationError`` rather than
-    /// continuing through to the on-chain submission. This protects against
-    /// the user dismissing a long-running multi-signer ceremony from
-    /// silently completing on chain.
+    /// Cancellation on entry stops the signing pipeline before its first dependency.
     func test_submitWithMultipleSigners_cancellation_propagatesCancellationError() async throws {
         let (_, manager) = try connectedKit()
         let hostFunction = HostFunctionXDR.invokeContract(
@@ -551,33 +586,19 @@ final class OZMultiSignerManagerTests: XCTestCase {
         let signers: [OZSelectedSigner] = [passkeySignerStub()]
 
         let task = Task { [manager] in
-            // Connecting via mock + non-routable RPC means the first await
-            // (deployer fetch) will block; the cancellation we trigger from
-            // outside must propagate before the result is produced.
+            cancelCurrentTask()
             return try await manager.submitWithMultipleSigners(
                 hostFunction: hostFunction,
                 selectedSigners: signers
             )
         }
 
-        // Cancel before the pipeline can complete. The mock kit points at a
-        // non-routable RPC port so the deployer-account fetch loops on
-        // connection-refused; cancellation must short-circuit it.
-        task.cancel()
-
         do {
             _ = try await task.value
-            XCTFail("expected cancellation or error before submission completes")
+            XCTFail("expected CancellationError")
         } catch is CancellationError {
-            // Expected: the pipeline observed cancellation at one of its
-            // checkpoints.
         } catch {
-            // Acceptable alternative: the awaited RPC failed before the
-            // cancellation checkpoint fired. The test passes as long as the
-            // pipeline did not silently submit on chain — which we verify
-            // by the absence of an `OZTransactionResult.success`.
-            // Any thrown error proves the pipeline did not return a
-            // success result.
+            XCTFail("expected CancellationError, got \(error)")
         }
     }
 
@@ -2445,10 +2466,24 @@ extension OZMultiSignerManagerTests {
         )
     }
 
-    /// When the WebAuthn provider throws, `signEntryWithPasskeys` must wrap the
-    /// failure in `WebAuthnException.authenticationFailed` carrying the 1-based
-    /// signer index in the message.
-    func test_submitWithMultipleSigners_passkeyProviderThrows_wrapsAsAuthenticationFailed() async throws {
+    func test_submitWithMultipleSigners_providerWebAuthnError_preservesIdentity() async throws {
+        let failures: [WebAuthnException] = [WebAuthnException.cancelled(), WebAuthnException.authenticationFailed(reason: "authenticator failure")]
+        for expected in failures {
+            let actual = try await errorFromPasskeyProvider(expected)
+            XCTAssertTrue((actual as? WebAuthnException) === expected)
+        }
+    }
+
+    // Guard: other provider errors keep their wrapper and signer position.
+    func test_submitWithMultipleSigners_otherProviderError_keepsSignerIndex() async throws {
+        let expected = NSError(domain: "Provider", code: 17)
+        let actual = try await errorFromPasskeyProvider(expected)
+        let wrapped = try XCTUnwrap(actual as? WebAuthnException.AuthenticationFailed)
+        XCTAssertTrue(wrapped.message.contains("passkey signer 1/1"))
+        XCTAssertTrue((wrapped.cause as? NSError) === expected)
+    }
+
+    private func errorFromPasskeyProvider(_ providerError: Error) async throws -> Error {
         let script = MockSorobanServerScript()
         MockSorobanServer.activate(script: script)
         defer {
@@ -2472,9 +2507,7 @@ extension OZMultiSignerManagerTests {
         )
         script.enqueueSimulate(authEntries: [authEntry])
         try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: 1000)
-        provider.enqueueAuthenticateError(
-            WebAuthnException.authenticationFailed(reason: "user cancelled the prompt")
-        )
+        provider.enqueueAuthenticateError(providerError)
 
         let signers: [OZSelectedSigner] = [
             .passkey(
@@ -2491,17 +2524,15 @@ extension OZMultiSignerManagerTests {
             )
         )
 
+        let task = Task { try await manager.submitWithMultipleSigners(hostFunction: hostFn, selectedSigners: signers) }
         do {
-            _ = try await manager.submitWithMultipleSigners(
-                hostFunction: hostFn,
-                selectedSigners: signers
-            )
-            XCTFail("expected WebAuthnException.authenticationFailed")
-        } catch let error as WebAuthnException.AuthenticationFailed {
-            XCTAssertTrue(
-                error.message.contains("passkey signer 1/1"),
-                "wrapped error must carry the 1-based signer position, got: \(error.message)"
-            )
+            _ = try await task.value
+            XCTFail("expected provider error")
+            return NSError(domain: "UnexpectedSuccess", code: 1)
+        } catch {
+            XCTAssertEqual(provider.authenticateCalls.count, 1)
+            XCTAssertEqual(script.sendCallCount, 0)
+            return error
         }
     }
 

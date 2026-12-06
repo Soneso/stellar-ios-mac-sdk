@@ -138,6 +138,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     /// Pre-set deployer keypair used for `getDeployer()`. When nil, a fresh
     /// random keypair is created on every call.
     var configuredDeployer: KeyPair?
+    var onGetDeployer: (@Sendable () throws -> Void)?
 
     /// Underlying storage adapter (also returned by `getStorage()` unless `storageOverride` is set).
     let storage: OZInMemoryStorageAdapter
@@ -182,6 +183,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     }
 
     func getDeployer() async throws -> KeyPair {
+        try onGetDeployer?()
         if let deployer = configuredDeployer {
             return deployer
         }
@@ -348,6 +350,19 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
         )
         try await storage.save(credential: credential)
         return credential
+    }
+
+    /// Saves a completed ceremony without checking the caller's cancellation.
+    func createPendingCredentialUnchecked(
+        credentialId: String,
+        publicKey: Data,
+        contractId: String,
+        nickname: String?,
+        transports: [String]?,
+        deviceType: String?,
+        backedUp: Bool?
+    ) async throws -> OZStoredCredential {
+        return try await createPendingCredential(credentialId: credentialId, publicKey: publicKey, contractId: contractId, nickname: nickname, transports: transports, deviceType: deviceType, backedUp: backedUp)
     }
 
     func getCredential(credentialId: String) async throws -> OZStoredCredential? {

@@ -933,3 +933,487 @@ final class OZSubmissionCapture {
         return try auth.map { try SorobanAuthorizationEntryXDR(fromBase64: $0) }
     }
 }
+
+/// Cancels the task that runs the caller.
+func cancelCurrentTask() {
+    withUnsafeCurrentTask { $0?.cancel() }
+}
+
+
+/// Each row owns its task, so cancellation cannot leak into the test runner.
+func assertCancelledCalls(
+    _ rows: [(String, @Sendable () async throws -> Void)],
+    onEntry: Bool = false,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) async {
+    for (name, call) in rows {
+        await assertThrowsCancellationError(message: "\(name): ", file: file, line: line) {
+            if onEntry { cancelCurrentTask() }
+            try await call()
+        }
+    }
+}
+
+/// Stops a pipeline at a dependency without invoking a network request or prompt.
+struct OZCancellationFixture {
+    static let contract = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
+    static let target = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+    static let account = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"
+    static let key = Data([4] + Array(repeating: UInt8(1), count: 64))
+    let kit: MockOZSmartAccountKit
+    let provider = RecordingWebAuthnProvider()
+    let server = CancellationLookupServer()
+
+    init() throws {
+        provider.onRegister = { cancelCurrentTask() }
+        provider.onAuthenticate = { cancelCurrentTask() }
+        let config = try OZSmartAccountConfig(
+            rpcUrl: "http://127.0.0.1:1",
+            networkPassphrase: Network.testnet.passphrase,
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
+            webauthnVerifierAddress: Self.contract,
+            webauthnProvider: provider
+        )
+        kit = MockOZSmartAccountKit(config: config, sorobanServer: server)
+        kit.setConnectedState(credentialId: "Y3JlZA", contractId: Self.contract)
+        kit.onGetDeployer = {
+            cancelCurrentTask()
+            throw NSError(domain: "CancellationBoundary", code: 1)
+        }
+    }
+
+    func assertNoWrites(file: StaticString = #filePath, line: UInt = #line) async throws {
+        let credentials = try await kit.storage.getAll()
+        let session = try await kit.storage.getSession()
+        XCTAssertTrue(credentials.isEmpty, file: file, line: line)
+        XCTAssertNil(session, file: file, line: line)
+        XCTAssertEqual(kit.setConnectedStateInvocations.count, 1, file: file, line: line)
+        let manager = kit.credentialManagerProtocol as! MockCredentialManager
+        XCTAssertTrue(manager.markDeploymentFailedCalls.isEmpty, file: file, line: line)
+        XCTAssertTrue(manager.createPendingCalls.isEmpty, file: file, line: line)
+    }
+}
+
+final class CancellationLookupServer: SorobanServer, @unchecked Sendable {
+    init() { super.init(endpoint: "http://127.0.0.1:1") }
+
+    override func getLedgerEntries(base64EncodedKeys: [String]) async -> GetLedgerEntriesResponseEnum {
+        cancelCurrentTask()
+        return .failure(error: .requestFailed(message: "cancelled lookup"))
+    }
+}
+
+final class ObservingSessionStorageAdapter: OZStorageAdapter, @unchecked Sendable {
+    var sessionOverride: OZStoredSession?
+    var onOperation: (@Sendable (String) throws -> Void)?
+
+    private let backing: OZInMemoryStorageAdapter
+    private let saveSessionError: Error?
+    private let onSaveSession: (@Sendable () -> Void)?
+
+    init(
+        backing: OZInMemoryStorageAdapter,
+        saveSessionError: Error? = nil,
+        onSaveSession: (@Sendable () -> Void)? = nil
+    ) {
+        self.backing = backing
+        self.saveSessionError = saveSessionError
+        self.onSaveSession = onSaveSession
+    }
+
+    func save(credential: OZStoredCredential) async throws {
+        try onOperation?("save")
+        try await backing.save(credential: credential)
+    }
+
+    func get(credentialId: String) async throws -> OZStoredCredential? {
+        try onOperation?("get")
+        return try await backing.get(credentialId: credentialId)
+    }
+
+    func getByContract(contractId: String) async throws -> [OZStoredCredential] {
+        try onOperation?("getByContract")
+        return try await backing.getByContract(contractId: contractId)
+    }
+
+    func getAll() async throws -> [OZStoredCredential] {
+        try onOperation?("getAll")
+        return try await backing.getAll()
+    }
+
+    func delete(credentialId: String) async throws {
+        try onOperation?("delete")
+        try await backing.delete(credentialId: credentialId)
+    }
+
+    func update(credentialId: String, updates: OZStoredCredentialUpdate) async throws {
+        try onOperation?("update")
+        try await backing.update(credentialId: credentialId, updates: updates)
+    }
+
+    func clear() async throws {
+        try onOperation?("clear")
+        try await backing.clear()
+    }
+
+    func saveSession(_ session: OZStoredSession) async throws {
+        try onOperation?("saveSession")
+        onSaveSession?()
+        if let saveSessionError {
+            throw saveSessionError
+        }
+        try await backing.saveSession(session)
+    }
+
+    func getSession() async throws -> OZStoredSession? {
+        try onOperation?("getSession")
+        if let sessionOverride { return sessionOverride }
+        return try await backing.getSession()
+    }
+
+    func clearSession() async throws {
+        try onOperation?("clearSession")
+        try await backing.clearSession()
+        sessionOverride = nil
+    }
+}
+
+/// Runs `operation` in its own task, so a dependency can cancel that task
+/// without cancelling the test, and asserts that it throws `CancellationError`.
+func assertThrowsCancellationError<T: Sendable>(
+    message: String = "",
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    _ operation: @escaping @Sendable () async throws -> T
+) async {
+    let task = Task { try await operation() }
+    do {
+        _ = try await task.value
+        XCTFail("\(message)expected CancellationError", file: file, line: line)
+    } catch is CancellationError {
+        // expected
+    } catch {
+        XCTFail("\(message)expected CancellationError, got \(error)", file: file, line: line)
+    }
+}
+
+/// Uses the production kit and credential manager for cancellation at storage boundaries.
+struct OZCancellationKitFixture {
+    let backing = OZInMemoryStorageAdapter()
+    let storage: ObservingSessionStorageAdapter
+    let provider = RecordingWebAuthnProvider()
+    let deployer: KeyPair
+    let kit: OZSmartAccountKit
+
+    init(server: SorobanServer? = nil) throws {
+        deployer = try KeyPair.generateRandomKeyPair()
+        storage = ObservingSessionStorageAdapter(backing: backing)
+        let config = try OZSmartAccountConfig(
+            rpcUrl: "https://mock-rpc.invalid/rpc",
+            networkPassphrase: Network.testnet.passphrase,
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
+            webauthnVerifierAddress: OZCancellationFixture.contract,
+            deployerKeypair: deployer,
+            webauthnProvider: provider,
+            storage: storage
+        )
+        kit = OZSmartAccountKit(config: config, storage: storage,
+            sorobanServer: server ?? MockSorobanServer.makeMockedSorobanServer(),
+            relayerClient: nil, indexerClient: nil)
+    }
+
+    func prepareSigning(script: MockSorobanServerScript) async throws -> HostFunctionXDR {
+        let contract = OZCancellationFixture.contract
+        kit.setConnectedState(credentialId: "Y3JlZA", contractId: contract)
+        try await backing.save(credential: OZStoredCredential(credentialId: "Y3JlZA",
+            publicKey: OZCancellationFixture.key, contractId: contract))
+        script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
+        try script.setWalletInstanceResponse(contractId: contract, latestLedger: 1000)
+        let entry = try OZPipelineFixtures.addressCredentialsAuthEntry(contractAddress: contract)
+        script.enqueueSimulate(authEntries: [entry])
+        // The real context-rule manager first reads the number of active rules.
+        script.enqueueSimulate(resultXdr: SCValXDR.u32(0).xdrEncoded!)
+        return .invokeContract(InvokeContractArgsXDR(contractAddress: try SCAddressXDR(contractId: contract),
+                                                     functionName: "noop", args: []))
+    }
+}
+
+final class LockedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) {
+        self.value = value
+    }
+
+    func get() -> Value {
+        lock.lock(); defer { lock.unlock() }
+        return value
+    }
+
+    func set(_ newValue: Value) {
+        lock.lock(); defer { lock.unlock() }
+        value = newValue
+    }
+
+    func modify(_ body: (inout Value) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        body(&value)
+    }
+}
+
+
+/// Passes each RPC call to the scripted transport and cancels the calling
+/// task when the chosen call returns its response.
+final class CancellingSorobanServer: SorobanServer, @unchecked Sendable {
+
+    enum CancelPoint {
+        case simulateTransaction
+        case sendTransaction
+        case getTransaction
+        /// A `getLedgerEntries` read whose first key is a contract instance key.
+        case contractInstanceRead
+    }
+
+    private let cancelPoint: CancelPoint
+
+    init(cancelPoint: CancelPoint) {
+        self.cancelPoint = cancelPoint
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        super.init(
+            endpoint: "https://mock-rpc.invalid/rpc",
+            urlSession: URLSession(configuration: configuration)
+        )
+    }
+
+    override func simulateTransaction(
+        simulateTxRequest: SimulateTransactionRequest
+    ) async -> SimulateTransactionResponseEnum {
+        let response = await super.simulateTransaction(simulateTxRequest: simulateTxRequest)
+        if cancelPoint == .simulateTransaction {
+            cancelCurrentTask()
+        }
+        return response
+    }
+
+    override func sendTransaction(transaction: Transaction) async -> SendTransactionResponseEnum {
+        let response = await super.sendTransaction(transaction: transaction)
+        if cancelPoint == .sendTransaction {
+            cancelCurrentTask()
+        }
+        return response
+    }
+
+    override func getTransaction(transactionHash: String) async -> GetTransactionResponseEnum {
+        let response = await super.getTransaction(transactionHash: transactionHash)
+        if cancelPoint == .getTransaction {
+            cancelCurrentTask()
+        }
+        return response
+    }
+
+    override func getLedgerEntries(base64EncodedKeys: [String]) async -> GetLedgerEntriesResponseEnum {
+        let response = await super.getLedgerEntries(base64EncodedKeys: base64EncodedKeys)
+        if cancelPoint == .contractInstanceRead,
+           let firstKey = base64EncodedKeys.first,
+           case .contractData(let contractDataKey)? = try? LedgerKeyXDR(fromBase64: firstKey),
+           case .ledgerKeyContractInstance = contractDataKey.key {
+            cancelCurrentTask()
+        }
+        return response
+    }
+}
+
+final class WalletEventRecorder: Sendable {
+    private let recorder = EventRecorder()
+
+    init(
+        emitter: OZSmartAccountEventEmitter,
+        onEvent: (@Sendable (OZSmartAccountEvent) -> Void)? = nil
+    ) {
+        _ = emitter.addListener { [weak self] event in
+            self?.recorder.append(event)
+            onEvent?(event)
+        }
+    }
+
+    var allEvents: [OZSmartAccountEvent] {
+        return recorder.snapshot()
+    }
+
+    var walletConnectedEvents: [(contractId: String, credentialId: String)] {
+        return recorder.snapshot().compactMap { event in
+            if case let .walletConnected(contractId, credentialId) = event {
+                return (contractId, credentialId)
+            }
+            return nil
+        }
+    }
+}
+
+/// Pins both callers of the real credential manager's best-effort last-used update.
+func assertCancelledLastUsedUpdate(multipleSigners: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+    for cancelDuringSigning in [false, true] {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        let fixture = try OZCancellationKitFixture()
+        let hostFunction = try await fixture.prepareSigning(script: script)
+        let signed = LockedBox(false)
+        let reads = LockedBox(0)
+        let postSigningReads = LockedBox(0)
+        let updates = LockedBox(0)
+        fixture.provider.onAuthenticate = {
+            if cancelDuringSigning {
+                try await fixture.backing.delete(credentialId: "Y3JlZA")
+                cancelCurrentTask()
+            }
+            signed.set(true)
+        }
+        fixture.provider.enqueueAuthenticate(RecordingWebAuthnFixtures.authenticationResult(credentialId: Data("cred".utf8)))
+        fixture.storage.onOperation = { operation in
+            if operation == "get" { reads.modify { $0 += 1 } }
+            if operation == "get" && signed.get() {
+                postSigningReads.modify { $0 += 1 }
+                if !cancelDuringSigning { cancelCurrentTask() }
+            }
+            if operation == "update" { updates.modify { $0 += 1 } }
+        }
+        let events = WalletEventRecorder(emitter: fixture.kit.events)
+        let keyData = try OZExternalSigner.webAuthn(verifierAddress: OZCancellationFixture.contract,
+            publicKey: OZCancellationFixture.key, credentialId: Data("cred".utf8)).keyData
+        await assertThrowsCancellationError(file: file, line: line) {
+            if multipleSigners {
+                return try await fixture.kit.multiSignerManager.submitWithMultipleSigners(hostFunction: hostFunction,
+                    selectedSigners: [.passkey(credentialId: "Y3JlZA", credentialIdBytes: Data("cred".utf8), keyData: keyData)],
+                    resolveContextRuleIds: { _, _ in [0] })
+            }
+            return try await fixture.kit.transactionOperations.submit(hostFunction: hostFunction, auth: [],
+                resolveContextRuleIds: { _, _ in [0] })
+        }
+        XCTAssertEqual(fixture.provider.authenticateCalls.count, 1, file: file, line: line)
+        XCTAssertEqual(postSigningReads.get(), cancelDuringSigning ? 0 : 1, file: file, line: line)
+        if multipleSigners { XCTAssertEqual(reads.get(), cancelDuringSigning ? 0 : 1, file: file, line: line) }
+        XCTAssertEqual(updates.get(), 0, file: file, line: line)
+        let stored = try await fixture.backing.get(credentialId: "Y3JlZA")
+        XCTAssertNil(stored?.lastUsedAt, file: file, line: line)
+        XCTAssertFalse(events.allEvents.contains { if case .transactionSigned = $0 { return true }; return false }, file: file, line: line)
+        XCTAssertEqual(script.simulateCallCount, 2, file: file, line: line)
+        XCTAssertEqual(script.sendCallCount, 0, file: file, line: line)
+        await fixture.kit.close()
+    }
+}
+
+/// A storage cancellation error alone must not abort an active caller's submission.
+func assertActiveLastUsedCancellationIsBestEffort(multipleSigners: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+    let script = MockSorobanServerScript()
+    MockSorobanServer.activate(script: script)
+    defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+    let fixture = try OZCancellationKitFixture()
+    let hostFunction = try await fixture.prepareSigning(script: script)
+    script.enqueueSimulate(authEntries: [], minResourceFee: 200)
+    script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "best-effort-hash")
+    script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1002)
+    let signed = LockedBox(false)
+    let failedReads = LockedBox(0)
+    fixture.provider.onAuthenticate = { signed.set(true) }
+    fixture.provider.enqueueAuthenticate(RecordingWebAuthnFixtures.authenticationResult(credentialId: Data("cred".utf8)))
+    fixture.storage.onOperation = {
+        if $0 == "get" && signed.get() {
+            failedReads.modify { $0 += 1 }
+            throw CancellationError()
+        }
+    }
+    let keyData = try OZExternalSigner.webAuthn(verifierAddress: OZCancellationFixture.contract,
+        publicKey: OZCancellationFixture.key, credentialId: Data("cred".utf8)).keyData
+    let result = try await Task {
+        if multipleSigners {
+            return try await fixture.kit.multiSignerManager.submitWithMultipleSigners(hostFunction: hostFunction,
+                selectedSigners: [.passkey(credentialId: "Y3JlZA", credentialIdBytes: Data("cred".utf8), keyData: keyData)],
+                resolveContextRuleIds: { _, _ in [0] })
+        }
+        return try await fixture.kit.transactionOperations.submit(hostFunction: hostFunction, auth: [],
+            resolveContextRuleIds: { _, _ in [0] })
+    }.value
+    XCTAssertEqual(result.hash, "best-effort-hash", file: file, line: line)
+    XCTAssertEqual(failedReads.get(), 1, file: file, line: line)
+    XCTAssertEqual(script.sendCallCount, 1, file: file, line: line)
+    await fixture.kit.close()
+}
+
+/// secp256r1 generator-point assembled into a 65-byte uncompressed SEC1
+/// public key. `extractPublicKeyFromRegistration` validates the point lies
+/// on the curve, so a real on-curve point is required for createWallet.
+func generatorPointPublicKey() -> Data {
+    let x = Data([
+        0x6B, 0x17, 0xD1, 0xF2, 0xE1, 0x2C, 0x42, 0x47,
+        0xF8, 0xBC, 0xE6, 0xE5, 0x63, 0xA4, 0x40, 0xF2,
+        0x77, 0x03, 0x7D, 0x81, 0x2D, 0xEB, 0x33, 0xA0,
+        0xF4, 0xA1, 0x39, 0x45, 0xD8, 0x98, 0xC2, 0x96
+    ])
+    let y = Data([
+        0x4F, 0xE3, 0x42, 0xE2, 0xFE, 0x1A, 0x7F, 0x9B,
+        0x8E, 0xE7, 0xEB, 0x4A, 0x7C, 0x0F, 0x9E, 0x16,
+        0x2B, 0xCE, 0x33, 0x57, 0x6B, 0x31, 0x5E, 0xCE,
+        0xCB, 0xB6, 0x40, 0x68, 0x37, 0xBF, 0x51, 0xF5
+    ])
+    var pk = Data([0x04])
+    pk.append(x)
+    pk.append(y)
+    return pk
+}
+
+/// Builds a `WebAuthnRegistrationResult` carrying the supplied credential id
+/// and an on-curve public key so createWallet's `extractPublicKeyFromRegistration`
+/// returns the key unchanged.
+func registrationResult(
+    credentialId: Data
+) -> WebAuthnRegistrationResult {
+    return WebAuthnRegistrationResult(
+        credentialId: credentialId,
+        publicKey: generatorPointPublicKey(),
+        attestationObject: Data(),
+        transports: ["internal"],
+        deviceType: "multiDevice",
+        backedUp: true
+    )
+}
+
+
+/// A completed ceremony has durable recovery data before cancellation stops the workflow.
+func assertCompletedRegistrationSurvivesCancellation(creatingWallet: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+    let script = MockSorobanServerScript()
+    MockSorobanServer.activate(script: script)
+    defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+    let fixture = try OZCancellationKitFixture()
+    if !creatingWallet { fixture.kit.setConnectedState(credentialId: "old", contractId: OZCancellationFixture.contract) }
+    let registration = registrationResult(credentialId: Data("new".utf8))
+    fixture.provider.enqueueRegister(registration)
+    fixture.provider.onRegister = { cancelCurrentTask() }
+    let events = WalletEventRecorder(emitter: fixture.kit.events)
+    await assertThrowsCancellationError(file: file, line: line) {
+        if creatingWallet { _ = try await fixture.kit.walletOperations.createWallet(userName: "new wallet", autoSubmit: true) }
+        else { _ = try await fixture.kit.signerManager.addNewPasskeySigner(contextRuleId: 0, userName: "new signer") }
+    }
+    let stored = try await fixture.backing.get(credentialId: registration.credentialId.base64URLEncodedString())
+    let credential = try XCTUnwrap(stored, file: file, line: line)
+    let expectedContract = creatingWallet ? try SmartAccountUtils.deriveContractAddress(credentialId: registration.credentialId,
+        deployerPublicKey: fixture.deployer.accountId, networkPassphrase: Network.testnet.passphrase) : OZCancellationFixture.contract
+    XCTAssertEqual(credential.contractId, expectedContract, file: file, line: line)
+    XCTAssertEqual(credential.publicKey, registration.publicKey, file: file, line: line)
+    XCTAssertEqual(credential.deploymentStatus, .pending, file: file, line: line)
+    XCTAssertNil(credential.deploymentError, file: file, line: line)
+    XCTAssertFalse(credential.isPrimary, file: file, line: line)
+    XCTAssertEqual(credential.transports, registration.transports, file: file, line: line)
+    XCTAssertEqual(credential.deviceType, registration.deviceType, file: file, line: line)
+    XCTAssertEqual(credential.backedUp, registration.backedUp, file: file, line: line)
+    XCTAssertEqual(fixture.provider.registerCalls.count, 1, file: file, line: line)
+    XCTAssertEqual(script.getLedgerEntriesCallCount, 0, file: file, line: line)
+    XCTAssertEqual(script.simulateCallCount, 0, file: file, line: line)
+    XCTAssertEqual(script.sendCallCount, 0, file: file, line: line)
+    XCTAssertFalse(events.allEvents.contains { if case .transactionSubmitted = $0 { return true }; return false }, file: file, line: line)
+    XCTAssertEqual(fixture.kit.contractId, creatingWallet ? nil : OZCancellationFixture.contract, file: file, line: line)
+    await fixture.kit.close()
+}

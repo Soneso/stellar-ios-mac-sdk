@@ -10,6 +10,34 @@ import XCTest
 
 final class OZExternalSignerManagerTests: XCTestCase {
 
+    func test_cancellationBoundary_table() async throws {
+        let wallet = FakeExternalWalletAdapter()
+        wallet.onOperation = { cancelCurrentTask() }
+        let ed25519 = FakeEd25519SignerAdapter(canSign: true)
+        ed25519.onSign = { cancelCurrentTask() }
+        let manager = OZExternalSignerManager(networkPassphrase: Network.testnet.passphrase,
+                                               walletAdapter: wallet, ed25519Adapter: ed25519)
+        let keypair = try newKeypair()
+        let secret = try XCTUnwrap(keypair.secretSeed)
+        let account = keypair.accountId
+        wallet.preset(wallet: OZConnectedWallet(address: account, walletId: "cancel", walletName: "cancel"))
+        let contract = OZCancellationFixture.contract
+        await assertCancelledCalls([
+            ("addFromSecret", { cancelCurrentTask(); _ = try await manager.addFromSecret(secretKey: secret) }),
+            ("addEd25519FromRawKey", { cancelCurrentTask(); _ = try await manager.addEd25519FromRawKey(secretKeyBytes: Data(repeating: 1, count: 32), verifierAddress: contract) }),
+            ("signAuthEntry", { _ = try await manager.signAuthEntry(address: account, authEntry: "AA==") }),
+            ("signEd25519AuthDigest", { _ = try await manager.signEd25519AuthDigest(verifierAddress: contract, publicKey: Data(repeating: 1, count: 32), authDigest: Data(repeating: 2, count: 32)) }),
+            ("remove", { try await manager.remove(address: account) }),
+            ("removeAll", { try await manager.removeAll() })
+        ])
+        let signers = await manager.getAll()
+        XCTAssertTrue(signers.isEmpty)
+        XCTAssertEqual(wallet.signAuthCallCount, 1)
+        XCTAssertEqual(wallet.disconnectByAddressCalls, [account])
+        XCTAssertEqual(wallet.disconnectCallCount, 1)
+    }
+
+
     // ========================================================================
     // Constants
     // ========================================================================
@@ -1330,6 +1358,7 @@ final class OZExternalSignerManagerTests: XCTestCase {
 private final class FakeEd25519SignerAdapter: OZExternalEd25519SignerAdapter, @unchecked Sendable {
 
     private let canSignResult: Bool
+    var onSign: (@Sendable () -> Void)?
 
     init(canSign: Bool) {
         self.canSignResult = canSign
@@ -1340,6 +1369,7 @@ private final class FakeEd25519SignerAdapter: OZExternalEd25519SignerAdapter, @u
     }
 
     func signAuthDigest(authDigest: Data, publicKey: Data) async throws -> Data {
+        onSign?()
         return Data(repeating: 0x00, count: 64)
     }
 }
@@ -1390,6 +1420,7 @@ private final class FakeExternalWalletAdapter: OZExternalWalletAdapter, @uncheck
     var nextConnect: OZConnectedWallet?
     var nextSignAuthResult: OZSignAuthEntryResult?
     var signAuthError: Error?
+    var onOperation: (@Sendable () -> Void)?
 
     private(set) var connectCallCount = 0
     private(set) var disconnectCallCount = 0
@@ -1420,6 +1451,7 @@ private final class FakeExternalWalletAdapter: OZExternalWalletAdapter, @uncheck
     }
 
     func disconnect() async throws {
+        onOperation?()
         // why: production adapters drop their per-wallet state when the kit
         // calls disconnect(); the fake mirrors that contract so `hasSigners()`
         // and `getConnectedWallets()` observe the cleared state immediately.
@@ -1430,6 +1462,7 @@ private final class FakeExternalWalletAdapter: OZExternalWalletAdapter, @uncheck
     }
 
     func disconnectByAddress(address: String) async throws {
+        onOperation?()
         queue.sync {
             disconnectByAddressCalls.append(address)
             presetWallets.removeValue(forKey: address)
@@ -1440,6 +1473,7 @@ private final class FakeExternalWalletAdapter: OZExternalWalletAdapter, @uncheck
         preimageXdr: String,
         options: OZSignAuthEntryOptions?
     ) async throws -> OZSignAuthEntryResult {
+        onOperation?()
         let snapshot: (Error?, OZSignAuthEntryResult?) = queue.sync {
             signAuthCallCount += 1
             lastSignAuthInvocation = SignAuthInvocation(preimageXdr: preimageXdr, options: options)

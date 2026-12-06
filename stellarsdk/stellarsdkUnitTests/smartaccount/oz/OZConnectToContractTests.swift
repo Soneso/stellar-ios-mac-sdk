@@ -17,6 +17,36 @@ import XCTest
 
 final class OZConnectToContractTests: XCTestCase {
 
+    func test_connectToContract_cancellation_preservesPreviousConnection() async throws {
+        for cancelAtRead in [true, false] {
+            let server: SorobanServer = cancelAtRead ? CancellingSorobanServer(cancelPoint: .contractInstanceRead)
+                : MockSorobanServer.makeMockedSorobanServer()
+            let fixture = try OZCancellationKitFixture(server: server)
+            let contract = OZCancellationFixture.contract
+            let previous = OZCancellationFixture.target
+            try script.setWalletInstanceResponse(contractId: contract)
+            fixture.kit.setConnectedState(credentialId: "old", contractId: previous)
+            let session = OZStoredSession(credentialId: "old", contractId: previous, connectedAt: 0, expiresAt: .max)
+            try await fixture.backing.saveSession(session)
+            let clears = LockedBox(0)
+            fixture.storage.onOperation = { operation in
+                if operation == "clearSession" {
+                    clears.modify { $0 += 1 }
+                    if !cancelAtRead { cancelCurrentTask() }
+                }
+            }
+            let events = WalletEventRecorder(emitter: fixture.kit.events)
+            await assertThrowsCancellationError { try await fixture.kit.walletOperations.connectToContract(contractId: contract) }
+            XCTAssertEqual(fixture.kit.contractId, previous)
+            let stored = try await fixture.backing.getSession()
+            XCTAssertEqual(stored, cancelAtRead ? session : nil)
+            XCTAssertEqual(clears.get(), cancelAtRead ? 0 : 1)
+            XCTAssertFalse(events.allEvents.contains { if case .walletConnectedHeadless = $0 { return true }; return false })
+            await fixture.kit.close()
+        }
+    }
+
+
     // MARK: - Constants
 
     private let contractA =

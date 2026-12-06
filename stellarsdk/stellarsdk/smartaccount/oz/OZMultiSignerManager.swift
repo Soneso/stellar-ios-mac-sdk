@@ -39,6 +39,10 @@ import Security
 ///     selectedSigners: [.passkey(credentialId: id, credentialIdBytes: idBytes, keyData: key)]
 /// )
 /// ```
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// A transaction already submitted stays submitted; the `transactionSubmitted` event
+/// carries its hash even if the call subsequently ends with cancellation.
 // non-final to allow internal test subclassing in the unit-test target.
 public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
 
@@ -116,6 +120,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         try requireStellarAddress(recipient, fieldName: "recipient")
@@ -202,6 +207,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         return try await multiSignerContractCallWithIntent(
             target: target,
             targetFn: targetFn,
@@ -249,6 +255,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         return try await multiSignerContractCallWithIntent(
             target: target,
             targetFn: targetFn,
@@ -326,6 +333,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
         try validateContractCallArgs(
             target: target,
@@ -429,6 +437,18 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     }
 
     internal func submitWithMultipleSignersWithIntent(
+        hostFunction: HostFunctionXDR,
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
+    ) async throws -> OZTransactionResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performSubmitWithMultipleSignersWithIntent(hostFunction: hostFunction, selectedSigners: selectedSigners, forceMethod: forceMethod, resolveContextRuleIds: resolveContextRuleIds, mutationIntent: mutationIntent)
+        }
+    }
+
+    private func performSubmitWithMultipleSignersWithIntent(
         hostFunction: HostFunctionXDR,
         selectedSigners: [OZSelectedSigner],
         forceMethod: OZSubmissionMethod?,
@@ -598,10 +618,10 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
 
         // Step 4f: best-effort lastUsedAt update for every passkey credential
         // that participated. The credential manager's storage write is a
-        // tracking concern and must never block submission — wrap each call
-        // in a do/catch so a storage failure does not derail the result.
+        // tracking concern; storage failures do not block an active caller's submission.
         for signer in selectedSigners {
             if case .passkey(let credentialId, _, _, _) = signer {
+                try Task.checkCancellation()
                 do {
                     try await kit.credentialManagerProtocol.updateLastUsed(credentialId: credentialId)
                 } catch {
@@ -888,15 +908,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
                     allowCredentials: allowCredentials
                 )
             } catch let error as WebAuthnException {
-                // why: per-signer human numbering uses 1-based indices so a
-                // non-developer caller can correlate the prompt order with
-                // the failure message.
-                throw WebAuthnException.authenticationFailed(
-                    reason: "WebAuthn authentication failed for passkey signer " +
-                        "\(signerIndex + 1)/\(selectedSigners.count): " +
-                        (SmartAccountException.messageOf(error) ?? "unknown"),
-                    cause: error
-                )
+                throw error
             } catch {
                 throw WebAuthnException.authenticationFailed(
                     reason: "WebAuthn authentication failed for passkey signer " +

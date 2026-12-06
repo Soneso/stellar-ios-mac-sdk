@@ -27,6 +27,37 @@ import XCTest
 /// the configuration-error surfacing for the multi-signer path.
 final class OZContextRuleManagerTests: XCTestCase {
 
+    func test_cancellationBoundary_table() async throws {
+        let fixture = try OZCancellationFixture()
+        let kit = fixture.kit
+        let account = OZCancellationFixture.account
+        let signer = try OZDelegatedSigner(address: account)
+        let manager = OZContextRuleManager(kit: kit)
+        await assertCancelledCalls([
+            ("addContextRule", { _ = try await manager.addContextRule(contextType: .defaultRule, name: "cancel", signers: [signer]) }),
+            ("getContextRule", { _ = try await manager.getContextRule(id: 0) }),
+            ("getContextRulesCount", { _ = try await manager.getContextRulesCount() }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("getAllContextRules", { _ = try await manager.getAllContextRules(maxScanId: 1) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("listContextRules", { _ = try await manager.listContextRules(maxScanId: 1) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("updateName", { _ = try await manager.updateName(id: 0, name: "cancel") }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("updateValidUntil", { _ = try await manager.updateValidUntil(id: 0, validUntil: nil) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("removeContextRule", { _ = try await manager.removeContextRule(id: 0) })
+        ])
+        try await fixture.assertNoWrites()
+        // Entry checks must win over the disconnected-kit error.
+        kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("updateName disconnected", { _ = try await manager.updateName(id: 0, name: "cancel") }),
+            ("updateValidUntil disconnected", { _ = try await manager.updateValidUntil(id: 0, validUntil: nil) }),
+            ("removeContextRule disconnected", { _ = try await manager.removeContextRule(id: 0) })
+        ], onEntry: true)
+    }
+
     // MARK: - Fixtures
 
     private let validContractAddress =
@@ -427,28 +458,21 @@ final class OZContextRuleManagerTests: XCTestCase {
     // Task cancellation propagation
     // ========================================================================
 
-    /// `getAllContextRules` walks the contract's rule identifiers in a loop.
-    /// Cancelling the parent task must short-circuit the scan rather than
-    /// silently completing the network sweep. The mock kit points at a
-    /// non-routable RPC port so the underlying simulation would otherwise
-    /// block on the connection-refused retry path.
+    /// Cancellation on entry stops the rule scan before the first RPC.
     func test_getAllContextRules_cancellation_propagatesCancellationError() async throws {
         let (_, manager) = try connectedKit()
 
         let task = Task { [manager] in
+            cancelCurrentTask()
             return try await manager.getAllContextRules()
         }
-        task.cancel()
 
         do {
             _ = try await task.value
-            XCTFail("expected cancellation or transport error before scan completes")
+            XCTFail("expected CancellationError")
         } catch is CancellationError {
-            // Expected: the scan loop's `Task.checkCancellation` fired.
         } catch {
-            // Acceptable alternative: the awaited RPC failed before the
-            // cancellation checkpoint observed. Any thrown error proves the
-            // pipeline did not return a populated rule list.
+            XCTFail("expected CancellationError, got \(error)")
         }
     }
 

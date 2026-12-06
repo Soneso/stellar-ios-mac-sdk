@@ -65,6 +65,17 @@ internal protocol OZCredentialManagerProtocol: AnyObject, Sendable {
         backedUp: Bool?
     ) async throws -> OZStoredCredential
 
+    /// Saves a completed ceremony without checking the caller's cancellation.
+    func createPendingCredentialUnchecked(
+        credentialId: String,
+        publicKey: Data,
+        contractId: String,
+        nickname: String?,
+        transports: [String]?,
+        deviceType: String?,
+        backedUp: Bool?
+    ) async throws -> OZStoredCredential
+
     /// Fetches a previously stored credential by identifier.
     ///
     /// - Parameter credentialId: Base64URL-encoded credential identifier.

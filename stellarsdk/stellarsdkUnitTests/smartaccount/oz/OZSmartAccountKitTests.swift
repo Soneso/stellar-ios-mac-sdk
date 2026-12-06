@@ -74,6 +74,46 @@ private final class TestHolder<Element>: @unchecked Sendable {
 
 final class OZSmartAccountKitTests: XCTestCase {
 
+    func test_cancellationBoundary_table() async throws {
+        let backing = OZInMemoryStorageAdapter()
+        let storage = ObservingSessionStorageAdapter(backing: backing)
+        storage.onOperation = { _ in cancelCurrentTask() }
+        let kit = OZSmartAccountKit.create(config: try makeConfig(storage: storage))
+        _ = try await kit.getDeployer() // Exercise the cached fast path below.
+        let events = TestRecorder<OZSmartAccountEvent>()
+        _ = kit.events.addListener { events.append($0) }
+        kit.setConnectedState(credentialId: testCredentialId, contractId: testContractId)
+        await assertCancelledCalls([
+            ("disconnect", { try await kit.disconnect() }),
+            ("getDeployer", { cancelCurrentTask(); _ = try await kit.getDeployer() })
+        ])
+        XCTAssertFalse(kit.isConnected, "The disconnect already started before storage cancelled it")
+        XCTAssertEqual(events.count, 1, "A completed disconnect keeps its event")
+        await kit.close()
+    }
+
+    func test_disconnect_cancelledOnEntry_keepsConnectionAndSession() async throws {
+        let backing = OZInMemoryStorageAdapter()
+        let storage = ObservingSessionStorageAdapter(backing: backing)
+        let clears = TestCounter()
+        storage.onOperation = { if $0 == "clearSession" { clears.increment() } }
+        let kit = OZSmartAccountKit.create(config: try makeConfig(storage: storage))
+        kit.setConnectedState(credentialId: testCredentialId, contractId: testContractId)
+        let session = OZStoredSession(credentialId: testCredentialId, contractId: testContractId,
+                                      connectedAt: 0, expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 60_000)
+        try await backing.saveSession(session)
+        let events = TestRecorder<OZSmartAccountEvent>()
+        _ = kit.events.addListener { events.append($0) }
+        await assertCancelledCalls([("disconnect", { try await kit.disconnect() })], onEntry: true)
+        XCTAssertEqual(clears.value, 0)
+        XCTAssertEqual(kit.contractId, testContractId)
+        let stored = try await backing.getSession()
+        XCTAssertEqual(stored, session)
+        XCTAssertEqual(events.count, 0)
+        await kit.close()
+    }
+
+
     // MARK: - Test fixtures
 
     private let validRpcUrl = "https://soroban-testnet.stellar.org"

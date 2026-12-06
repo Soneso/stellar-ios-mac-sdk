@@ -91,6 +91,11 @@ public typealias OZResolveContextRuleIds = @Sendable (
 ///
 /// Instances are constructed by ``OZSmartAccountKit`` and accessed through
 /// `kit.transactionOperations`.
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// A transaction already submitted stays submitted; the `transactionSubmitted` event
+/// carries its hash even if the call subsequently ends with cancellation.
+/// `fundWallet` emits no such event and may have funded the wallet when its call is cancelled.
 public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendable {
 
     // MARK: - Stored properties
@@ -141,6 +146,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
         try requireStellarAddress(recipient, fieldName: "recipient")
         if recipient == connected.contractId {
@@ -192,6 +198,12 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   a valid contract address; ``SmartAccountTransactionException`` when the
     ///   simulation fails or the contract does not return a valid `u32` value.
     public func fetchTokenDecimals(tokenContract: String) async throws -> Int {
+        return try await endingCancelledCallAsCancellation {
+            try await performFetchTokenDecimals(tokenContract: tokenContract)
+        }
+    }
+
+    private func performFetchTokenDecimals(tokenContract: String) async throws -> Int {
         try requireContractAddress(tokenContract, fieldName: "tokenContract")
 
         let invokeArgs = InvokeContractArgsXDR(
@@ -239,6 +251,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         return try await contractCallWithIntent(
             target: target,
             targetFn: targetFn,
@@ -280,6 +293,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         return try await contractCallWithIntent(
             target: target,
             targetFn: targetFn,
@@ -342,6 +356,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         try requireContractAddress(target, fieldName: "target")
@@ -432,6 +447,18 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         resolveContextRuleIds: OZResolveContextRuleIds?,
         mutationIntent: OZMutationIntent
     ) async throws -> OZTransactionResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performSubmitWithIntent(hostFunction: hostFunction, auth: auth, forceMethod: forceMethod, resolveContextRuleIds: resolveContextRuleIds, mutationIntent: mutationIntent)
+        }
+    }
+
+    private func performSubmitWithIntent(
+        hostFunction: HostFunctionXDR,
+        auth: [SorobanAuthorizationEntryXDR],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
+    ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
         // why: a headless connection carries no passkey credential
         // (credentialId == nil) and is operable only through the multi-signer /
@@ -474,10 +501,13 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
 
         if !signedAuthEntries.isEmpty {
+            try Task.checkCancellation()
             do {
                 try await kit.credentialManagerProtocol.updateLastUsed(
                     credentialId: credentialId
                 )
+            } catch let error as CancellationError where Task.isCancelled {
+                throw error
             } catch {
                 // best-effort; the credential update is non-critical
             }
@@ -659,6 +689,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 transports: stored?.transports
             )
             let authResult: WebAuthnAuthenticationResult
+            // Rule resolution can cancel the caller before this entry is signed.
+            try Task.checkCancellation()
             do {
                 authResult = try await webauthnProvider.authenticate(
                     challenge: authDigest,
@@ -807,6 +839,15 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     public func fundWallet(
         nativeTokenContract: String,
         forceMethod: OZSubmissionMethod? = nil
+    ) async throws -> String {
+        return try await endingCancelledCallAsCancellation {
+            try await performFundWallet(nativeTokenContract: nativeTokenContract, forceMethod: forceMethod)
+        }
+    }
+
+    private func performFundWallet(
+        nativeTokenContract: String,
+        forceMethod: OZSubmissionMethod?
     ) async throws -> String {
         let connected = try kit.requireConnected()
         try requireContractAddress(

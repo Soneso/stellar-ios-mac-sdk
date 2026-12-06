@@ -10,6 +10,69 @@ import XCTest
 
 final class OZTransactionOperationsTests: XCTestCase {
 
+    func test_submit_cancelledLastUsedUpdate_stopsBeforeWriteOrSubmission() async throws {
+        try await assertCancelledLastUsedUpdate(multipleSigners: false)
+    }
+
+
+    func test_submit_cancelledDuringRuleResolution_doesNotPrompt() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        let fixture = try OZCancellationKitFixture()
+        let hostFunction = try await fixture.prepareSigning(script: script)
+        await assertThrowsCancellationError {
+            try await fixture.kit.transactionOperations.submit(hostFunction: hostFunction, auth: [],
+                resolveContextRuleIds: { _, _ in cancelCurrentTask(); return [0] })
+        }
+        XCTAssertTrue(fixture.provider.authenticateCalls.isEmpty)
+        await fixture.kit.close()
+    }
+
+
+    func test_submit_activeStorageCancellation_remainsBestEffort() async throws {
+        try await assertActiveLastUsedCancellationIsBestEffort(multipleSigners: false)
+    }
+
+    func test_cancellationBoundary_table() async throws {
+        URLProtocol.registerClass(MockURLProtocol.self)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return .success((response, Data()))
+        }
+        let fixture = try OZCancellationFixture()
+        let kit = fixture.kit
+        let target = OZCancellationFixture.target
+        let account = OZCancellationFixture.account
+        let hostFunction = HostFunctionXDR.invokeContract(InvokeContractArgsXDR(contractAddress: try SCAddressXDR(contractId: target), functionName: "noop", args: []))
+        let manager = OZTransactionOperations(kit: kit)
+        await assertCancelledCalls([
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("transfer", { _ = try await manager.transfer(tokenContract: target, recipient: account, amount: "1") }),
+            ("fetchTokenDecimals", { _ = try await manager.fetchTokenDecimals(tokenContract: target) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("contractCall", { _ = try await manager.contractCall(target: target, targetFn: "noop") }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("adminContractCall", { _ = try await manager.adminContractCall(target: target, targetFn: "noop") }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("executeAndSubmit", { _ = try await manager.executeAndSubmit(target: target, targetFn: "noop") }),
+            ("submit", { _ = try await manager.submit(hostFunction: hostFunction, auth: []) }),
+            ("fundWallet", { cancelCurrentTask(); _ = try await manager.fundWallet(nativeTokenContract: target) })
+        ])
+        await assertCancelledCalls([
+            ("transfer validation", { _ = try await manager.transfer(tokenContract: target, recipient: "invalid", amount: "1") })
+        ], onEntry: true)
+        try await fixture.assertNoWrites()
+        // Entry checks must win over the disconnected-kit error.
+        kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("contractCall disconnected", { _ = try await manager.contractCall(target: target, targetFn: "noop") }),
+            ("adminContractCall disconnected", { _ = try await manager.adminContractCall(target: target, targetFn: "noop") }),
+            ("executeAndSubmit disconnected", { _ = try await manager.executeAndSubmit(target: target, targetFn: "noop") })
+        ], onEntry: true)
+    }
+
     // MARK: - Fixtures
 
     private let validContractAddress =

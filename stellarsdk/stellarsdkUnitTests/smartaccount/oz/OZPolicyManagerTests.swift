@@ -23,6 +23,45 @@ import XCTest
 /// preparation, validation, and routing decisions.
 final class OZPolicyManagerTests: XCTestCase {
 
+    func test_cancellationBoundary_table() async throws {
+        let fixture = try OZCancellationFixture()
+        let kit = fixture.kit
+        let target = OZCancellationFixture.target
+        let account = OZCancellationFixture.account
+        let signer = try OZDelegatedSigner(address: account)
+        let manager = OZPolicyManager(kit: kit, contextRuleParser: OZContextRuleManager(kit: kit))
+        await assertCancelledCalls([
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addSimpleThreshold", { _ = try await manager.addSimpleThreshold(contextRuleId: 0, policyAddress: target, threshold: 1) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addWeightedThreshold", { _ = try await manager.addWeightedThreshold(contextRuleId: 0, policyAddress: target, signerWeights: [OZSignerWeightEntry(signer: signer, weight: 1)], threshold: 1) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addSpendingLimit", { _ = try await manager.addSpendingLimit(contextRuleId: 0, policyAddress: target, spendingLimit: "1", periodLedgers: 1) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("removePolicy", { _ = try await manager.removePolicy(contextRuleId: 0, policyId: 1) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("removePolicyByAddress", { _ = try await manager.removePolicyByAddress(contextRuleId: 0, policyAddress: target) }),
+            ("addWeightedThreshold cancelled encoding", { _ = try await manager.addWeightedThreshold(contextRuleId: 0, policyAddress: target,
+                signerWeights: [OZSignerWeightEntry(signer: PolicyThrowingSigner(cancelOnEncode: true), weight: 1)], threshold: 1) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addPolicy", { _ = try await manager.addPolicy(contextRuleId: 0, policyAddress: target, installParams: .void) })
+        ])
+        await assertCancelledCalls([
+            ("addSimpleThreshold validation", { _ = try await manager.addSimpleThreshold(contextRuleId: 0, policyAddress: target, threshold: 0) }),
+            ("addWeightedThreshold validation", { _ = try await manager.addWeightedThreshold(contextRuleId: 0, policyAddress: target, signerWeights: [], threshold: 1) }),
+            ("addSpendingLimit validation", { _ = try await manager.addSpendingLimit(contextRuleId: 0, policyAddress: target, spendingLimit: "invalid", periodLedgers: 1) }),
+            ("removePolicyByAddress validation", { _ = try await manager.removePolicyByAddress(contextRuleId: 0, policyAddress: "invalid") })
+        ], onEntry: true)
+        try await fixture.assertNoWrites()
+        // Entry checks must win over the disconnected-kit error.
+        kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("removePolicy disconnected", { _ = try await manager.removePolicy(contextRuleId: 0, policyId: 1) }),
+            ("addPolicy disconnected", { _ = try await manager.addPolicy(contextRuleId: 0, policyAddress: target, installParams: .void) })
+        ], onEntry: true)
+    }
+
+
     private let validAddr1 = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7"
     private let validAddr2 = "GBGWONUYEPTSADFMLRQSPRAPTWMGX5PMQXXHGSBVRF2KLUNVZT57SLVW"
     private let validAddr3 = "GB33CUURS5XLLECMLSE2EMMDJBMZSVF27BW6PLS53OFTJMP46CZH3CVG"
@@ -1371,8 +1410,10 @@ final class OZPolicyManagerTests: XCTestCase {
 private struct PolicyThrowingSigner: OZSmartAccountSigner {
 
     static let thrownReason = "synthetic-encode-failure"
+    var cancelOnEncode = false
 
     func toScVal() throws -> SCValXDR {
+        if cancelOnEncode { cancelCurrentTask() }
         throw SmartAccountValidationException.invalidInput(
             field: "signer",
             reason: PolicyThrowingSigner.thrownReason

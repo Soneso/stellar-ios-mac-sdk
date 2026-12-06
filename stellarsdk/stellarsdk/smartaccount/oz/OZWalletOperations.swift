@@ -243,6 +243,8 @@ public struct OZConnectWalletOptions: Sendable, Equatable, Hashable {
 ///
 /// Instances are constructed by ``OZSmartAccountKit`` and accessed through
 /// `kit.walletOperations`.
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
 public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
     // MARK: - Stored properties
@@ -346,6 +348,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         // so an invalid policy config never orphans a freshly created credential.
         let effectivePolicies = policies ?? kit.config.defaultPolicies
         try requireValidPolicies(effectivePolicies)
+        // Resolve the deployer before registration so cancellation cannot discard a completed ceremony.
+        let deployer = try await kit.getDeployer()
 
         let challengeData = try OZWalletOperations.secureRandomData(count: 32)
         let userIdData = try OZWalletOperations.secureRandomData(count: 32)
@@ -360,8 +364,6 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 userName: userName
             )
         } catch let error as WebAuthnException {
-            throw error
-        } catch let error as CancellationError {
             throw error
         } catch {
             throw WebAuthnException.registrationFailed(
@@ -386,7 +388,6 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
-        let deployer = try await kit.getDeployer()
         let contractId: String
         do {
             contractId = try SmartAccountUtils.deriveContractAddress(
@@ -409,7 +410,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
         let credential: OZStoredCredential
         do {
-            credential = try await credentialManager.createPendingCredential(
+            credential = try await credentialManager.createPendingCredentialUnchecked(
                 credentialId: credentialIdBase64url,
                 publicKey: publicKey,
                 contractId: contractId,
@@ -654,6 +655,14 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     public func connectWallet(
         options: OZConnectWalletOptions = OZConnectWalletOptions()
     ) async throws -> OZConnectWalletResult? {
+        return try await endingCancelledCallAsCancellation {
+            try await performConnectWallet(options: options)
+        }
+    }
+
+    private func performConnectWallet(
+        options: OZConnectWalletOptions
+    ) async throws -> OZConnectWalletResult? {
         if options.credentialId != nil || options.contractId != nil {
             return try await connectWithCredentials(
                 credentialId: options.credentialId,
@@ -691,6 +700,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                     // A wallet whose code is not accepted is treated like a
                     // missing one. The session is cleared and the caller sees
                     // the error on the next explicit connect.
+                    try Task.checkCancellation()
                     do {
                         try await kit.removeSessionIfFor(contractId: session.contractId)
                     } catch {}
@@ -705,6 +715,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                         credentialId: session.credentialId
                     )
                 )
+                // An expiration listener can cancel before session removal.
+                try Task.checkCancellation()
                 await safeClearSession()
             }
 
@@ -721,6 +733,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
         let challengeData = try OZWalletOperations.secureRandomData(count: 32)
         let authenticationResult: WebAuthnAuthenticationResult
+        // A preceding read can cancel the caller before this prompt.
+        try Task.checkCancellation()
         do {
             authenticationResult = try await webauthnProvider.authenticate(
                 challenge: challengeData,
@@ -838,20 +852,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             // best-effort
         }
 
-        kit.setConnectedState(
-            credentialId: credentialIdBase64url,
-            contractId: finalContractId
-        )
-        kit.events.emit(
-            .walletConnected(
-                contractId: finalContractId,
-                credentialId: credentialIdBase64url
-            )
-        )
-        try await saveSession(
-            credentialId: credentialIdBase64url,
-            contractId: finalContractId
-        )
+        try await connectAndSaveSession(credentialId: credentialIdBase64url, contractId: finalContractId)
 
         return .connected(
             credentialId: credentialIdBase64url,
@@ -894,6 +895,12 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///   code; ``SmartAccountTransactionException/SubmissionFailed`` for any RPC
     ///   failure of the existence check.
     public func connectToContract(contractId: String) async throws -> OZConnectToContractResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performConnectToContract(contractId: contractId)
+        }
+    }
+
+    private func performConnectToContract(contractId: String) async throws -> OZConnectToContractResult {
         try requireContractAddress(contractId, fieldName: "contractId")
 
         let instanceEntry = try await verifyContractExists(contractId: contractId)
@@ -902,8 +909,11 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         // Drop any pre-existing passkey session so a later silent
         // `connectWallet()` restore cannot resurrect a state that contradicts
         // the in-memory headless connection. Best-effort by design.
+        try Task.checkCancellation()
         await safeClearSession()
 
+        // Clearing the previous session can cancel the caller.
+        try Task.checkCancellation()
         kit.setConnectedState(
             credentialId: nil,
             contractId: contractId
@@ -932,6 +942,15 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     public func authenticatePasskey(
         challenge: Data? = nil,
         credentialIds: [String]? = nil
+    ) async throws -> OZAuthenticatePasskeyResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performAuthenticatePasskey(challenge: challenge, credentialIds: credentialIds)
+        }
+    }
+
+    private func performAuthenticatePasskey(
+        challenge: Data?,
+        credentialIds: [String]?
     ) async throws -> OZAuthenticatePasskeyResult {
         guard let webauthnProvider = kit.config.webauthnProvider else {
             throw WebAuthnException.notSupported(
@@ -968,6 +987,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         }
 
         let authenticationResult: WebAuthnAuthenticationResult
+        // A preceding read can cancel the caller before this prompt.
+        try Task.checkCancellation()
         do {
             authenticationResult = try await webauthnProvider.authenticate(
                 challenge: challengeData,
@@ -1258,21 +1279,6 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
     // MARK: - Private helpers
 
-    /// Runs `body` and ends the call as `CancellationError` when the task is cancelled.
-    private func endingCancelledCallAsCancellation<T>(
-        _ body: () async throws -> T
-    ) async throws -> T {
-        // Shared helpers turn a cancelled request into their own error or a normal return.
-        do {
-            let result = try await body()
-            try Task.checkCancellation()
-            return result
-        } catch {
-            try Task.checkCancellation()
-            throw error
-        }
-    }
-
     /// Passthrough to the kit's transaction-operations instance.
     private var transactionOperations: OZTransactionOperations {
         return kit.transactionOperations
@@ -1433,17 +1439,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             // best-effort
         }
 
-        kit.setConnectedState(
-            credentialId: credentialId,
-            contractId: finalContractId
-        )
-        kit.events.emit(
-            .walletConnected(
-                contractId: finalContractId,
-                credentialId: credentialId
-            )
-        )
-        try await saveSession(credentialId: credentialId, contractId: finalContractId)
+        try await connectAndSaveSession(credentialId: credentialId, contractId: finalContractId)
 
         return .connected(
             credentialId: credentialId,
@@ -1516,6 +1512,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 executable: executable
             )
         } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            try Task.checkCancellation()
             await kit.dropRefusedWallet(contractId: contractId)
             throw error
         }
@@ -1538,6 +1535,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 credentialId: credentialId
             )
         )
+        // A connection listener can cancel before session persistence.
+        try Task.checkCancellation()
         try await saveSession(
             credentialId: credentialId,
             contractId: contractId

@@ -10,6 +10,29 @@ import XCTest
 
 final class OZIndexerClientTests: XCTestCase {
 
+    func test_cancellationBoundary_table() async throws {
+        let client = try OZIndexerClient(indexerUrl: "https://mock-indexer.invalid", urlSession: makeMockSession())
+        defer { client.close() }
+        let contract = testContractId
+        let account = testAccountId
+        await assertCancelledCalls([
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("lookupByCredentialId", { _ = try await client.lookupByCredentialId(credentialId: "Y3JlZA") }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("lookupByAddress", { _ = try await client.lookupByAddress(address: account) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("getContract", { _ = try await client.getContract(contractId: contract) }),
+            ("getStats", { _ = try await client.getStats() })
+        ], onEntry: true)
+        // Entry checks must win over input validation.
+        await assertCancelledCalls([
+            ("lookupByCredentialId validation", { _ = try await client.lookupByCredentialId(credentialId: "!") }),
+            ("lookupByAddress validation", { _ = try await client.lookupByAddress(address: "invalid") }),
+            ("getContract validation", { _ = try await client.getContract(contractId: "invalid") })
+        ], onEntry: true)
+    }
+
+
     // Valid Stellar test addresses (56 characters with valid checksum).
     private let testAccountId = "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D"
     private let testContractId = "CA2LVQXQLGPWHV2QO5ENVAGWM2TYICRMWXW4UXBPVKV26WLKU2V3UTH5"

@@ -41,6 +41,8 @@ import Foundation
 /// print("Created wallet: \(wallet.contractId)")
 /// ```
 ///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// The nonthrowing `close` completes normally when the task is cancelled.
 public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendable {
 
     /// The configuration the kit was constructed with.
@@ -371,6 +373,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
         // between the read and the clear still loses it; smart-account-kit clears without a
         // comparison.
         if let session = try await storage.getSession(), session.contractId == contractId {
+            try Task.checkCancellation()
             try await storage.clearSession()
         }
     }
@@ -415,6 +418,12 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// Safe to call even when no wallet is connected. State is cleared under the lock before
     /// storage I/O and event emission so listeners see `isConnected == false` without deadlock.
     public func disconnect() async throws {
+        return try await endingCancelledCallAsCancellation {
+            try await performDisconnect()
+        }
+    }
+
+    private func performDisconnect() async throws {
         // NSLock cannot span an await; sync helper does the clear-and-snapshot transition.
         let contractIdToEmit = clearConnectedStateSnapshot()
 
@@ -514,6 +523,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     ///   fees when no relayer is configured.
     /// - Throws: ``SmartAccountConfigurationException/InvalidConfig`` when default deployer derivation fails.
     public func getDeployer() async throws -> KeyPair {
+        try Task.checkCancellation()
         // NSLock cannot span an await; reads and writes are delegated to sync helpers.
         if let cached = readCachedDeployer() {
             return cached

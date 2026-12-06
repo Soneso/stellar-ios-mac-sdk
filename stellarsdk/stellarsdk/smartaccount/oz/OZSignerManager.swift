@@ -78,6 +78,10 @@ public struct OZAddPasskeySignerResult: Sendable, Hashable {
 ///     address: "GA7QYNF7SOWQ..."
 /// )
 /// ```
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// A transaction already submitted stays submitted; the `transactionSubmitted` event
+/// carries its hash even if the call subsequently ends with cancellation.
 public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
 
     // MARK: - Stored properties
@@ -146,8 +150,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///    prompt). Failures from the provider are wrapped in
     ///    ``WebAuthnException/RegistrationFailed``.
     /// 4. Base64URL-encodes the credential id for local storage.
-    /// 5. Persists the new credential through
-    ///    ``OZCredentialManagerProtocol/createPendingCredential(credentialId:publicKey:contractId:nickname:transports:deviceType:backedUp:)``.
+    /// 5. Persists the completed registration as a pending credential, even if the task is cancelled.
     /// 6. Emits ``OZSmartAccountEvent/credentialCreated(credential:)``.
     /// 7. Adds the passkey signer on-chain by delegating to
     ///    ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)``.
@@ -183,6 +186,18 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZAddPasskeySignerResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performAddNewPasskeySigner(contextRuleId: contextRuleId, userName: userName, selectedSigners: selectedSigners, forceMethod: forceMethod, resolveContextRuleIds: resolveContextRuleIds)
+        }
+    }
+
+    private func performAddNewPasskeySigner(
+        contextRuleId: UInt32,
+        userName: String,
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?
+    ) async throws -> OZAddPasskeySignerResult {
         let connected = try kit.requireConnected()
 
         guard let webauthnProvider = webauthnProviderOverride ?? kit.config.webauthnProvider else {
@@ -215,19 +230,17 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
-        try Task.checkCancellation()
-
         let credentialIdBase64url = registrationResult.credentialId.base64URLEncodedString()
 
         // why: the signer-addition flow requires the canonical uncompressed
         // 65-byte public key (the on-chain verifier rejects any other shape),
         // so the raw `publicKey` bytes pass through unchanged here.
-        // `createPendingCredential` rejects wrong-length keys before persisting;
+        // The pending credential save rejects wrong-length keys before persisting;
         // `addPasskey` then rejects wrong-prefix keys after persisting.
         let credentialManager = credentialManagerOverride ?? kit.credentialManagerProtocol
         let credential: OZStoredCredential
         do {
-            credential = try await credentialManager.createPendingCredential(
+            credential = try await credentialManager.createPendingCredentialUnchecked(
                 credentialId: credentialIdBase64url,
                 publicKey: registrationResult.publicKey,
                 contractId: connected.contractId,
@@ -248,8 +261,6 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         }
 
         kit.events.emit(.credentialCreated(credential: credential))
-
-        try Task.checkCancellation()
 
         let transactionResult = try await addPasskey(
             contextRuleId: contextRuleId,
@@ -304,6 +315,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         _ = try kit.requireConnected()
 
         if publicKey.count != SmartAccountConstants.secp256r1PublicKeySize {
@@ -376,6 +388,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         _ = try kit.requireConnected()
 
         let signer = try OZDelegatedSigner(address: address)
@@ -420,6 +433,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         _ = try kit.requireConnected()
 
         let signer = try OZExternalSigner.ed25519(
@@ -470,6 +484,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         let hostFunction = try OZSignerManager.buildRemoveSignerFunction(
@@ -522,6 +537,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         _ = try kit.requireConnected()
 
         guard let parser = contextRuleParser else {
@@ -598,6 +614,18 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         selectedSigners: [OZSelectedSigner] = [],
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performAddSigner(contextRuleId: contextRuleId, signer: signer, selectedSigners: selectedSigners, forceMethod: forceMethod, resolveContextRuleIds: resolveContextRuleIds)
+        }
+    }
+
+    private func performAddSigner(
+        contextRuleId: UInt32,
+        signer: any OZSmartAccountSigner,
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
 

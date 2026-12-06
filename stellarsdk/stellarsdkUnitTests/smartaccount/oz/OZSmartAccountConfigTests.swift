@@ -10,6 +10,18 @@ import XCTest
 
 final class OZSmartAccountConfigTests: XCTestCase {
 
+    func test_cancellationBoundary_table() async throws {
+        let config = try OZSmartAccountConfig(
+            rpcUrl: validRpcUrl, networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash, webauthnVerifierAddress: validVerifier,
+            deployerKeypair: KeyPair.generateRandomKeyPair())
+        await assertCancelledCalls([
+            ("createDefaultDeployer", { _ = try await OZSmartAccountConfig.createDefaultDeployer() }),
+            ("effectiveDeployer", { _ = try await config.effectiveDeployer() })
+        ], onEntry: true)
+    }
+
+
     // MARK: - Test Fixtures
 
     private let validRpcUrl = "https://soroban-testnet.stellar.org"

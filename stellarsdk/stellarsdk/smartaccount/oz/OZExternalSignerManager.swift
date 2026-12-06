@@ -143,6 +143,10 @@ public struct OZExternalSignerInfo: Sendable, Codable, Equatable, Hashable {
 /// ```swift
 /// let address = try await manager.addFromSecret(secretKey: "SCZANGBA5YHT...")
 /// ```
+///
+/// Public async throwing calls and `addEd25519FromRawKey` end with `CancellationError`
+/// when the caller's task is cancelled. The nonthrowing `canSignFor`, `get`, `getAll`,
+/// `hasSigners` and `canSignEd25519For` keep their return values; `removeEd25519` completes normally.
 public actor OZExternalSignerManager {
 
     private let addressLogPrefixCount = 8
@@ -220,6 +224,12 @@ public actor OZExternalSignerManager {
     /// - Throws: ``SmartAccountSignerException/Invalid`` when the secret key is malformed
     ///           or keypair creation otherwise fails.
     public func addFromSecret(secretKey: String) async throws -> String {
+        return try await endingCancelledCallAsCancellation {
+            try await performAddFromSecret(secretKey: secretKey)
+        }
+    }
+
+    private func performAddFromSecret(secretKey: String) async throws -> String {
 
         let keypair: KeyPair
         do {
@@ -353,6 +363,15 @@ public actor OZExternalSignerManager {
         address: String,
         authEntry: String
     ) async throws -> OZSignAuthEntryResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performSignAuthEntry(address: address, authEntry: authEntry)
+        }
+    }
+
+    private func performSignAuthEntry(
+        address: String,
+        authEntry: String
+    ) async throws -> OZSignAuthEntryResult {
         if let refusal = muxedAuthAddressRefusal(strKey: address) {
             throw SmartAccountTransactionException.signingFailed(reason: refusal)
         }
@@ -465,6 +484,12 @@ public actor OZExternalSignerManager {
     /// - Parameter address: The G-address of the signer to remove.
     /// - Throws: Rethrows any error raised by the adapter.
     public func remove(address: String) async throws {
+        return try await endingCancelledCallAsCancellation {
+            try await performRemove(address: address)
+        }
+    }
+
+    private func performRemove(address: String) async throws {
 
         keypairSigners.removeValue(forKey: address)
 
@@ -475,6 +500,12 @@ public actor OZExternalSignerManager {
     /// keypairs, and disconnects all external wallets. Failures propagate to the
     /// caller.
     public func removeAll() async throws {
+        return try await endingCancelledCallAsCancellation {
+            try await performRemoveAll()
+        }
+    }
+
+    private func performRemoveAll() async throws {
 
         keypairSigners.removeAll()
         ed25519Signers.removeAll()
@@ -512,6 +543,7 @@ public actor OZExternalSignerManager {
     ///   contract strkey or when `secretKeyBytes` is not exactly 32 bytes;
     ///   ``SmartAccountSignerException/Invalid`` when keypair construction fails.
     public func addEd25519FromRawKey(secretKeyBytes: Data, verifierAddress: String) throws -> Data {
+        try Task.checkCancellation()
         if !verifierAddress.isValidContractId() {
             throw SmartAccountValidationException.invalidInput(
                 field: "verifierAddress",
@@ -582,6 +614,16 @@ public actor OZExternalSignerManager {
     /// - Throws: ``SmartAccountValidationException/InvalidInput`` when no signing source is registered;
     ///   ``SmartAccountTransactionException/SigningFailed`` when the adapter or in-memory keypair fails.
     public func signEd25519AuthDigest(
+        verifierAddress: String,
+        publicKey: Data,
+        authDigest: Data
+    ) async throws -> Data {
+        return try await endingCancelledCallAsCancellation {
+            try await performSignEd25519AuthDigest(verifierAddress: verifierAddress, publicKey: publicKey, authDigest: authDigest)
+        }
+    }
+
+    private func performSignEd25519AuthDigest(
         verifierAddress: String,
         publicKey: Data,
         authDigest: Data

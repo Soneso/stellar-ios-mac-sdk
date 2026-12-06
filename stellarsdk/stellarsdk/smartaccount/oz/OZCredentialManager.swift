@@ -78,6 +78,8 @@ public struct OZSyncResult: Sendable, Equatable, Hashable {
 /// // Delete a pending credential.
 /// try await manager.deleteCredential(credentialId: "base64url-id")
 /// ```
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
 public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked Sendable {
 
     // MARK: - Stored properties
@@ -141,6 +143,34 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         deviceType: String? = nil,
         backedUp: Bool? = nil
     ) async throws -> OZStoredCredential {
+        return try await endingCancelledCallAsCancellation {
+            try await performCreatePendingCredential(credentialId: credentialId, publicKey: publicKey, contractId: contractId, nickname: nickname, transports: transports, deviceType: deviceType, backedUp: backedUp, checkCancellation: true)
+        }
+    }
+
+    /// Saves a completed passkey ceremony before its caller observes cancellation.
+    internal func createPendingCredentialUnchecked(
+        credentialId: String,
+        publicKey: Data,
+        contractId: String,
+        nickname: String?,
+        transports: [String]?,
+        deviceType: String?,
+        backedUp: Bool?
+    ) async throws -> OZStoredCredential {
+        return try await performCreatePendingCredential(credentialId: credentialId, publicKey: publicKey, contractId: contractId, nickname: nickname, transports: transports, deviceType: deviceType, backedUp: backedUp, checkCancellation: false)
+    }
+
+    private func performCreatePendingCredential(
+        credentialId: String,
+        publicKey: Data,
+        contractId: String,
+        nickname: String?,
+        transports: [String]?,
+        deviceType: String?,
+        backedUp: Bool?,
+        checkCancellation: Bool
+    ) async throws -> OZStoredCredential {
         if publicKey.count != SmartAccountConstants.secp256r1PublicKeySize {
             throw SmartAccountValidationException.invalidInput(
                 field: "publicKey",
@@ -172,6 +202,8 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
             backedUp: backedUp
         )
 
+        // A completed ceremony must be saved even if its caller is cancelled.
+        if checkCancellation { try Task.checkCancellation() }
         do {
             try await storage.save(credential: credential)
         } catch let error as SmartAccountCredentialException {
@@ -213,6 +245,17 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         publicKey: Data,
         nickname: String? = nil,
         contractId: String? = nil
+    ) async throws -> OZStoredCredential {
+        return try await endingCancelledCallAsCancellation {
+            try await performSaveCredential(credentialId: credentialId, publicKey: publicKey, nickname: nickname, contractId: contractId)
+        }
+    }
+
+    private func performSaveCredential(
+        credentialId: String,
+        publicKey: Data,
+        nickname: String?,
+        contractId: String?
     ) async throws -> OZStoredCredential {
         if credentialId.isEmpty {
             throw SmartAccountValidationException.invalidInput(
@@ -273,6 +316,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///   - ``SmartAccountStorageException/ReadFailed`` when reading the credential fails.
     @discardableResult
     public func sync(credentialId: String) async throws -> Bool {
+        return try await endingCancelledCallAsCancellation {
+            try await performSync(credentialId: credentialId)
+        }
+    }
+
+    private func performSync(credentialId: String) async throws -> Bool {
         let credential: OZStoredCredential?
         do {
             credential = try await storage.get(credentialId: credentialId)
@@ -299,6 +348,8 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
 
         switch response {
         case .success:
+            // A completed lookup can cancel before local cleanup begins.
+            try Task.checkCancellation()
             do {
                 try await storage.delete(credentialId: credentialId)
             } catch {
@@ -330,6 +381,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     /// - Throws: ``SmartAccountStorageException/ReadFailed`` when reading the credential
     ///   set fails.
     public func syncAll() async throws -> OZSyncResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performSyncAll()
+        }
+    }
+
+    private func performSyncAll() async throws -> OZSyncResult {
         let all: [OZStoredCredential]
         do {
             all = try await storage.getAll()
@@ -390,6 +447,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///   - ``SmartAccountStorageException/ReadFailed`` when reading the credential fails.
     ///   - ``SmartAccountStorageException/WriteFailed`` when deletion fails.
     public func deleteCredential(credentialId: String) async throws {
+        return try await endingCancelledCallAsCancellation {
+            try await performDeleteCredential(credentialId: credentialId)
+        }
+    }
+
+    private func performDeleteCredential(credentialId: String) async throws {
         let credential: OZStoredCredential?
         do {
             credential = try await storage.get(credentialId: credentialId)
@@ -428,6 +491,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     /// - Returns: The ``OZStoredCredential`` when present, otherwise `nil`.
     /// - Throws: ``SmartAccountStorageException/ReadFailed`` when reading fails.
     public func getCredential(credentialId: String) async throws -> OZStoredCredential? {
+        return try await endingCancelledCallAsCancellation {
+            try await performGetCredential(credentialId: credentialId)
+        }
+    }
+
+    private func performGetCredential(credentialId: String) async throws -> OZStoredCredential? {
         do {
             return try await storage.get(credentialId: credentialId)
         } catch let error as SmartAccountStorageException {
@@ -443,6 +512,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     /// - Returns: Credentials whose `contractId` matches; empty when none match.
     /// - Throws: ``SmartAccountStorageException/ReadFailed`` when reading fails.
     public func getCredentialsByContract(contractId: String) async throws -> [OZStoredCredential] {
+        return try await endingCancelledCallAsCancellation {
+            try await performGetCredentialsByContract(contractId: contractId)
+        }
+    }
+
+    private func performGetCredentialsByContract(contractId: String) async throws -> [OZStoredCredential] {
         do {
             return try await storage.getByContract(contractId: contractId)
         } catch let error as SmartAccountStorageException {
@@ -458,6 +533,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     /// - Returns: All stored credentials (empty when no credentials exist).
     /// - Throws: ``SmartAccountStorageException/ReadFailed`` when reading fails.
     public func getAllCredentials() async throws -> [OZStoredCredential] {
+        return try await endingCancelledCallAsCancellation {
+            try await performGetAllCredentials()
+        }
+    }
+
+    private func performGetAllCredentials() async throws -> [OZStoredCredential] {
         do {
             return try await storage.getAll()
         } catch let error as SmartAccountStorageException {
@@ -479,6 +560,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///   credentials match).
     /// - Throws: ``SmartAccountStorageException/ReadFailed`` when reading fails.
     public func getForConnectedWallet() async throws -> [OZStoredCredential] {
+        try Task.checkCancellation()
         let state: ConnectedState
         do {
             state = try kit.requireConnected()
@@ -500,6 +582,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///   none match).
     /// - Throws: ``SmartAccountStorageException/ReadFailed`` when reading fails.
     public func getPendingCredentials() async throws -> [OZStoredCredential] {
+        return try await endingCancelledCallAsCancellation {
+            try await performGetPendingCredentials()
+        }
+    }
+
+    private func performGetPendingCredentials() async throws -> [OZStoredCredential] {
         let all: [OZStoredCredential]
         do {
             all = try await storage.getAll()
@@ -533,6 +621,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///   - ``SmartAccountCredentialException/NotFound`` when the credential does not exist.
     ///   - ``SmartAccountStorageException/WriteFailed`` when the update fails.
     public func updateNickname(credentialId: String, nickname: String?) async throws {
+        return try await endingCancelledCallAsCancellation {
+            try await performUpdateNickname(credentialId: credentialId, nickname: nickname)
+        }
+    }
+
+    private func performUpdateNickname(credentialId: String, nickname: String?) async throws {
         let update = OZStoredCredentialUpdate(nickname: nickname)
         try await updateCredential(credentialId: credentialId, updates: update)
     }
@@ -543,6 +637,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///
     /// - Throws: ``SmartAccountStorageException/WriteFailed`` when clearing fails.
     public func clearAll() async throws {
+        return try await endingCancelledCallAsCancellation {
+            try await performClearAll()
+        }
+    }
+
+    private func performClearAll() async throws {
         do {
             try await storage.clear()
         } catch let error as SmartAccountStorageException {
@@ -609,6 +709,8 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
             throw SmartAccountCredentialException.notFound(credentialId: credentialId)
         }
 
+        // The existence read can cancel before the update begins.
+        try Task.checkCancellation()
         do {
             try await storage.update(credentialId: credentialId, updates: updates)
         } catch let error as SmartAccountCredentialException {
@@ -661,6 +763,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         }
 
         for sibling in siblings where sibling.isPrimary && sibling.credentialId != credentialId {
+            try Task.checkCancellation()
             do {
                 try await storage.update(
                     credentialId: sibling.credentialId,
@@ -676,6 +779,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         }
 
         let update = OZStoredCredentialUpdate(isPrimary: true)
+        try Task.checkCancellation()
         do {
             try await storage.update(credentialId: credentialId, updates: update)
         } catch let error as SmartAccountCredentialException {
