@@ -1179,7 +1179,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         )
         if derivedContractId != contractId {
             throw SmartAccountCredentialException.invalid(
-                reason: "Stored credential '\(credentialId)' contractId (\(contractId)) does not match deterministically derived contractId (\(derivedContractId)); refusing to deploy against a divergent address."
+                reason: "Stored credential '\(credentialId)' contractId (\(SecretSeedRedaction.keyPositionText(contractId))) does not match deterministically derived contractId (\(derivedContractId)); refusing to deploy against a divergent address."
             )
         }
 

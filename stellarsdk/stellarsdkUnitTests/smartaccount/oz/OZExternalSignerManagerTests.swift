@@ -365,6 +365,35 @@ final class OZExternalSignerManagerTests: XCTestCase {
             XCTAssertEqual(error.code, .signerNotFound)
             XCTAssertTrue(error.message.contains(validAddress3))
         }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        let adapterError = SmartAccountTransactionException.signingFailed(reason: "adapter refused")
+        let ed25519 = OZExternalSignerManager(networkPassphrase: testNetworkPassphrase,
+            ed25519Adapter: ThrowingEd25519SignerAdapter(error: adapterError))
+        let wallet = FakeExternalWalletAdapter()
+        wallet.preset(wallet: OZConnectedWallet(address: seed, walletId: "test", walletName: "test"))
+        let walletManager = makeManager(walletAdapter: wallet)
+        let sites: [(String, SmartAccountException.Type, () async throws -> Void)] = [
+            ("missing", SmartAccountSignerException.NotFound.self, { _ = try await manager.signAuthEntry(address: seed, authEntry: "AA==") }),
+            ("invalid verifier", SmartAccountValidationException.InvalidInput.self, { _ = try await manager.addEd25519FromRawKey(secretKeyBytes: Data(count: 32), verifierAddress: seed) }),
+            ("missing ed25519", SmartAccountValidationException.InvalidInput.self, { _ = try await manager.signEd25519AuthDigest(verifierAddress: seed, publicKey: Data(count: 32), authDigest: Data(count: 32)) }),
+            ("ed25519 adapter", SmartAccountTransactionException.SigningFailed.self, { _ = try await ed25519.signEd25519AuthDigest(verifierAddress: seed, publicKey: Data(count: 32), authDigest: Data(count: 32)) }),
+            ("wallet adapter", SmartAccountTransactionException.SigningFailed.self, { wallet.signAuthError = adapterError; _ = try await walletManager.signAuthEntry(address: seed, authEntry: "AA==") }),
+            ("signature", SmartAccountTransactionException.SigningFailed.self, { wallet.signAuthError = nil; wallet.nextSignAuthResult = OZSignAuthEntryResult(signedAuthEntry: "!", signerAddress: seed); _ = try await walletManager.signAuthEntry(address: seed, authEntry: "AA==") }),
+            ("wallet address", SmartAccountTransactionException.SigningFailed.self, { wallet.nextSignAuthResult = OZSignAuthEntryResult(signedAuthEntry: "AA==", signerAddress: seed); _ = try await walletManager.signAuthEntry(address: seed, authEntry: "AA==") })
+        ]
+        for (site, expectedType, call) in sites {
+            do {
+                try await call()
+                XCTFail("Expected failure at \(site)")
+            } catch let error as SmartAccountException {
+                XCTAssertTrue(type(of: error) == expectedType, site)
+                XCTAssertFalse(error.message.contains(seed), site)
+                XCTAssertTrue(error.message.contains("a secret seed (S...)"), site)
+            } catch {
+                XCTFail("Unexpected error type at \(site)")
+            }
+        }
     }
 
     func test_signAuthEntry_keypairFirst_walletNotConsulted() async throws {

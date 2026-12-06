@@ -1141,13 +1141,16 @@ final class OZCredentialManagerTests: XCTestCase {
     /// `getCredentialsByContract` must wrap a non-SmartAccountStorageException read error
     /// (covers the generic catch branch, lines 454-456).
     func test_getCredentialsByContract_storageThrowsGenericError_wrapsInStorageException() async throws {
-        let throwingStorage = _GenericThrowingStorage(failMode: .readByContractGeneric)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        let manager = try _makeManagerWithCustomStorage(_GenericThrowingStorage(failMode: .readByContractGeneric))
         do {
-            _ = try await manager.getCredentialsByContract(contractId: contractA)
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected
+            _ = try await manager.getCredentialsByContract(contractId: seed)
+            XCTFail("Expected ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+        } catch {
+            XCTFail("Unexpected error type")
         }
     }
 

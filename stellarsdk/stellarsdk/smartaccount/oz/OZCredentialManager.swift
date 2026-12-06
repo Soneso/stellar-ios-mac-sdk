@@ -523,7 +523,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         } catch let error as SmartAccountStorageException {
             throw error
         } catch {
-            throw SmartAccountStorageException.readFailed(key: "contract:\(contractId)", cause: error)
+            throw SmartAccountStorageException.readFailed(key: "contract:\(SecretSeedRedaction.keyPositionText(contractId))", cause: error)
         }
     }
 

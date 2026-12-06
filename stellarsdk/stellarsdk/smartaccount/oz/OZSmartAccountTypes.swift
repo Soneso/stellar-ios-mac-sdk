@@ -71,7 +71,7 @@ public struct OZDelegatedSigner: OZSmartAccountSigner, Equatable, Hashable {
     public init(address: String) throws {
         if !address.isValidEd25519PublicKey() && !address.isValidContractId() {
             throw SmartAccountValidationException.invalidAddress(
-                address: "Address must be a valid Stellar address (G... or C...), got: \(address)"
+                address: "Address must be a valid Stellar address (G... or C...), got: \(SecretSeedRedaction.keyPositionText(address))"
             )
         }
         self.address = address
@@ -157,7 +157,7 @@ public struct OZExternalSigner: OZSmartAccountSigner, Equatable, Hashable {
         // directly without going through those paths.
         if !verifierAddress.isValidContractId() {
             throw SmartAccountValidationException.invalidAddress(
-                address: "Verifier address must be a valid contract address (C...), got: \(verifierAddress)"
+                address: "Verifier address must be a valid contract address (C...), got: \(SecretSeedRedaction.keyPositionText(verifierAddress))"
             )
         }
         if keyData.isEmpty {

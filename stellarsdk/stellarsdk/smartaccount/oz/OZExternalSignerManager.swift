@@ -396,7 +396,7 @@ public actor OZExternalSignerManager {
                 )
             } catch {
                 throw SmartAccountTransactionException.signingFailed(
-                    reason: "External wallet signing failed for \(address): \(describe(error))",
+                    reason: "External wallet signing failed for \(SecretSeedRedaction.keyPositionText(address)): \(describe(error))",
                     cause: error
                 )
             }
@@ -416,7 +416,7 @@ public actor OZExternalSignerManager {
             )
         }
 
-        throw SmartAccountSignerException.notFound(signerId: address)
+        throw SmartAccountSignerException.notFound(signerId: SecretSeedRedaction.keyPositionText(address))
     }
 
     /// Verifies an external-wallet adapter's signature against the supplied
@@ -439,7 +439,7 @@ public actor OZExternalSignerManager {
         }
         guard let signatureBytes = Data(base64Encoded: signatureBase64) else {
             throw SmartAccountTransactionException.signingFailed(
-                reason: "Wallet adapter returned non-base64 signature for \(expectedSignerAddress)"
+                reason: "Wallet adapter returned non-base64 signature for \(SecretSeedRedaction.keyPositionText(expectedSignerAddress))"
             )
         }
 
@@ -448,7 +448,7 @@ public actor OZExternalSignerManager {
             signerKeyPair = try KeyPair(accountId: expectedSignerAddress)
         } catch {
             throw SmartAccountTransactionException.signingFailed(
-                reason: "Failed to derive public key from wallet signer address \(expectedSignerAddress): \(describe(error))",
+                reason: "Failed to derive public key from wallet signer address \(SecretSeedRedaction.keyPositionText(expectedSignerAddress)): \(describe(error))",
                 cause: error
             )
         }
@@ -547,7 +547,7 @@ public actor OZExternalSignerManager {
         if !verifierAddress.isValidContractId() {
             throw SmartAccountValidationException.invalidInput(
                 field: "verifierAddress",
-                reason: "Ed25519 signer has an invalid verifier address (must be a C... contract strkey): \(verifierAddress)"
+                reason: "Ed25519 signer has an invalid verifier address (must be a C... contract strkey): \(SecretSeedRedaction.keyPositionText(verifierAddress))"
             )
         }
         guard secretKeyBytes.count == SmartAccountConstants.ed25519SecretSeedSize else {
@@ -635,7 +635,7 @@ public actor OZExternalSignerManager {
                 rawSignature = try await adapter.signAuthDigest(authDigest: authDigest, publicKey: publicKey)
             } catch {
                 throw SmartAccountTransactionException.signingFailed(
-                    reason: "Ed25519 adapter signing failed for verifier \(verifierAddress): \(SmartAccountException.messageOf(error) ?? "adapter signing failed")",
+                    reason: "Ed25519 adapter signing failed for verifier \(SecretSeedRedaction.keyPositionText(verifierAddress)): \(SmartAccountException.messageOf(error) ?? "adapter signing failed")",
                     cause: error
                 )
             }
@@ -645,10 +645,11 @@ public actor OZExternalSignerManager {
         // Snapshot the in-memory keypair from actor-isolated state (no await needed here).
         let storeKey = Ed25519SignerKey(verifierAddress: verifierAddress, publicKey: publicKey)
         guard let keypair = ed25519Signers[storeKey] else {
-            let prefix = String(verifierAddress.prefix(addressLogPrefixCount))
+            let verifierText = SecretSeedRedaction.seedKind(of: verifierAddress)
+                ?? (String(verifierAddress.prefix(addressLogPrefixCount)) + "...")
             throw SmartAccountValidationException.invalidInput(
                 field: "selectedSigners",
-                reason: "Ed25519 signer (verifier=\(prefix)...) has no signing source. " +
+                reason: "Ed25519 signer (verifier=\(verifierText)) has no signing source. " +
                     "Register a keypair via addEd25519FromRawKey(...), " +
                     "or supply an Ed25519 adapter via config.externalEd25519Adapter at kit construction."
             )

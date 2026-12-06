@@ -81,7 +81,7 @@ final class OZSmartAccountConfigTests: XCTestCase {
         }
     }
 
-    func testWebauthnVerifierAddress_startsWithGThrows() {
+    func testWebauthnVerifierAddress_startsWithGThrows() throws {
         let badAddress = "G" + String(repeating: "A", count: 55)
         XCTAssertThrowsError(
             try OZSmartAccountConfig(
@@ -92,6 +92,17 @@ final class OZSmartAccountConfigTests: XCTestCase {
             )
         ) { error in
             XCTAssertTrue(error is SmartAccountConfigurationException.InvalidConfig)
+        }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        do {
+            _ = try makeValidConfig(webauthnVerifierAddress: seed)
+            XCTFail("Expected InvalidConfig")
+        } catch let error as SmartAccountConfigurationException.InvalidConfig {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+        } catch {
+            XCTFail("Unexpected error type")
         }
     }
 

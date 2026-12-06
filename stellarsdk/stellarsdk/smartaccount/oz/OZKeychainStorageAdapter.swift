@@ -140,7 +140,7 @@ public final actor OZKeychainStorageAdapter: OZStorageAdapter {
             throw error
         } catch {
             throw SmartAccountStorageException.ReadFailed(
-                message: "Storage read failed for contract: \(contractId)",
+                message: "Storage read failed for contract: \(SecretSeedRedaction.keyPositionText(contractId))",
                 cause: error
             )
         }

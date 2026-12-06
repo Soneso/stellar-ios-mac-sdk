@@ -44,7 +44,7 @@ internal func requireContractAddress(_ address: String, fieldName: String) throw
 internal func requireStellarAddress(_ address: String, fieldName: String) throws {
     if !address.isValidEd25519PublicKey() && !address.isValidContractId() {
         throw SmartAccountValidationException.InvalidAddress(
-            message: "\(fieldName) must be a valid Stellar address (G... or C...), got: \(address)"
+            message: "\(fieldName) must be a valid Stellar address (G... or C...), got: \(SecretSeedRedaction.keyPositionText(address))"
         )
     }
 }

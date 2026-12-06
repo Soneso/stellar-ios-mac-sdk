@@ -30,11 +30,29 @@ final class OZBuildersTests: XCTestCase {
         XCTAssertEqual(contractAddress, address)
     }
 
-    func testCreateCallContractContext_invalidAddress_throws() {
+    func testCreateCallContractContext_invalidAddress_throws() throws {
         XCTAssertThrowsError(
             try OZBuilders.createCallContractContextType(contractAddress: "GABC...")
         ) { error in
             XCTAssertTrue(error is SmartAccountValidationException, "expected SmartAccountValidationException, got \(type(of: error))")
+        }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        let sites: [(String, SmartAccountException.Type, () throws -> Void)] = [
+            ("contract", SmartAccountValidationException.InvalidAddress.self, { _ = try OZContextRuleType.callContract(contractAddress: seed).toScVal() }),
+            ("owner", SmartAccountValidationException.InvalidAddress.self, { _ = try OZContextRuleType.createContractExternalRef(owner: seed, tag: "test").toScVal() })
+        ]
+        for (site, expectedType, call) in sites {
+            do {
+                try call()
+                XCTFail("Expected failure at \(site)")
+            } catch let error as SmartAccountException {
+                XCTAssertTrue(type(of: error) == expectedType, site)
+                XCTAssertFalse(error.message.contains(seed), site)
+                XCTAssertTrue(error.message.contains("a secret seed (S...)"), site)
+            } catch {
+                XCTFail("Unexpected error type at \(site)")
+            }
         }
     }
 

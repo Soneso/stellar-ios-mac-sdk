@@ -117,7 +117,7 @@ public enum OZContextRuleType: Sendable, Hashable {
                     .address(scAddress)
                 ])
             } catch {
-                throw SmartAccountValidationException.invalidAddress(address: contractAddress, cause: error)
+                throw SmartAccountValidationException.invalidAddress(address: SecretSeedRedaction.keyPositionText(contractAddress), cause: error)
             }
         case .createContract(let wasmHash):
             return .vec([
@@ -129,7 +129,7 @@ public enum OZContextRuleType: Sendable, Hashable {
             do {
                 ownerAddress = try SCAddressXDR.fromXdrJsonValue(.string(owner))
             } catch {
-                throw SmartAccountValidationException.invalidAddress(address: owner, cause: error)
+                throw SmartAccountValidationException.invalidAddress(address: SecretSeedRedaction.keyPositionText(owner), cause: error)
             }
             return .vec([
                 .symbol("CreateContractExternalRef"),

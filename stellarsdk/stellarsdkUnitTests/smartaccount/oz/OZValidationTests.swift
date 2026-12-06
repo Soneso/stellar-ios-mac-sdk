@@ -55,7 +55,7 @@ final class OZValidationTests: XCTestCase {
         XCTAssertNoThrow(try requireStellarAddress(validContractC, fieldName: "recipient"))
     }
 
-    func test_requireStellarAddress_muxedM_address_throwsInvalidAddress7001() {
+    func test_requireStellarAddress_muxedM_address_throwsInvalidAddress7001() throws {
         do {
             try requireStellarAddress(validMuxedM, fieldName: "recipient")
             XCTFail("expected SmartAccountValidationException.InvalidAddress to be thrown for M-address")
@@ -68,6 +68,17 @@ final class OZValidationTests: XCTestCase {
             )
         } catch {
             XCTFail("unexpected error type: \(error)")
+        }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        do {
+            try requireStellarAddress(seed, fieldName: "recipient")
+            XCTFail("Expected InvalidAddress")
+        } catch let error as SmartAccountValidationException.InvalidAddress {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+        } catch {
+            XCTFail("Unexpected error type")
         }
     }
 

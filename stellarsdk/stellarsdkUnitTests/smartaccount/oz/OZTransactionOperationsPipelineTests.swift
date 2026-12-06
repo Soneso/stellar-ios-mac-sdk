@@ -1195,16 +1195,27 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         }
     }
 
-    func test_contractInstanceLedgerKey_invalidContractId_throwsInvalidAddress() {
-        do {
-            _ = try OZTransactionOperations.contractInstanceLedgerKey(
-                contractId: "not-a-contract"
-            )
-            XCTFail("expected SmartAccountValidationException.InvalidAddress")
-        } catch is SmartAccountValidationException.InvalidAddress {
-            // expected: a malformed contract id cannot be encoded into a key
-        } catch {
-            XCTFail("expected InvalidAddress, got \(error)")
+    func test_contractInstanceLedgerKey_invalidContractId_throwsInvalidAddress() async throws {
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        let kit = MockOZSmartAccountKit(config: try buildConfig())
+        let walletOps = OZWalletOperations(kit: kit)
+        try await kit.storage.save(credential: OZStoredCredential(
+            credentialId: credentialIdB64Url, publicKey: validPublicKey(), contractId: seed))
+        let sites: [(String, SmartAccountException.Type, () async throws -> Void)] = [
+            ("ledger key", SmartAccountValidationException.InvalidAddress.self, { _ = try OZTransactionOperations.contractInstanceLedgerKey(contractId: seed) }),
+            ("credential mismatch", SmartAccountCredentialException.Invalid.self, { _ = try await walletOps.deployPendingCredential(credentialId: self.credentialIdB64Url, autoSubmit: false) })
+        ]
+        for (site, expectedType, call) in sites {
+            do {
+                try await call()
+                XCTFail("Expected failure at \(site)")
+            } catch let error as SmartAccountException {
+                XCTAssertTrue(type(of: error) == expectedType, site)
+                XCTAssertFalse(error.message.contains(seed), site)
+                XCTAssertTrue(error.message.contains("a secret seed (S...)"), site)
+            } catch {
+                XCTFail("Unexpected error type at \(site)")
+            }
         }
     }
 

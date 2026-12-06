@@ -633,6 +633,17 @@ final class OZKeychainStorageAdapterTests: XCTestCase {
             XCTAssertEqual(error.code, .storageReadFailed)
             XCTAssertTrue(error.message.contains("any-credential-id"))
         }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        do {
+            _ = try await adapter.getByContract(contractId: seed)
+            XCTFail("Expected ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+        } catch {
+            XCTFail("Unexpected error type")
+        }
     }
 
     func test_oversized_payload_rejected() async throws {

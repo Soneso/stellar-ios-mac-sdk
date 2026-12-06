@@ -898,18 +898,16 @@ final class SmartAccountUtilsTests: XCTestCase {
         XCTAssertNotEqual(a, b)
     }
 
-    func testDeriveContractAddress_invalidDeployerKeyThrows() {
+    func testDeriveContractAddress_invalidDeployerKeyThrows() throws {
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
         do {
-            _ = try SmartAccountUtils.deriveContractAddress(
-                credentialId: Data(),
-                deployerPublicKey: "not-a-valid-account-id",
-                networkPassphrase: testNetwork
-            )
-            XCTFail("Expected throw")
-        } catch is SmartAccountValidationException.InvalidAddress {
-            // expected
+            _ = try SmartAccountUtils.deriveContractAddress(credentialId: Data(), deployerPublicKey: seed, networkPassphrase: testNetwork)
+            XCTFail("Expected InvalidAddress")
+        } catch let error as SmartAccountValidationException.InvalidAddress {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
         } catch {
-            XCTFail("Unexpected: \(error)")
+            XCTFail("Unexpected error type")
         }
     }
 

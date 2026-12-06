@@ -269,7 +269,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         }
         if !webauthnVerifierAddress.isValidContractId() {
             throw SmartAccountConfigurationException.invalidConfig(
-                details: "webauthnVerifierAddress must be a valid contract address (C...), got: \(webauthnVerifierAddress)"
+                details: "webauthnVerifierAddress must be a valid contract address (C...), got: \(SecretSeedRedaction.keyPositionText(webauthnVerifierAddress))"
             )
         }
 

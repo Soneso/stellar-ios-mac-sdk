@@ -34,7 +34,7 @@ final class OZSmartAccountTypesTests: XCTestCase {
         XCTAssertEqual(signer.address, validContractC)
     }
 
-    func test_delegated_signer_rejects_invalid_address_throws_invalid_address() {
+    func test_delegated_signer_rejects_invalid_address_throws_invalid_address() throws {
         do {
             _ = try OZDelegatedSigner(address: "not-a-real-address")
             XCTFail("Expected SmartAccountValidationException.InvalidAddress")
@@ -43,6 +43,24 @@ final class OZSmartAccountTypesTests: XCTestCase {
             XCTAssertTrue(error.message.contains("Invalid address"))
         } catch {
             XCTFail("Unexpected error: \(error)")
+        }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        let sites: [(String, SmartAccountException.Type, () throws -> Void)] = [
+            ("delegated", SmartAccountValidationException.InvalidAddress.self, { _ = try OZDelegatedSigner(address: seed) }),
+            ("external", SmartAccountValidationException.InvalidAddress.self, { _ = try OZExternalSigner(verifierAddress: seed, keyData: Data([1])) })
+        ]
+        for (site, expectedType, call) in sites {
+            do {
+                try call()
+                XCTFail("Expected failure at \(site)")
+            } catch let error as SmartAccountException {
+                XCTAssertTrue(type(of: error) == expectedType, site)
+                XCTAssertFalse(error.message.contains(seed), site)
+                XCTAssertTrue(error.message.contains("a secret seed (S...)"), site)
+            } catch {
+                XCTFail("Unexpected error type at \(site)")
+            }
         }
     }
 

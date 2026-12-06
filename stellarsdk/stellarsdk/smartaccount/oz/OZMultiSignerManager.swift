@@ -689,7 +689,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
             if !canSign {
                 throw SmartAccountValidationException.invalidInput(
                     field: "selectedSigners",
-                    reason: "No signing source available for wallet address: \(walletAddress). " +
+                    reason: "No signing source available for wallet address: \(SecretSeedRedaction.keyPositionText(walletAddress)). " +
                         "Register a keypair via kit.externalSigners.addFromSecret(secretKey:), " +
                         "or supply a wallet adapter via config.externalWallet at kit construction."
                 )
@@ -731,7 +731,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
             if !verifierAddress.isValidContractId() {
                 throw SmartAccountValidationException.invalidInput(
                     field: "selectedSigners",
-                    reason: "Ed25519 signer has an invalid verifier address (must be a C... contract strkey): \(verifierAddress)"
+                    reason: "Ed25519 signer has an invalid verifier address (must be a C... contract strkey): \(SecretSeedRedaction.keyPositionText(verifierAddress))"
                 )
             }
 

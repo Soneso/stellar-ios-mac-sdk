@@ -937,6 +937,20 @@ final class OZMultiSignerManagerTests: XCTestCase {
                 "error message must reference the adapter remedy, got: \(error.message)"
             )
         }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        for signer in [OZSelectedSigner.wallet(accountId: seed),
+                       .ed25519(verifierAddress: seed, publicKey: Data(count: 32))] {
+            do {
+                _ = try await manager.submitWithMultipleSigners(hostFunction: hostFn, selectedSigners: [signer])
+                XCTFail("Expected InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertFalse(error.message.contains(seed))
+                XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+            } catch {
+                XCTFail("Unexpected error type")
+            }
+        }
     }
 
     /// A wallet signer whose address is registered via

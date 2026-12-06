@@ -434,7 +434,7 @@ public enum SmartAccountUtils {
             deployerAddress = try SCAddressXDR(accountId: deployerPublicKey)
         } catch {
             throw SmartAccountValidationException.invalidAddress(
-                address: deployerPublicKey,
+                address: SecretSeedRedaction.keyPositionText(deployerPublicKey),
                 cause: error
             )
         }

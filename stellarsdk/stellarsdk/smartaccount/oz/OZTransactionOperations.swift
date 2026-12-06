@@ -1260,7 +1260,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             contractAddress = try SCAddressXDR(contractId: contractId)
         } catch {
             throw SmartAccountValidationException.invalidAddress(
-                address: contractId,
+                address: SecretSeedRedaction.keyPositionText(contractId),
                 cause: error
             )
         }

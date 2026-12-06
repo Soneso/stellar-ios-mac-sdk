@@ -616,6 +616,19 @@ final class OZUserDefaultsStorageAdapterTests: XCTestCase {
             XCTAssertEqual(error.code, .storageReadFailed)
             XCTAssertTrue(error.message.contains(credentialId))
         }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        defaults.set("not-json", forKey: OZStorageKeys.credentialIndexKey)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        do {
+            _ = try await adapter.getByContract(contractId: seed)
+            XCTFail("Expected ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+        } catch {
+            XCTFail("Unexpected error type")
+        }
     }
 
     func test_oversized_payload_round_trip() async throws {
