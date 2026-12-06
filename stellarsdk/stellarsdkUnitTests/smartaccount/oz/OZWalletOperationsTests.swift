@@ -162,6 +162,24 @@ final class OZWalletOperationsTests: XCTestCase {
         }
     }
 
+    func test_connectWallet_secretSeedContractId_throwsNotFoundWithoutRepeatingSeed() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+        let fixture = try makeDeployPipelineFixture()
+        let seed = try Seed(bytes: [UInt8](repeating: 7, count: 32)).secret
+        do {
+            _ = try await fixture.walletOps.connectWallet(
+                options: OZConnectWalletOptions(credentialId: "Y3JlZA", contractId: seed)
+            )
+            XCTFail("expected SmartAccountWalletException.NotFound")
+        } catch let error as SmartAccountWalletException.NotFound {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+        }
+        XCTAssertFalse(fixture.kit.isConnected)
+        XCTAssertEqual(script.getLedgerEntriesCallCount, 0)
+    }
+
     func test_connectWallet_contractIdWithoutCredentialId_throwsValidation() async throws {
         let (_, walletOps) = try createKit()
         do {
@@ -1431,6 +1449,32 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertEqual(credId, pipelineCredentialIdB64Url)
         XCTAssertEqual(contractId, validContractAddress2)
         XCTAssertTrue(restored, "session-restore path must set restoredFromSession = true")
+    }
+
+    func test_connectWallet_sessionRestore_transportFailure_throwsSubmissionFailedAndKeepsSession() async throws {
+        _ = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+        let fixture = try makeDeployPipelineFixture()
+        let session = OZStoredSession(
+            credentialId: pipelineCredentialIdB64Url,
+            contractId: validContractAddress2,
+            connectedAt: 1,
+            expiresAt: .max
+        )
+        try await fixture.storage.saveSession(session)
+        MockURLProtocol.requestHandler = { _ in .failure(MockURLProtocol.timeoutError) }
+
+        do {
+            _ = try await fixture.walletOps.connectWallet()
+            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+        } catch let error as SmartAccountTransactionException.SubmissionFailed {
+            XCTAssertTrue(error.message.contains("Contract lookup failed for \(validContractAddress2):"))
+            XCTAssertNotNil(error.cause)
+        }
+        let remainingSession = try await fixture.storage.getSession()
+        XCTAssertEqual(remainingSession, session)
+        XCTAssertFalse(fixture.kit.isConnected)
+        XCTAssertTrue(fixture.provider.authenticateCalls.isEmpty)
     }
 
     func test_connectWallet_byCredential_unacceptedCode_throwsKeepsCredentialAndSavesNoSession() async throws {
@@ -4750,6 +4794,7 @@ final class OZWalletOperationsTests: XCTestCase {
     }
 
     func test_connectWallet_byCredential_failedCredentialLookupError_propagatesSubmissionFailed() async throws {
+        // Guard: a JSON-RPC error is a failed lookup.
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 

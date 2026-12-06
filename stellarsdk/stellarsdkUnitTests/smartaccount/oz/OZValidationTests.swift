@@ -21,7 +21,7 @@ final class OZValidationTests: XCTestCase {
         XCTAssertNoThrow(try requireContractAddress(validContractC, fieldName: "policyAddress"))
     }
 
-    func test_requireContractAddress_invalidAddress_throwsInvalidAddress7001() {
+    func test_requireContractAddress_invalidAddress_throwsInvalidAddress7001() throws {
         do {
             try requireContractAddress("not-a-valid-address", fieldName: "policyAddress")
             XCTFail("expected SmartAccountValidationException.InvalidAddress to be thrown")
@@ -34,6 +34,13 @@ final class OZValidationTests: XCTestCase {
             )
         } catch {
             XCTFail("unexpected error type: \(error)")
+        }
+        let seed = try Seed(bytes: [UInt8](repeating: 7, count: 32)).secret
+        XCTAssertThrowsError(try requireContractAddress(seed, fieldName: "policyAddress")) { error in
+            guard let invalid = error as? SmartAccountValidationException.InvalidAddress else {
+                return XCTFail("expected InvalidAddress")
+            }
+            XCTAssertEqual(invalid.message, "policyAddress must be a valid contract address (C...), got: a secret seed (S...)")
         }
     }
 

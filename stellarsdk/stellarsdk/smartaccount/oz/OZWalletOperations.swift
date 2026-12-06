@@ -891,8 +891,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///   when no contract instance exists at the address;
     ///   ``SmartAccountWalletException/CodeNotAccepted`` if the smart account runs
     ///   code that is not in ``OZSmartAccountConfig/acceptedWasmHashes``, or no WASM
-    ///   code; ``SmartAccountTransactionException`` when the RPC existence check
-    ///   fails for transport reasons.
+    ///   code; ``SmartAccountTransactionException/SubmissionFailed`` for any RPC
+    ///   failure of the existence check.
     public func connectToContract(contractId: String) async throws -> OZConnectToContractResult {
         try requireContractAddress(contractId, fieldName: "contractId")
 
@@ -1465,41 +1465,34 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
     /// Verifies the supplied contract address has a live instance ledger entry.
     ///
-    /// - The address is malformed or RPC reports "not found": throws
-    ///   ``SmartAccountWalletException/NotFound``.
-    /// - The RPC call fails for transport reasons: the original
-    ///   ``SmartAccountTransactionException`` is re-thrown so the caller knows the lookup
-    ///   was inconclusive.
+    /// - An invalid address or an empty RPC answer throws
+    ///   ``SmartAccountWalletException/NotFound``; an invalid address never repeats a secret seed.
+    /// - Any RPC failure throws ``SmartAccountTransactionException/SubmissionFailed``
+    ///   with the RPC error as its cause, because the lookup is inconclusive.
     ///
     /// - Returns: The instance entry.
     @discardableResult
     private func verifyContractExists(contractId: String) async throws -> LedgerEntry {
-        let response = await kit.sorobanServer.getContractData(
-            contractId: contractId,
-            key: .ledgerKeyContractInstance,
-            durability: ContractDataDurability.persistent
-        )
+        let instanceKey: String
+        do {
+            instanceKey = try OZTransactionOperations.contractInstanceLedgerKey(contractId: contractId)
+        } catch {
+            throw SmartAccountWalletException.notFound(
+                identifier: SecretSeedRedaction.keyPositionText(contractId)
+            )
+        }
+        let response = await kit.sorobanServer.getLedgerEntries(base64EncodedKeys: [instanceKey])
         switch response {
-        case .success(let entry):
+        case .success(let response):
+            guard let entry = response.entries.first else {
+                throw SmartAccountWalletException.notFound(identifier: contractId)
+            }
             return entry
         case .failure(let error):
-            // SorobanServer.getContractData returns `.failure(.requestFailed(...))`
-            // when the contract id is malformed (Address conversion failed) or
-            // when the ledger entry simply does not exist on-chain. Both cases
-            // mean "no contract here". Other RPC errors carry an `errorResponse`
-            // payload and are surfaced verbatim so transient transport
-            // failures can be distinguished from authoritative not-found.
-            switch error {
-            case .requestFailed:
-                throw SmartAccountWalletException.notFound(
-                    identifier: contractId
-                )
-            case .errorResponse, .parsingResponseFailed:
-                throw SmartAccountTransactionException.submissionFailed(
-                    reason: "Contract lookup failed for \(contractId): \(rpcErrorMessage(error))",
-                    cause: error
-                )
-            }
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: "Contract lookup failed for \(contractId): \(rpcErrorMessage(error))",
+                cause: error
+            )
         }
     }
 

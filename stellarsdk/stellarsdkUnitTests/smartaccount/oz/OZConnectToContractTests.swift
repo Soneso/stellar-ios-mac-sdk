@@ -189,9 +189,7 @@ final class OZConnectToContractTests: XCTestCase {
 
     func test_connectToContract_verifiesContractExistsOnChain() async throws {
         let h = try makeHarness()
-        // Drive an empty getLedgerEntries payload through the harness seam so
-        // getContractData surfaces .failure(.requestFailed); this proves the
-        // existence check actually ran rather than being skipped.
+        // Guard: an empty getLedgerEntries answer means the contract is missing.
         script.setEmptyGetLedgerEntriesResponse()
 
         do {
@@ -213,6 +211,23 @@ final class OZConnectToContractTests: XCTestCase {
             1,
             "the existence check must have issued exactly one ledger-entry probe"
         )
+    }
+
+    func test_connectToContract_transportFailure_throwsSubmissionFailedWithoutConnecting() async throws {
+        let h = try makeHarness()
+        MockURLProtocol.requestHandler = { _ in .failure(MockURLProtocol.timeoutError) }
+
+        do {
+            _ = try await h.walletOps.connectToContract(contractId: contractA)
+            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+        } catch let error as SmartAccountTransactionException.SubmissionFailed {
+            XCTAssertTrue(error.message.contains("Contract lookup failed for \(contractA):"))
+            guard case .requestFailed? = error.cause as? SorobanRpcRequestError else {
+                return XCTFail("expected the RPC request failure as cause")
+            }
+        }
+        XCTAssertFalse(h.kit.isConnected)
+        XCTAssertTrue(h.kit.setConnectedStateInvocations.isEmpty)
     }
 
     func test_connectToContract_listedV073Build_connectsWithOneRpcRequest() async throws {
@@ -611,6 +626,20 @@ final class OZConnectToContractTests: XCTestCase {
     }
 
     // MARK: - 7. Invalid contract id
+
+    func test_connectToContract_secretSeedContractId_throwsInvalidAddressWithoutRepeatingSeed() async throws {
+        let h = try makeHarness()
+        let seed = try Seed(bytes: [UInt8](repeating: 7, count: 32)).secret
+        do {
+            _ = try await h.walletOps.connectToContract(contractId: seed)
+            XCTFail("expected SmartAccountValidationException.InvalidAddress")
+        } catch let error as SmartAccountValidationException.InvalidAddress {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertEqual(error.message, "contractId must be a valid contract address (C...), got: a secret seed (S...)")
+        }
+        XCTAssertFalse(h.kit.isConnected)
+        XCTAssertEqual(script.getLedgerEntriesCallCount, 0)
+    }
 
     func test_connectToContract_invalidContractId_throwsValidation() async throws {
         let h = try makeHarness()

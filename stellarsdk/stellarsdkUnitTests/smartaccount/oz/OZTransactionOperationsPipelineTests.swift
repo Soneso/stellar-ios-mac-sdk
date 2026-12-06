@@ -2169,7 +2169,8 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
     // Helpers shared with connectWallet and deploy tests
     // ========================================================================
 
-    func test_connectWallet_explicitCredentialAndContract_engagesPipeline() async throws {
+    func test_connectWallet_explicitCredentialAndContract_refusedConnection_throwsSubmissionFailed() async throws {
+        MockURLProtocol.requestHandler = { _ in .failure(URLError(.cannotConnectToHost)) }
         let kit = MockOZSmartAccountKit(config: try buildConfig())
         let walletOps = OZWalletOperations(kit: kit)
         do {
@@ -2179,14 +2180,12 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
                     contractId: contractA
                 )
             )
-        } catch {
-            XCTAssertTrue(
-                error is SmartAccountWalletException.NotFound ||
-                error is SmartAccountTransactionException.SimulationFailed ||
-                error is SmartAccountTransactionException.SubmissionFailed,
-                "Unexpected error type: \(type(of: error))"
-            )
+            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+        } catch let error as SmartAccountTransactionException.SubmissionFailed {
+            XCTAssertTrue(error.message.contains("Contract lookup failed for \(contractA):"))
+            XCTAssertNotNil(error.cause)
         }
+        XCTAssertFalse(kit.isConnected)
     }
 
     func test_connectWallet_freshTrue_noWebAuthnProvider_throwsNotSupported_noRpc() async throws {

@@ -23,7 +23,7 @@ import Foundation
 internal func requireContractAddress(_ address: String, fieldName: String) throws {
     if !address.isValidContractId() {
         throw SmartAccountValidationException.InvalidAddress(
-            message: "\(fieldName) must be a valid contract address (C...), got: \(address)"
+            message: "\(fieldName) must be a valid contract address (C...), got: \(SecretSeedRedaction.keyPositionText(address))"
         )
     }
 }
