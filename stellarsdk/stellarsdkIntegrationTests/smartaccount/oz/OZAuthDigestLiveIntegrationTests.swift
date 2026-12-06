@@ -269,6 +269,7 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         // under its credential.
         let indexer = try XCTUnwrap(OZIndexerClient.forNetwork(networkPassphrase: network.passphrase))
         defer { indexer.close() }
+        try await requireTestnetIndexer()
         try await awaitIndexed("smoke-indexer-address", ed25519Wallet) {
             try await indexer.lookupByAddress(address: self.ed25519Verifier).contracts.map { $0.contractId }
         }
