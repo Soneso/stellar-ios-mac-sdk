@@ -8,12 +8,61 @@
 import Foundation
 import Security
 
+/// Signed deployment components that a relayer uses to build its own transaction.
+public struct OZRelayerDeploymentPayload: Sendable, Hashable {
+    /// Base64-encoded host function XDR.
+    public let `func`: String
+    /// Base64-encoded authorization entry XDR values.
+    public let auth: [String]
+
+    /// Creates a deployment payload from encoded components.
+    public init(func: String, auth: [String]) {
+        self.func = `func`
+        self.auth = auth
+    }
+}
+
+/// Funding outcome, independent of the successful wallet deployment.
+public struct OZFundWalletResult: Sendable, Hashable {
+    /// Whether funding succeeded.
+    public let success: Bool
+    /// Funded amount in decimal XLM, present only on success.
+    public let amount: String?
+    /// Non-empty funding transaction hash, when the submission returned one.
+    public let transactionHash: String?
+    /// Smart-account error on failure, compared by code and message.
+    public let error: SmartAccountException?
+
+    /// Creates a funding outcome and normalizes an empty transaction hash to nil.
+    public init(success: Bool, amount: String? = nil, transactionHash: String? = nil,
+                error: SmartAccountException? = nil) {
+        self.success = success
+        self.amount = success ? amount : nil
+        self.transactionHash = transactionHash.flatMap { $0.isEmpty ? nil : $0 }
+        self.error = success ? nil : error
+    }
+
+    /// Compares the funding fields and the error's code and message.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.success == rhs.success && lhs.amount == rhs.amount && lhs.transactionHash == rhs.transactionHash
+            && lhs.error?.code == rhs.error?.code && lhs.error?.message == rhs.error?.message
+    }
+
+    /// Hashes the funding fields and the error's code and message.
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(success)
+        hasher.combine(amount)
+        hasher.combine(transactionHash)
+        hasher.combine(error?.code)
+        hasher.combine(error?.message)
+    }
+}
+
 /// Result of creating a new smart account wallet.
 ///
 /// Carries the credential identifier, the derived contract address, the
-/// uncompressed secp256r1 public key, the signed deploy transaction envelope
-/// (always populated — the deploy transaction is built and signed regardless of
-/// `autoSubmit`), and the transaction hash when auto-submitted.
+/// uncompressed secp256r1 public key, exactly one deployment carrier,
+/// and the transaction hash when auto-submitted.
 public struct OZCreateWalletResult: Sendable, Hashable {
 
     /// Base64URL-encoded WebAuthn credential identifier.
@@ -25,8 +74,14 @@ public struct OZCreateWalletResult: Sendable, Hashable {
     /// Uncompressed secp256r1 public key (65 bytes starting with `0x04`).
     public let publicKey: Data
 
-    /// Base64-encoded signed deploy transaction envelope. Always populated.
-    public let signedTransactionXdr: String
+    /// Base64-encoded signed deploy envelope for a custom deployer; nil for the shared deployer.
+    public let signedTransactionXdr: String?
+
+    /// Signed authorization payload for the shared deployer; nil for a custom deployer.
+    public let relayerPayload: OZRelayerDeploymentPayload?
+
+    /// Funding outcome after confirmed deployment; nil when funding was not attempted.
+    public let fundResult: OZFundWalletResult?
 
     /// Transaction hash assigned at submission time. `nil` when `autoSubmit`
     /// was `false`.
@@ -39,7 +94,9 @@ public struct OZCreateWalletResult: Sendable, Hashable {
         credentialId: String,
         contractId: String,
         publicKey: Data,
-        signedTransactionXdr: String,
+        signedTransactionXdr: String? = nil,
+        relayerPayload: OZRelayerDeploymentPayload? = nil,
+        fundResult: OZFundWalletResult? = nil,
         transactionHash: String? = nil,
         nickname: String? = nil
     ) {
@@ -47,6 +104,8 @@ public struct OZCreateWalletResult: Sendable, Hashable {
         self.contractId = contractId
         self.publicKey = publicKey
         self.signedTransactionXdr = signedTransactionXdr
+        self.relayerPayload = relayerPayload
+        self.fundResult = fundResult
         self.transactionHash = transactionHash
         self.nickname = nickname
     }
@@ -59,6 +118,8 @@ public struct OZCreateWalletResult: Sendable, Hashable {
         guard lhs.contractId == rhs.contractId else { return false }
         guard lhs.publicKey.constantTimeEquals(rhs.publicKey) else { return false }
         guard lhs.signedTransactionXdr == rhs.signedTransactionXdr else { return false }
+        guard lhs.relayerPayload == rhs.relayerPayload else { return false }
+        guard lhs.fundResult == rhs.fundResult else { return false }
         guard lhs.transactionHash == rhs.transactionHash else { return false }
         guard lhs.nickname == rhs.nickname else { return false }
         return true
@@ -72,6 +133,8 @@ public struct OZCreateWalletResult: Sendable, Hashable {
         hasher.combine(contractId)
         hasher.combine(publicKey)
         hasher.combine(signedTransactionXdr)
+        hasher.combine(relayerPayload)
+        hasher.combine(fundResult)
         hasher.combine(transactionHash)
         hasher.combine(nickname)
     }
@@ -83,8 +146,14 @@ public struct OZDeployPendingResult: Sendable, Equatable, Hashable {
     /// Smart account contract address (`C…` strkey).
     public let contractId: String
 
-    /// Base64-encoded signed deploy transaction envelope.
-    public let signedTransactionXdr: String
+    /// Base64-encoded signed deploy envelope for a custom deployer; nil for the shared deployer.
+    public let signedTransactionXdr: String?
+
+    /// Signed authorization payload for the shared deployer; nil for a custom deployer.
+    public let relayerPayload: OZRelayerDeploymentPayload?
+
+    /// Funding outcome after confirmed deployment; nil when funding was not attempted.
+    public let fundResult: OZFundWalletResult?
 
     /// Transaction hash assigned at submission time. `nil` when `autoSubmit`
     /// was `false`.
@@ -92,11 +161,15 @@ public struct OZDeployPendingResult: Sendable, Equatable, Hashable {
 
     public init(
         contractId: String,
-        signedTransactionXdr: String,
+        signedTransactionXdr: String? = nil,
+        relayerPayload: OZRelayerDeploymentPayload? = nil,
+        fundResult: OZFundWalletResult? = nil,
         transactionHash: String? = nil
     ) {
         self.contractId = contractId
         self.signedTransactionXdr = signedTransactionXdr
+        self.relayerPayload = relayerPayload
+        self.fundResult = fundResult
         self.transactionHash = transactionHash
     }
 }
@@ -250,12 +323,17 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     // MARK: - Stored properties
 
     let kit: OZSmartAccountKitProtocol
+    private let sleep: @Sendable (UInt64) async throws -> Void
 
     // MARK: - Initialization
 
     /// Internal initializer; instances are constructed by `OZSmartAccountKit`.
-    internal init(kit: OZSmartAccountKitProtocol) {
+    internal init(
+        kit: OZSmartAccountKitProtocol,
+        sleep: @escaping @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) {
         self.kit = kit
+        self.sleep = sleep
     }
 
     /// Shortcut to the kit's credential manager.
@@ -266,8 +344,9 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// Creates a new smart-account wallet backed by a fresh WebAuthn credential.
     ///
     /// Registers a passkey, derives the deterministic contract address, builds
-    /// and signs the deploy transaction, and optionally submits it. The signed
-    /// deploy XDR is always present in the result for deferred submission.
+    /// and signs the deployment, and optionally submits it. A custom deployer
+    /// returns a signed envelope; the shared deployer returns a signed authorization
+    /// payload and requires a relayer for auto-submission.
     ///
     /// The kit connects to the wallet, emits
     /// ``OZSmartAccountEvent/walletConnected(contractId:credentialId:)`` and
@@ -278,10 +357,11 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// - Parameters:
     ///   - userName: Display name persisted with the credential.
     ///   - autoSubmit: When `true`, submits the deploy transaction immediately
-    ///     (default `false`). The `signedTransactionXdr` field of the result
-    ///     carries the signed envelope for later external submission regardless.
+    ///     (default `false`). The result carries either `signedTransactionXdr` or
+    ///     `relayerPayload` for external submission when false.
     ///   - autoFund: Fund the freshly deployed wallet via Friendbot (testnet
-    ///     only). Requires `autoSubmit = true` and `nativeTokenContract != nil`.
+    ///     only). Requires `nativeTokenContract != nil`; runs only with `autoSubmit`.
+    ///     Failures are returned in `fundResult`, except cancellation and refused code.
     ///   - nativeTokenContract: Native token (XLM SAC) contract address used
     ///     when `autoFund = true`.
     ///   - forceMethod: Optional submission-method override.
@@ -350,6 +430,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         try requireValidPolicies(effectivePolicies)
         // Resolve the deployer before registration so cancellation cannot discard a completed ceremony.
         let deployer = try await kit.getDeployer()
+        if autoSubmit { try await requireDeploymentRelayer(deployer: deployer, forceMethod: forceMethod) }
 
         let challengeData = try OZWalletOperations.secureRandomData(count: 32)
         let userIdData = try OZWalletOperations.secureRandomData(count: 32)
@@ -450,11 +531,10 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             forceMethod: forceMethod
         )
 
-        var transactionHash: String? = nil
+        var submission: (hash: String, fundResult: OZFundWalletResult?)?
         if autoSubmit {
-            transactionHash = try await signAndSubmitDeploy(
-                deployTransaction: built.transaction,
-                expectedCreateContractArgs: built.createContractArgs,
+            submission = try await signAndSubmitDeploy(
+                built: built,
                 contractId: contractId,
                 credentialIdBase64url: credentialIdBase64url,
                 autoFund: autoFund,
@@ -468,22 +548,38 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             contractId: contractId,
             publicKey: publicKey,
             signedTransactionXdr: built.envelopeXdr,
-            transactionHash: transactionHash,
+            relayerPayload: try built.relayerPayload,
+            fundResult: submission?.fundResult,
+            transactionHash: submission?.hash,
             nickname: userName
         )
     }
 
     /// Output of ``buildCreateContractTransaction(publicKey:credentialId:credentialIdBase64url:policies:forceMethod:)``.
-    /// Carries the built `Transaction`, its serialised envelope XDR, and the
-    /// `CreateContractV2ArgsXDR` arguments expected in the confirmed transaction.
+    /// Carries the simulation transaction and the creation arguments expected in confirmation.
+    /// Custom deployers return an envelope; the shared deployer returns a signed
+    /// authorization payload and no envelope.
     private struct BuiltDeploy {
         let transaction: Transaction
-        let envelopeXdr: String
+        let envelopeXdr: String?
+        let authorization: DeployAuthorization?
         let createContractArgs: CreateContractV2ArgsXDR
+
+        var relayerPayload: OZRelayerDeploymentPayload? {
+            get throws {
+                guard let authorization else { return nil }
+                return OZRelayerDeploymentPayload(
+                    func: Data(try XDREncoder.encode(authorization.function)).base64EncodedString(),
+                    auth: [Data(try XDREncoder.encode(authorization.entry)).base64EncodedString()])
+            }
+        }
     }
 
-    /// Builds the deploy transaction and captures its envelope XDR. When the
-    /// build raises an error, marks the pending credential as failed while the
+    private typealias DeployAuthorization = (function: HostFunctionXDR, entry: SorobanAuthorizationEntryXDR)
+
+    /// Builds the deploy carrier. A custom deployer returns a signed envelope;
+    /// the shared deployer returns a signed authorization payload and no envelope.
+    /// When the build raises an error, marks the pending credential as failed while the
     /// task is not cancelled.
     ///
     /// - Parameters:
@@ -497,7 +593,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///   - forceMethod: Optional submission-method override forwarded to the
     ///     underlying build helper.
     /// - Returns: ``BuiltDeploy`` carrying the built `Transaction`, its
-    ///   serialised envelope XDR, and the expected `CreateContractV2ArgsXDR`.
+    ///   envelope or signed authorization payload, and the expected `CreateContractV2ArgsXDR`.
     /// - Throws: ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///   ``SmartAccountValidationException``, `CancellationError`.
     private func buildCreateContractTransaction(
@@ -507,7 +603,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         policies: [String: SCValXDR],
         forceMethod: OZSubmissionMethod?
     ) async throws -> BuiltDeploy {
-        let built: (transaction: Transaction, createContractArgs: CreateContractV2ArgsXDR)
+        let built: (transaction: Transaction, authorization: DeployAuthorization?, createContractArgs: CreateContractV2ArgsXDR)
         do {
             built = try await buildDeployTransaction(
                 publicKey: publicKey,
@@ -516,7 +612,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 forceMethod: forceMethod
             )
         } catch {
-            try await markDeploymentFailedSafely(
+            try await recordDeploymentOutcomeSafely(
                 credentialId: credentialIdBase64url,
                 error: SmartAccountException.messageOf(error) ?? "Build failed"
             )
@@ -528,9 +624,9 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 cause: error
             )
         }
-        let envelopeXdr: String
+        let envelopeXdr: String?
         do {
-            envelopeXdr = try built.transaction.encodedEnvelope()
+            envelopeXdr = built.authorization == nil ? try built.transaction.encodedEnvelope() : nil
         } catch {
             throw SmartAccountTransactionException.signingFailed(
                 reason: "Failed to encode envelope: \(SmartAccountException.messageOf(error) ?? "unknown")",
@@ -540,6 +636,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         return BuiltDeploy(
             transaction: built.transaction,
             envelopeXdr: envelopeXdr,
+            authorization: built.authorization,
             createContractArgs: built.createContractArgs
         )
     }
@@ -549,9 +646,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// and best-effort deletes the transitional credential.
     ///
     /// - Parameters:
-    ///   - deployTransaction: Built and signed deploy transaction.
-    ///   - expectedCreateContractArgs: `CreateContractV2ArgsXDR` arguments the
-    ///     build created, checked against the confirmed transaction.
+    ///   - built: Deployment carrier and creation arguments checked against confirmation.
     ///   - contractId: Deterministic address of the contract this deploy
     ///     creates; used to connect and to gate funding on the contract becoming
     ///     visible to the Soroban RPC.
@@ -561,21 +656,19 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///     confirms.
     ///   - nativeTokenContract: SAC contract used by the funding flow.
     ///   - forceMethod: Optional submission-method override.
-    /// - Returns: Stellar transaction hash returned by the submission path.
+    /// - Returns: Deployment transaction hash and optional funding outcome.
     /// - Throws: ``SmartAccountTransactionException``, ``SmartAccountValidationException``,
     ///   ``SmartAccountStorageException``, ``WebAuthnException``, `CancellationError`.
     private func signAndSubmitDeploy(
-        deployTransaction: Transaction,
-        expectedCreateContractArgs: CreateContractV2ArgsXDR,
+        built: BuiltDeploy,
         contractId: String,
         credentialIdBase64url: String,
         autoFund: Bool,
         nativeTokenContract: String?,
         forceMethod: OZSubmissionMethod?
-    ) async throws -> String {
+    ) async throws -> (hash: String, fundResult: OZFundWalletResult?) {
         let transactionHash = try await submitDeployTransaction(
-            transaction: deployTransaction,
-            expectedCreateContractArgs: expectedCreateContractArgs,
+            built: built,
             credentialIdBase64url: credentialIdBase64url,
             forceMethod: forceMethod
         )
@@ -585,31 +678,10 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             contractId: contractId
         )
 
-        if autoFund {
-            guard let tokenContract = nativeTokenContract else {
-                throw SmartAccountValidationException.invalidInput(
-                    field: "nativeTokenContract",
-                    reason: "nativeTokenContract is required when autoFund is true"
-                )
-            }
-            // why: the deploy transaction may be confirmed on Horizon before
-            // the Soroban RPC's simulation endpoint observes the new contract
-            // instance; poll the RPC until the contract's instance ledger entry
-            // is visible rather than assuming a single fixed propagation delay,
-            // which fails whenever testnet propagation is slower than the guess
-            // and the funding flow then simulates against a not-yet-applied
-            // contract.
-            let instanceEntry = try await transactionOperations.waitForContractVisibleToRpc(
-                contractId: contractId
-            )
-            // A cancelled call keeps the connection it made, so it stops before the refusal cleanup.
-            try Task.checkCancellation()
-            // The wallet is connected at this point; a refused wallet must not stay connected.
-            try await checkAcceptedCode(contractId: contractId, entry: instanceEntry)
-            _ = try await transactionOperations.fundWallet(
-                nativeTokenContract: tokenContract,
-                forceMethod: forceMethod
-            )
+        var fundResult: OZFundWalletResult?
+        if autoFund, let nativeTokenContract {
+            fundResult = try await fundDeployedWallet(
+                contractId: contractId, nativeTokenContract: nativeTokenContract, forceMethod: forceMethod)
         }
 
         // A cancelled call keeps the stored credential.
@@ -623,7 +695,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             // after the deploy confirms; failure to delete it is not fatal.
         }
 
-        return transactionHash
+        return (transactionHash, fundResult)
     }
 
     /// Connects to an existing smart-account wallet.
@@ -1183,97 +1255,19 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
-        let built: (transaction: Transaction, createContractArgs: CreateContractV2ArgsXDR)
-        do {
-            built = try await buildDeployTransaction(
-                publicKey: publicKey,
-                credentialId: credentialIdBytes,
-                policies: effectivePolicies,
-                forceMethod: forceMethod
-            )
-        } catch {
-            try await markDeploymentFailedSafely(
-                credentialId: credentialId,
-                error: SmartAccountException.messageOf(error) ?? "Build failed"
-            )
-            if let smartError = error as? SmartAccountException {
-                throw smartError
-            }
-            throw SmartAccountTransactionException.submissionFailed(
-                reason: "Failed to build deploy transaction: \(SmartAccountException.messageOf(error) ?? "unknown")",
-                cause: error
-            )
-        }
-        let signedTxXdr: String
-        do {
-            signedTxXdr = try built.transaction.encodedEnvelope()
-        } catch {
-            throw SmartAccountTransactionException.signingFailed(
-                reason: "Failed to encode envelope: \(SmartAccountException.messageOf(error) ?? "unknown")",
-                cause: error
-            )
-        }
-
-        if !autoSubmit {
-            return OZDeployPendingResult(
-                contractId: contractId,
-                signedTransactionXdr: signedTxXdr
-            )
-        }
-
-        let hash = try await submitDeployTransaction(
-            transaction: built.transaction,
-            expectedCreateContractArgs: built.createContractArgs,
-            credentialIdBase64url: credentialId,
-            forceMethod: forceMethod
+        if autoSubmit { try await requireDeploymentRelayer(deployer: deployer, forceMethod: forceMethod) }
+        let built = try await buildCreateContractTransaction(
+            publicKey: publicKey, credentialId: credentialIdBytes,
+            credentialIdBase64url: credentialId, policies: effectivePolicies, forceMethod: forceMethod
         )
-
-        try await connectAndSaveSession(
-            credentialId: credentialId,
-            contractId: contractId
-        )
-
-        if autoFund {
-            guard let tokenContract = nativeTokenContract else {
-                throw SmartAccountValidationException.invalidInput(
-                    field: "nativeTokenContract",
-                    reason: "nativeTokenContract is required when autoFund is true"
-                )
-            }
-            // why: the deploy transaction may be confirmed on Horizon before
-            // the Soroban RPC's simulation endpoint observes the new contract
-            // instance; poll the RPC until the contract's instance ledger entry
-            // is visible rather than assuming a single fixed propagation delay,
-            // which fails whenever testnet propagation is slower than the guess
-            // and the funding flow then simulates against a not-yet-applied
-            // contract.
-            let instanceEntry = try await transactionOperations.waitForContractVisibleToRpc(
-                contractId: contractId
-            )
-            // A cancelled call keeps the connection it made, so it stops before the refusal cleanup.
-            try Task.checkCancellation()
-            // The wallet is connected at this point; a refused wallet must not stay connected.
-            try await checkAcceptedCode(contractId: contractId, entry: instanceEntry)
-            _ = try await transactionOperations.fundWallet(
-                nativeTokenContract: tokenContract,
-                forceMethod: forceMethod
-            )
-        }
-
-        // A cancelled call keeps the stored credential.
-        try Task.checkCancellation()
-        do {
-            try await credentialManager.deleteCredential(credentialId: credentialId)
-        } catch let error as CancellationError {
-            throw error
-        } catch {
-            // best-effort
-        }
-
+        let submission = autoSubmit ? try await signAndSubmitDeploy(
+            built: built, contractId: contractId, credentialIdBase64url: credentialId,
+            autoFund: autoFund, nativeTokenContract: nativeTokenContract, forceMethod: forceMethod
+        ) : nil
         return OZDeployPendingResult(
-            contractId: contractId,
-            signedTransactionXdr: signedTxXdr,
-            transactionHash: hash
+            contractId: contractId, signedTransactionXdr: built.envelopeXdr,
+            relayerPayload: try built.relayerPayload, fundResult: submission?.fundResult,
+            transactionHash: submission?.hash
         )
     }
 
@@ -1565,15 +1559,16 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         }
     }
 
-    /// Builds, simulates, hand-assembles, and signs the deploy transaction.
-    /// Side-effect-free — does not write to storage or mark credentials as
+    /// Builds and simulates the deployment. A custom deployer signs the assembled
+    /// envelope; the shared deployer returns a signed authorization payload and no envelope.
+    /// Does not write to storage or mark credentials as
     /// failed; the caller is responsible for failure marking.
     private func buildDeployTransaction(
         publicKey: Data,
         credentialId: Data,
         policies: [String: SCValXDR],
         forceMethod: OZSubmissionMethod?
-    ) async throws -> (transaction: Transaction, createContractArgs: CreateContractV2ArgsXDR) {
+    ) async throws -> (transaction: Transaction, authorization: DeployAuthorization?, createContractArgs: CreateContractV2ArgsXDR) {
         // key_data = publicKey || credentialId
         var keyData = Data(capacity: publicKey.count + credentialId.count)
         keyData.append(publicKey)
@@ -1642,15 +1637,19 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         )
         let hostFunction = HostFunctionXDR.createContractV2(createContractArgs)
 
+        let shared = try await OZSmartAccountConfig.isSharedDeployer(deployer)
         let operation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
             auth: [],
-            sourceAccountId: deployer.accountId
+            sourceAccountId: shared ? nil : deployer.accountId
         )
 
         let deployerAccount: Account
         do {
-            deployerAccount = try await fetchAccount(accountId: deployer.accountId)
+            // The input account has sequence zero; Transaction increments it to one.
+            deployerAccount = shared
+                ? try Account(accountId: SACClient.READ_ONLY_SOURCE_ACCOUNT_ID, sequenceNumber: 0)
+                : try await fetchAccount(accountId: deployer.accountId)
         } catch {
             throw SmartAccountTransactionException.submissionFailed(
                 reason: "Failed to fetch deployer account: \(SmartAccountException.messageOf(error) ?? "unknown")",
@@ -1697,6 +1696,36 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
+        if shared {
+            guard transaction.transactionXDR.operations.count == 1,
+                  case .invokeHostFunctionOp(let invoke) = transaction.transactionXDR.operations[0].body,
+                  case .createContractV2(let operationCreate) = invoke.hostFunction,
+                  let auth = simulation.sorobanAuth, auth.count == 1 else {
+                throw SmartAccountTransactionException.submissionFailed(
+                    reason: "Shared deploy simulation did not return one create-contract authorization entry")
+            }
+            let root = auth[0].rootInvocation
+            guard case .createContractV2HostFn(let authorizedCreate) = root.function,
+                  try XDREncoder.encode(authorizedCreate) == XDREncoder.encode(operationCreate),
+                  root.subInvocations.isEmpty else {
+                throw SmartAccountTransactionException.submissionFailed(
+                    reason: "Shared deploy simulation returned authorization for the wrong deployer")
+            }
+            guard let latestLedger = UInt32(exactly: simulation.latestLedger),
+                  let expiration = UInt32(exactly: UInt64(latestLedger) + UInt64(StellarProtocolConstants.ledgersPerHour)) else {
+                throw SmartAccountTransactionException.submissionFailed(
+                    reason: "Shared deploy simulation did not return one create-contract authorization entry")
+            }
+            var entry = SorobanAuthorizationEntryXDR(
+                credentials: .address(SorobanAddressCredentialsXDR(
+                    address: deployerSCAddress, nonce: try OZTransactionOperations.generateNonce(),
+                    signatureExpirationLedger: expiration, signature: .void)),
+                rootInvocation: root
+            )
+            try entry.sign(signer: deployer, network: .custom(passphrase: kit.config.networkPassphrase))
+            return (transaction, (invoke.hostFunction, entry), operationCreate)
+        }
+
         let useRelayer = resolveSubmissionMethod(forceMethod: forceMethod) == .relayer
 
         do {
@@ -1725,18 +1754,20 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
-        return (transaction: transaction, createContractArgs: createContractArgs)
+        return (transaction: transaction, authorization: nil, createContractArgs: createContractArgs)
     }
 
     /// Submits the supplied deploy transaction and polls for confirmation
     /// using the 10-attempt, 2-second cadence required by the deploy path.
     /// Returns only after the confirmed transaction holds exactly the built wallet creation.
     private func submitDeployTransaction(
-        transaction: Transaction,
-        expectedCreateContractArgs: CreateContractV2ArgsXDR,
+        built: BuiltDeploy,
         credentialIdBase64url: String,
         forceMethod: OZSubmissionMethod?
     ) async throws -> String {
+        let deployer = try await kit.getDeployer()
+        try await requireDeploymentRelayer(deployer: deployer, forceMethod: forceMethod)
+        let expectedCreateContractArgs = built.createContractArgs
         let useRelayer = resolveSubmissionMethod(forceMethod: forceMethod) == .relayer
 
         let transactionHash: String
@@ -1747,23 +1778,29 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                     reason: "Relayer was selected but no relayer is configured"
                 )
             }
-            let envelope: TransactionEnvelopeXDR
-            do {
-                envelope = try transaction.transactionXDR.toEnvelopeXDR()
-            } catch {
-                try await markDeploymentFailedSafely(
-                    credentialId: credentialIdBase64url,
-                    error: "Failed to build signed envelope: \(SmartAccountException.messageOf(error) ?? "unknown")"
-                )
-                throw SmartAccountTransactionException.submissionFailed(
-                    reason: "Failed to build signed envelope: \(SmartAccountException.messageOf(error) ?? "unknown")",
-                    cause: error
-                )
+            let relayerResponse: OZRelayerResponse
+            if let authorization = built.authorization {
+                relayerResponse = await relayer.send(
+                    hostFunction: authorization.function, authEntries: [authorization.entry])
+            } else {
+                let envelope: TransactionEnvelopeXDR
+                do {
+                    envelope = try built.transaction.transactionXDR.toEnvelopeXDR()
+                } catch {
+                    try await recordDeploymentOutcomeSafely(
+                        credentialId: credentialIdBase64url,
+                        error: "Failed to build signed envelope: \(SmartAccountException.messageOf(error) ?? "unknown")"
+                    )
+                    throw SmartAccountTransactionException.submissionFailed(
+                        reason: "Failed to build signed envelope: \(SmartAccountException.messageOf(error) ?? "unknown")",
+                        cause: error
+                    )
+                }
+                relayerResponse = await relayer.sendXdr(transactionEnvelope: envelope)
             }
-            let relayerResponse = await relayer.sendXdr(transactionEnvelope: envelope)
             if !relayerResponse.success {
                 let errorMsg = relayerResponse.error ?? "Relayer submission failed"
-                try await markDeploymentFailedSafely(
+                try await recordDeploymentOutcomeSafely(
                     credentialId: credentialIdBase64url,
                     error: "Relayer error: \(errorMsg)"
                 )
@@ -1772,7 +1809,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 )
             }
             guard let hash = relayerResponse.hash, !hash.isEmpty else {
-                try await markDeploymentFailedSafely(
+                try await recordDeploymentOutcomeSafely(
                     credentialId: credentialIdBase64url,
                     error: "No transaction hash returned from relayer"
                 )
@@ -1782,7 +1819,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             }
             transactionHash = hash
         } else {
-            let sendResponse = await kit.sorobanServer.sendTransaction(transaction: transaction)
+            let sendResponse = await kit.sorobanServer.sendTransaction(transaction: built.transaction)
             switch sendResponse {
             case .success(let sendResult):
                 // A PENDING submission was accepted into the network's
@@ -1796,7 +1833,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                     if let errorResultXdr = sendResult.errorResultXdr {
                         errorMessage += ", error transaction result xdr: \(errorResultXdr)"
                     }
-                    try await markDeploymentFailedSafely(
+                    try await recordDeploymentOutcomeSafely(
                         credentialId: credentialIdBase64url,
                         error: errorMessage
                     )
@@ -1805,7 +1842,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                     )
                 }
                 guard !sendResult.transactionId.isEmpty else {
-                    try await markDeploymentFailedSafely(
+                    try await recordDeploymentOutcomeSafely(
                         credentialId: credentialIdBase64url,
                         error: "No transaction hash returned from submission"
                     )
@@ -1815,7 +1852,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 }
                 transactionHash = sendResult.transactionId
             case .failure(let error):
-                try await markDeploymentFailedSafely(
+                try await recordDeploymentOutcomeSafely(
                     credentialId: credentialIdBase64url,
                     error: "Failed to send transaction: \(rpcErrorMessage(error))"
                 )
@@ -1829,7 +1866,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         // Poll for confirmation: 10 attempts, 2 seconds between each.
         var confirmed = false
         for attempt in 1...10 {
-            try await Task.sleep(nanoseconds: 2_000_000_000)
+            try await sleep(2_000_000_000)
             let txStatusResponse = await kit.sorobanServer.getTransaction(
                 transactionHash: transactionHash
             )
@@ -1845,12 +1882,13 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                     )
                     confirmed = true
                 case GetTransactionResponse.STATUS_FAILED:
-                    try await markDeploymentFailedSafely(
+                    try await recordDeploymentOutcomeSafely(
                         credentialId: credentialIdBase64url,
-                        error: txStatus.resultXdr ?? "Deployment failed on-chain"
+                        error: "\(txStatus.resultXdr ?? "Deployment failed on-chain") (transaction \(transactionHash))",
+                        transactionHash: transactionHash
                     )
                     throw SmartAccountTransactionException.submissionFailed(
-                        reason: "Deployment failed: \(txStatus.resultXdr ?? "unknown")"
+                        reason: "Deployment failed: \(txStatus.resultXdr ?? "unknown") (transaction \(transactionHash))"
                     )
                 default:
                     continue
@@ -1859,24 +1897,26 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 if attempt < 10 {
                     continue
                 }
-                try await markDeploymentFailedSafely(
+                try await recordDeploymentOutcomeSafely(
                     credentialId: credentialIdBase64url,
-                    error: "Deployment confirmation timed out"
+                    error: "Deployment confirmation timed out (transaction \(transactionHash))",
+                    transactionHash: transactionHash, status: .pending
                 )
                 throw SmartAccountTransactionException.timeout(
-                    details: "Deployment confirmation timed out"
+                    details: "Deployment confirmation timed out (transaction \(transactionHash))"
                 )
             }
             if confirmed { break }
         }
 
         if !confirmed {
-            try await markDeploymentFailedSafely(
+            try await recordDeploymentOutcomeSafely(
                 credentialId: credentialIdBase64url,
-                error: "Deployment confirmation timed out"
+                error: "Deployment confirmation timed out (transaction \(transactionHash))",
+                transactionHash: transactionHash, status: .pending
             )
             throw SmartAccountTransactionException.timeout(
-                details: "Deployment confirmation timed out"
+                details: "Deployment confirmation timed out (transaction \(transactionHash))"
             )
         }
 
@@ -1885,8 +1925,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
     /// Verifies that the confirmed `getTransaction` response holds the exact
     /// wallet creation transaction built by this call. On any confirmation
-    /// mismatch it marks the credential failed while the task is not
-    /// cancelled, then throws.
+    /// mismatch it keeps the credential pending with the hash while the task is
+    /// not cancelled, then throws.
     private func verifyConfirmedDeployment(
         txStatus: GetTransactionResponse,
         reportedHash: String,
@@ -1894,9 +1934,9 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         credentialIdBase64url: String
     ) async throws {
         func fail(_ reason: String, cause: Error? = nil) async throws -> Never {
-            try await markDeploymentFailedSafely(
+            try await recordDeploymentOutcomeSafely(
                 credentialId: credentialIdBase64url,
-                error: reason
+                error: reason, transactionHash: reportedHash, status: .pending
             )
             throw SmartAccountTransactionException.submissionFailed(
                 reason: reason,
@@ -1992,14 +2032,49 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         }
     }
 
-    private func markDeploymentFailedSafely(credentialId: String, error: String) async throws {
+    /// The publicly derivable deployer may authorize creation but cannot source a transaction.
+    private func requireDeploymentRelayer(deployer: KeyPair, forceMethod: OZSubmissionMethod?) async throws {
+        if try await OZSmartAccountConfig.isSharedDeployer(deployer),
+           resolveSubmissionMethod(forceMethod: forceMethod) != .relayer || kit.relayerClient == nil {
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: "Refusing to source a smart-account deployment from the shared default deployer \(deployer.accountId). It is sign-only: it may sign the deploy authorization entry, but must never provide the transaction sequence or fees. Configure a `relayerUrl`, or set a dedicated `deployerKeypair` you control.")
+        }
+    }
+
+    /// Funding cannot hide a confirmed creation; cancellation and refused code still propagate.
+    private func fundDeployedWallet(contractId: String, nativeTokenContract: String,
+                                    forceMethod: OZSubmissionMethod?) async throws -> OZFundWalletResult {
+        do {
+            // Confirmation can precede RPC visibility of the new instance. Wait for
+            // the instance entry so funding does not simulate against unapplied state.
+            let entry = try await transactionOperations.waitForContractVisibleToRpc(contractId: contractId)
+            // A cancelled call keeps its connection and stops before refusal cleanup.
+            try Task.checkCancellation()
+            try await checkAcceptedCode(contractId: contractId, entry: entry)
+            return try await transactionOperations.fundWalletResult(
+                nativeTokenContract: nativeTokenContract, forceMethod: forceMethod)
+        } catch {
+            try Task.checkCancellation()
+            if error is CancellationError || error is SmartAccountWalletException.CodeNotAccepted { throw error }
+            return OZFundWalletResult(success: false, error: error as? SmartAccountException
+                ?? SmartAccountTransactionException.submissionFailed(
+                    reason: "Wallet funding failed: \(SmartAccountException.messageOf(error) ?? "unknown")", cause: error))
+        }
+    }
+
+    private func recordDeploymentOutcomeSafely(credentialId: String, error: String,
+                                            transactionHash: String? = nil,
+                                            status: OZCredentialDeploymentStatus = .failed) async throws {
         // A cancelled call leaves the credential with the status and error it has.
         try Task.checkCancellation()
         do {
-            try await credentialManager.markDeploymentFailed(
-                credentialId: credentialId,
-                error: error
-            )
+            if let transactionHash {
+                try await kit.getStorage().update(credentialId: credentialId, updates: OZStoredCredentialUpdate(
+                    deploymentStatus: status, deploymentError: error,
+                    deploymentTransactionHash: transactionHash))
+            } else {
+                try await credentialManager.markDeploymentFailed(credentialId: credentialId, error: error)
+            }
         } catch let error as CancellationError {
             throw error
         } catch {

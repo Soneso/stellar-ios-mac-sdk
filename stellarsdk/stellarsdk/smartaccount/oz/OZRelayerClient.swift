@@ -191,7 +191,7 @@ public struct OZRelayerResponse: Decodable, Equatable, Hashable, Sendable {
 ///    relayer assembles the full transaction from the supplied components.
 /// 2. **Signed transaction envelope** via `sendXdr(transactionEnvelope:)`: the relayer
 ///    fee-bumps the supplied envelope, preserving the inner signatures (required
-///    for source-account auth such as contract deployments).
+///    for source-account auth such as deployments with a custom deployer).
 ///
 /// Example:
 /// ```swift
@@ -331,6 +331,25 @@ public class OZRelayerClient: @unchecked Sendable {
         authEntries: [SorobanAuthorizationEntryXDR],
         perRequestTimeoutMs: Int64? = nil
     ) async -> OZRelayerResponse {
+        await sendComponents(hostFunction: hostFunction, authEntries: authEntries,
+            perRequestTimeoutMs: perRequestTimeoutMs, retainRejectedHash: false)
+    }
+
+    /// Funding reports a submission hash even when the relayer reports a failure.
+    internal func sendForFunding(
+        hostFunction: HostFunctionXDR,
+        authEntries: [SorobanAuthorizationEntryXDR]
+    ) async -> OZRelayerResponse {
+        await sendComponents(hostFunction: hostFunction, authEntries: authEntries,
+            perRequestTimeoutMs: nil, retainRejectedHash: true)
+    }
+
+    private func sendComponents(
+        hostFunction: HostFunctionXDR,
+        authEntries: [SorobanAuthorizationEntryXDR],
+        perRequestTimeoutMs: Int64?,
+        retainRejectedHash: Bool
+    ) async -> OZRelayerResponse {
         guard let funcBase64 = hostFunction.xdrEncoded else {
             return OZRelayerResponse(
                 success: false,
@@ -354,13 +373,14 @@ public class OZRelayerClient: @unchecked Sendable {
             "func": funcBase64,
             "auth": authBase64Array,
         ]
-        return await performRequest(payload: payload, perRequestTimeoutMs: perRequestTimeoutMs)
+        return await performRequest(payload: payload, perRequestTimeoutMs: perRequestTimeoutMs,
+            retainRejectedHash: retainRejectedHash)
     }
 
     /// Submits a signed transaction envelope.
     ///
     /// Use this when the transaction requires source-account authentication (for
-    /// example, smart account contract deployments). The relayer fee-bumps the
+    /// example, smart account deployments with a custom deployer). The relayer fee-bumps the
     /// signed envelope, preserving the inner signatures. Every failure mode surfaces
     /// in the returned `OZRelayerResponse` rather than being thrown — see the class
     /// documentation.
@@ -429,7 +449,8 @@ public class OZRelayerClient: @unchecked Sendable {
     /// `OZRelayerResponse` rather than throwing — see the class documentation.
     private func performRequest(
         payload: [String: Any],
-        perRequestTimeoutMs: Int64?
+        perRequestTimeoutMs: Int64?,
+        retainRejectedHash: Bool = false
     ) async -> OZRelayerResponse {
         guard let urlObject = URL(string: normalizedUrl) else {
             return OZRelayerResponse(
@@ -549,6 +570,7 @@ public class OZRelayerClient: @unchecked Sendable {
 
         return OZRelayerResponse(
             success: false,
+            hash: retainRejectedHash ? parsed.hash : nil,
             error: errorMessage,
             errorCode: parsed.errorCode,
             details: parsed.details

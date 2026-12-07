@@ -10,6 +10,422 @@ import XCTest
 
 final class OZWalletOperationsTests: XCTestCase {
 
+    func test_deploymentFunding_cancellationKeepsConnectionAndCredential() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+        let fixture = try makeDeployPipelineFixture(deployerOverride: KeyPair.generateRandomKeyPair())
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        try script.setWalletInstanceResponse(contractId: fixture.derivedContractId)
+        script.enqueueSimulate(authEntries: [])
+        script.enableConfirmingSubmission(ledger: 4242)
+        let kit = fixture.kit
+        _ = kit.events.addListener { event in
+            if case .walletConnected = event {
+                kit.onGetDeployer = { cancelCurrentTask() }
+            }
+        }
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.host == "friendbot.stellar.org" {
+                return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("{}".utf8)))
+            }
+            return MockSorobanServer.handle(request: request, script: script)
+        }
+        let walletOps = fixture.walletOps
+        let token = validContractAddress2
+        await assertThrowsCancellationError {
+            try await walletOps.createWallet(autoSubmit: true, autoFund: true, nativeTokenContract: token)
+        }
+        XCTAssertEqual(kit.contractId, fixture.derivedContractId)
+        let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertNotNil(stored)
+        XCTAssertNil(stored?.deploymentTransactionHash)
+        let session = try await fixture.storage.getSession()
+        XCTAssertEqual(session?.contractId, fixture.derivedContractId)
+        XCTAssertEqual(script.sendCallCount, 1)
+    }
+
+    func test_deploymentFunding_wrapsNonSdkErrorWithCause() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+        let fixture = try makeDeployPipelineFixture(deployerOverride: KeyPair.generateRandomKeyPair())
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        enqueueDeployerAccount(script, deployer: fixture.deployer)
+        try script.setWalletInstanceResponse(contractId: fixture.derivedContractId)
+        script.enqueueSimulate(authEntries: [])
+        script.enableConfirmingSubmission(ledger: 4242)
+        let cause = NSError(domain: "FundingTest", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: "deployer unavailable"])
+        let kit = fixture.kit
+        _ = kit.events.addListener { event in
+            if case .walletConnected = event {
+                kit.onGetDeployer = { throw cause }
+            }
+        }
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.host == "friendbot.stellar.org" {
+                return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("{}".utf8)))
+            }
+            return MockSorobanServer.handle(request: request, script: script)
+        }
+        let result = try await fixture.walletOps.createWallet(autoSubmit: true, autoFund: true,
+            nativeTokenContract: validContractAddress2)
+        let funding = try XCTUnwrap(result.fundResult)
+        XCTAssertFalse(funding.success)
+        XCTAssertNil(funding.transactionHash)
+        XCTAssertNil(funding.amount)
+        XCTAssertEqual(funding.error?.code.code, 5003)
+        XCTAssertEqual(funding.error?.message,
+                       "Transaction submission failed: Wallet funding failed: deployer unavailable")
+        XCTAssertTrue((funding.error?.cause as? NSError) === cause)
+        XCTAssertTrue(kit.isConnected)
+        let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertNil(stored)
+    }
+
+    func test_deploymentFunding_visibilityFailuresReturnFailedFundingResult() async throws {
+        for failure in ["timeout", "transport", "decode"] {
+            let script = activatePipelineRpc()
+            defer { deactivatePipelineRpc() }
+            let fixture = try makeDeployPipelineFixture(deployerOverride: KeyPair.generateRandomKeyPair())
+            fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+            enqueueDeployerAccount(script, deployer: fixture.deployer)
+            script.enqueueSimulate(authEntries: [])
+            script.enableConfirmingSubmission(ledger: 4242)
+            switch failure {
+            case "transport": try script.setWalletInstanceRpcError(contractId: fixture.derivedContractId)
+            case "decode": try script.setWalletInstanceRead(contractId: fixture.derivedContractId, payload: ["entries": "invalid"])
+            default: try script.setWalletInstanceRead(contractId: fixture.derivedContractId, payload: OZPipelineFixtures.emptyGetLedgerEntriesResponse())
+            }
+            let result = try await fixture.walletOps.createWallet(autoSubmit: true, autoFund: true,
+                nativeTokenContract: validContractAddress2)
+            XCTAssertEqual(result.fundResult?.success, false, failure)
+            XCTAssertEqual(result.fundResult?.error?.code, .transactionTimeout, failure)
+            XCTAssertNil(result.fundResult?.amount, failure)
+            XCTAssertNil(result.fundResult?.transactionHash, failure)
+            XCTAssertTrue(fixture.kit.isConnected, failure)
+            let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+            XCTAssertNil(stored, failure)
+        }
+    }
+
+    func test_deploymentResults_comparePayloadAndFundingByValue() throws {
+        let payload = OZRelayerDeploymentPayload(func: "function", auth: ["auth"])
+        let error = SmartAccountTransactionException.SubmissionFailed(message: "funding failed")
+        let sameError = SmartAccountTransactionException.SubmissionFailed(message: "funding failed", cause: CancellationError())
+        let funding = OZFundWalletResult(success: false, transactionHash: "hash", error: error)
+        XCTAssertEqual(funding, OZFundWalletResult(success: false, transactionHash: "hash", error: sameError))
+        XCTAssertEqual(funding.hashValue, OZFundWalletResult(success: false, transactionHash: "hash", error: sameError).hashValue)
+        for other in [OZFundWalletResult(success: true, amount: "10", transactionHash: "hash"),
+                      OZFundWalletResult(success: false, transactionHash: "other", error: error),
+                      OZFundWalletResult(success: false, transactionHash: "hash", error: SmartAccountTransactionException.Timeout(message: "funding failed")),
+                      OZFundWalletResult(success: false, transactionHash: "hash", error: SmartAccountTransactionException.SubmissionFailed(message: "other"))] {
+            XCTAssertNotEqual(funding, other)
+            XCTAssertNotEqual(funding.hashValue, other.hashValue)
+        }
+        XCTAssertNil(OZFundWalletResult(success: false, transactionHash: "", error: error).transactionHash)
+        let create = OZCreateWalletResult(credentialId: "id", contractId: validContractAddress,
+            publicKey: generatorPointPublicKey(), relayerPayload: payload, fundResult: funding)
+        let retry = OZDeployPendingResult(contractId: validContractAddress, relayerPayload: payload, fundResult: funding)
+        for (carrier, fund) in [(Optional(payload), Optional<OZFundWalletResult>.none),
+                                (nil, funding), (OZRelayerDeploymentPayload(func: "other", auth: ["auth"]), funding),
+                                (OZRelayerDeploymentPayload(func: "function", auth: ["other"]), funding)] {
+            let otherCreate = OZCreateWalletResult(credentialId: "id", contractId: validContractAddress,
+                publicKey: generatorPointPublicKey(), relayerPayload: carrier, fundResult: fund)
+            let otherRetry = OZDeployPendingResult(contractId: validContractAddress, relayerPayload: carrier, fundResult: fund)
+            XCTAssertNotEqual(create, otherCreate)
+            XCTAssertNotEqual(create.hashValue, otherCreate.hashValue)
+            XCTAssertNotEqual(retry, otherRetry)
+            XCTAssertNotEqual(retry.hashValue, otherRetry.hashValue)
+        }
+    }
+
+    func test_deploymentFunding_returnsOutcomeWithHashAndDeletesCredential() async throws {
+        for retry in [false, true] {
+            for succeeds in [false, true] {
+                let script = activatePipelineRpc()
+                defer { deactivatePipelineRpc() }
+                let fixture = try makeDeployPipelineFixture(deployerOverride: KeyPair.generateRandomKeyPair())
+                fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+                if retry { try await savePipelineCredential(in: fixture) }
+                enqueueDeployerAccount(script, deployer: fixture.deployer)
+                try script.setWalletInstanceResponse(contractId: fixture.derivedContractId)
+                script.enqueueSimulate(authEntries: [])
+                script.enqueueSimulate(authEntries: [], resultXdr: SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 200_000_000)).xdrEncoded)
+                script.enqueueSimulate(authEntries: [])
+                script.enqueueSimulate(authEntries: [])
+                script.setGetLatestLedger(sequence: 1000)
+                script.enableConfirmingSubmission(ledger: 4242)
+                let fundingHash = LockedBox<String?>(nil)
+                let sends = LockedBox(0)
+                MockURLProtocol.requestHandler = { request in
+                    if request.url?.host == "friendbot.stellar.org" {
+                        return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("{}".utf8)))
+                    }
+                    if let body = MockSorobanServer.extractBody(from: request),
+                       let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                       json["method"] as? String == "sendTransaction" {
+                        sends.modify { $0 += 1 }
+                        if sends.get() == 2 && !succeeds {
+                            fundingHash.set("funding-failure-hash")
+                            let response: [String: Any] = ["jsonrpc": "2.0", "id": json["id"] ?? 1,
+                                "result": OZPipelineFixtures.validSendTransactionResponse(
+                                    status: SendTransactionResponse.STATUS_ERROR, hash: "funding-failure-hash", errorResultXdr: "rejected")]
+                            return .success((MockSorobanServer.makeHttpResponse(url: request.url),
+                                try! JSONSerialization.data(withJSONObject: response)))
+                        }
+                    }
+                    let response = MockSorobanServer.handle(request: request, script: script)
+                    if sends.get() == 2 && succeeds { fundingHash.set(script.lastSubmittedHash) }
+                    return response
+                }
+                let fund: OZFundWalletResult?
+                if retry {
+                    let result = try await fixture.walletOps.deployPendingCredential(credentialId: pipelineCredentialIdB64Url,
+                        autoFund: true, nativeTokenContract: validContractAddress2)
+                    fund = result.fundResult
+                    XCTAssertNotNil(result.signedTransactionXdr)
+                    XCTAssertNil(result.relayerPayload)
+                    XCTAssertNotNil(result.transactionHash)
+                } else {
+                    let result = try await fixture.walletOps.createWallet(autoSubmit: true, autoFund: true,
+                        nativeTokenContract: validContractAddress2)
+                    fund = result.fundResult
+                    XCTAssertNotNil(result.signedTransactionXdr)
+                    XCTAssertNil(result.relayerPayload)
+                    XCTAssertNotNil(result.transactionHash)
+                }
+                let result = try XCTUnwrap(fund)
+                XCTAssertEqual(result.success, succeeds)
+                XCTAssertEqual(result.transactionHash, try XCTUnwrap(fundingHash.get()))
+                XCTAssertEqual(result.amount, succeeds ? "15" : nil)
+                XCTAssertEqual(result.error?.code, succeeds ? nil : .transactionSubmissionFailed)
+                XCTAssertEqual(result.error?.message, succeeds ? nil : "Transaction submission failed: Funding transaction failed: rejected")
+                XCTAssertEqual(sends.get(), 2)
+                XCTAssertEqual(fixture.kit.contractId, fixture.derivedContractId)
+                let session = try await fixture.storage.getSession()
+                XCTAssertEqual(session?.contractId, fixture.derivedContractId)
+                let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+                XCTAssertNil(stored)
+            }
+        }
+    }
+
+    private func sharedCreateEntry(_ fixture: DeployPipelineFixture) throws -> SorobanAuthorizationEntryXDR {
+        let args = CreateContractV2ArgsXDR(
+            contractIDPreimage: try defaultCreationPreimage(deployer: fixture.deployer,
+                salt: SmartAccountUtils.getContractSalt(credentialId: fixture.credentialIdBytes)),
+            executable: .wasm(HashXDR(try Data(base16Encoded: pipelineWasmHashHex))),
+            constructorArgs: try defaultCreationConstructorArgs(publicKey: generatorPointPublicKey(),
+                credentialId: fixture.credentialIdBytes))
+        return SorobanAuthorizationEntryXDR(credentials: .sourceAccount,
+            rootInvocation: SorobanAuthorizedInvocationXDR(function: .createContractV2HostFn(args), subInvocations: []))
+    }
+
+    func test_sharedDeployment_buildOnlySignsOneLegacyEntryFromNullAccount() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+        let fixture = try makeDeployPipelineFixture(deployerOverride: await OZSmartAccountConfig.createDefaultDeployer())
+        let discovered = try sharedCreateEntry(fixture)
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        var nonces = Set<Int64>()
+        for retry in [false, true] {
+            var response = OZPipelineFixtures.validSimulateTransactionResponse(latestLedger: 1234, authEntries: [discovered])
+            response.removeValue(forKey: "minResourceFee")
+            response.removeValue(forKey: "transactionData")
+            script.ingestSimulateResponse(payload: response)
+            let payload: OZRelayerDeploymentPayload
+            if retry {
+                let result = try await fixture.walletOps.deployPendingCredential(
+                    credentialId: pipelineCredentialIdB64Url, autoSubmit: false)
+                XCTAssertNil(result.signedTransactionXdr)
+                XCTAssertNil(result.transactionHash)
+                XCTAssertNil(result.fundResult)
+                payload = try XCTUnwrap(result.relayerPayload)
+            } else {
+                let result = try await fixture.walletOps.createWallet(autoSubmit: false)
+                XCTAssertNil(result.signedTransactionXdr)
+                XCTAssertNil(result.transactionHash)
+                XCTAssertNil(result.fundResult)
+                payload = try XCTUnwrap(result.relayerPayload)
+            }
+            let request = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(script.simulateCalls.last)) as? [String: Any])
+            let params = try XCTUnwrap(request["params"] as? [String: Any])
+            let transaction = try Transaction(envelopeXdr: XCTUnwrap(params["transaction"] as? String))
+            XCTAssertEqual(transaction.transactionXDR.sourceAccount.accountId, "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF")
+            XCTAssertEqual(transaction.transactionXDR.seqNum, 1)
+            XCTAssertEqual(transaction.transactionXDR.operations.count, 1)
+            XCTAssertNil(transaction.transactionXDR.operations[0].sourceAccount)
+            XCTAssertTrue(transaction.transactionXDR.signatures.isEmpty)
+            let operation = try XCTUnwrap(firstInvokeHostFunctionOp(envelope: transaction.transactionXDR.toEnvelopeXDR()))
+            XCTAssertEqual(payload.func, operation.hostFunction.xdrEncoded)
+            XCTAssertEqual(payload.auth.count, 1)
+            let entry = try SorobanAuthorizationEntryXDR(fromBase64: payload.auth[0])
+            XCTAssertEqual(entry.rootInvocation.xdrEncoded, discovered.rootInvocation.xdrEncoded)
+            guard case .address(let credentials) = entry.credentials else { return XCTFail("Expected plain address credentials") }
+            XCTAssertEqual(OZAddressStrKey.fromXdr(credentials.address), fixture.deployer.accountId)
+            XCTAssertEqual(credentials.signatureExpirationLedger, 1954)
+            nonces.insert(credentials.nonce)
+            guard case .vec(let values?) = credentials.signature,
+                  case .map(let fields?) = values.first else { return XCTFail("Expected account signature") }
+            let signature = try XCTUnwrap(fields.first { $0.key.symbol == "signature" }?.val.bytes)
+            let publicKey = try XCTUnwrap(fields.first { $0.key.symbol == "public_key" }?.val.bytes)
+            XCTAssertEqual(publicKey, Data(fixture.deployer.publicKey.bytes))
+            let preimage = HashIDPreimageXDR.sorobanAuthorization(HashIDPreimageSorobanAuthorizationXDR(
+                networkID: HashXDR(Network.testnet.passphrase.sha256Hash), nonce: credentials.nonce,
+                signatureExpirationLedger: 1954, invocation: entry.rootInvocation))
+            XCTAssertTrue(try fixture.deployer.verify(signature: [UInt8](signature),
+                message: [UInt8](Data(try XDREncoder.encode(preimage)).sha256Hash)))
+        }
+        XCTAssertEqual(nonces.count, 2)
+        XCTAssertEqual(script.getLedgerEntriesCallCount, 0)
+        XCTAssertEqual(script.sendCallCount, 0)
+        XCTAssertFalse(fixture.kit.isConnected)
+    }
+
+    func test_sharedDeployment_rejectsUntrustedSimulation() async throws {
+        for variant in ["zero", "two", "other root", "deployer", "salt", "wasm", "sub-invocation"] {
+            let script = activatePipelineRpc()
+            defer { deactivatePipelineRpc() }
+            let fixture = try makeDeployPipelineFixture(deployerOverride: await OZSmartAccountConfig.createDefaultDeployer())
+            fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+            var entry = try sharedCreateEntry(fixture)
+            switch variant {
+            case "other root":
+                entry.rootInvocation.function = .contractFn(InvokeContractArgsXDR(
+                    contractAddress: try SCAddressXDR(contractId: validContractAddress), functionName: "noop", args: []))
+            case "deployer", "salt":
+                guard case .createContractV2HostFn(var args) = entry.rootInvocation.function else { return XCTFail() }
+                args.contractIDPreimage = try defaultCreationPreimage(
+                    deployer: variant == "deployer" ? KeyPair.generateRandomKeyPair() : fixture.deployer,
+                    salt: variant == "salt" ? Data(repeating: 1, count: 32) : SmartAccountUtils.getContractSalt(credentialId: fixture.credentialIdBytes))
+                entry.rootInvocation.function = .createContractV2HostFn(args)
+            case "wasm":
+                guard case .createContractV2HostFn(var args) = entry.rootInvocation.function else { return XCTFail() }
+                args.executable = .wasm(WrappedData32(Data(repeating: 0x42, count: 32)))
+                entry.rootInvocation.function = .createContractV2HostFn(args)
+            case "sub-invocation": entry.rootInvocation.subInvocations = [entry.rootInvocation]
+            default: break
+            }
+            let response = OZPipelineFixtures.validSimulateTransactionResponse(
+                authEntries: variant == "zero" ? [] : variant == "two" ? [entry, entry] : [entry])
+            script.ingestSimulateResponse(payload: response)
+            let reason = ["zero", "two"].contains(variant)
+                ? "Transaction submission failed: Shared deploy simulation did not return one create-contract authorization entry"
+                : "Transaction submission failed: Shared deploy simulation returned authorization for the wrong deployer"
+            do {
+                _ = try await fixture.walletOps.createWallet(autoSubmit: false)
+                XCTFail("Expected simulation refusal: \(variant)")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertEqual(error.message, reason, variant)
+            }
+            try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: reason)
+            XCTAssertEqual(script.getLedgerEntriesCallCount, 0, variant)
+            XCTAssertEqual(script.sendCallCount, 0, variant)
+        }
+    }
+
+    func test_deployPendingCredential_sharedRefusalKeepsStoredOutcome() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+        let fixture = try makeDeployPipelineFixture(deployerOverride: await OZSmartAccountConfig.createDefaultDeployer())
+        let credential = OZStoredCredential(credentialId: pipelineCredentialIdB64Url, publicKey: generatorPointPublicKey(),
+            contractId: fixture.derivedContractId, deploymentStatus: .failed, deploymentError: "old error",
+            deploymentTransactionHash: "old hash")
+        try await fixture.storage.save(credential: credential)
+        do {
+            _ = try await fixture.walletOps.deployPendingCredential(credentialId: pipelineCredentialIdB64Url)
+            XCTFail("Expected shared deployer refusal")
+        } catch let error as SmartAccountTransactionException.SubmissionFailed {
+            XCTAssertTrue(error.message.hasPrefix("Transaction submission failed: Refusing to source a smart-account deployment"))
+        }
+        let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertEqual(stored, credential)
+        XCTAssertEqual(script.simulateCallCount, 0)
+        XCTAssertTrue(fixture.credentialManager.markDeploymentFailedCalls.isEmpty)
+    }
+
+    func test_sharedDeployment_submitsFuncAndAuthAndConfirmsRelayerEnvelope() async throws {
+        let script = activatePipelineRpc()
+        defer { deactivatePipelineRpc() }
+        let relayer = try makeMockedRelayerClient()
+        defer { relayer.close() }
+        let fixture = try makeDeployPipelineFixture(relayerClient: relayer,
+            deployerOverride: await OZSmartAccountConfig.createDefaultDeployer())
+        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+        script.enqueueSimulate(authEntries: [try sharedCreateEntry(fixture)])
+        let source = try KeyPair.generateRandomKeyPair()
+        let relayedHash = LockedBox<String?>(nil)
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.host == "relayer.example.com" {
+                do {
+                    let body = try XCTUnwrap(MockSorobanServer.extractBody(from: request))
+                    let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+                    XCTAssertNil(json["xdr"])
+                    let function = try HostFunctionXDR(xdr: XCTUnwrap(json["func"] as? String))
+                    let auth = try XCTUnwrap(json["auth"] as? [String]).map { try SorobanAuthorizationEntryXDR(fromBase64: $0) }
+                    XCTAssertEqual(auth.count, 1)
+                    let transaction = try Transaction(sourceAccount: Account(keyPair: source, sequenceNumber: 200),
+                        operations: [InvokeHostFunctionOperation(hostFunction: function, auth: auth)], memo: Memo.none)
+                    try transaction.sign(keyPair: source, network: .testnet)
+                    let hash = try transaction.getTransactionHash(network: .testnet)
+                    relayedHash.set(hash)
+                    script.setGetTransactionDefault(payload: OZPipelineFixtures.validGetTransactionResponse(
+                        status: GetTransactionResponse.STATUS_SUCCESS, ledger: 4242, envelopeXdr: try transaction.encodedEnvelope()))
+                    return .success((MockSorobanServer.makeHttpResponse(url: request.url),
+                        try JSONSerialization.data(withJSONObject: ["success": true, "hash": hash])))
+                } catch { return .failure(error) }
+            }
+            return MockSorobanServer.handle(request: request, script: script)
+        }
+        let result = try await fixture.walletOps.createWallet(autoSubmit: true)
+        XCTAssertEqual(result.transactionHash, try XCTUnwrap(relayedHash.get()))
+        XCTAssertNil(result.signedTransactionXdr)
+        XCTAssertNotNil(result.relayerPayload)
+        XCTAssertNil(result.fundResult)
+        XCTAssertEqual(fixture.kit.contractId, result.contractId)
+        XCTAssertEqual(script.sendCallCount, 0)
+        XCTAssertEqual(script.getLedgerEntriesCallCount, 0)
+        let stored = try await fixture.storage.get(credentialId: result.credentialId)
+        XCTAssertNil(stored)
+    }
+
+    func test_createWallet_sharedDeployer_refusesBeforeCeremony() async throws {
+        for explicitDefault in [false, true] {
+            let routes: [(OZSubmissionMethod?, String?)] = [(.rpc, "https://relayer.invalid"),
+                                                          (nil, nil), (.relayer, nil)]
+            for (method, relayerUrl) in routes {
+                let script = activatePipelineRpc()
+                defer { deactivatePipelineRpc() }
+                let provider = RecordingWebAuthnProvider()
+                let deployer = try await OZSmartAccountConfig.createDefaultDeployer()
+                let config = try OZSmartAccountConfig(
+                    rpcUrl: "https://mock-rpc.invalid/rpc", networkPassphrase: Network.testnet.passphrase,
+                    accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
+                    webauthnVerifierAddress: validContractAddress2,
+                    deployerKeypair: explicitDefault ? deployer : nil,
+                    relayerUrl: relayerUrl, webauthnProvider: provider)
+                let relayer = relayerUrl == nil ? nil : try makeMockedRelayerClient()
+                defer { relayer?.close() }
+                let kit = MockOZSmartAccountKit(config: config,
+                    sorobanServer: MockSorobanServer.makeMockedSorobanServer(), relayerClient: relayer)
+                do {
+                    _ = try await OZWalletOperations(kit: kit).createWallet(autoSubmit: true, forceMethod: method)
+                    XCTFail("Expected shared deployer refusal")
+                } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                    XCTAssertEqual(error.code.rawValue, 5003)
+                    XCTAssertEqual(error.message, "Transaction submission failed: Refusing to source a smart-account deployment from the shared default deployer \(deployer.accountId). It is sign-only: it may sign the deploy authorization entry, but must never provide the transaction sequence or fees. Configure a `relayerUrl`, or set a dedicated `deployerKeypair` you control.")
+                } catch {
+                    XCTFail("Expected shared deployer refusal, got \(error)")
+                }
+                XCTAssertTrue(provider.registerCalls.isEmpty)
+                XCTAssertEqual(script.simulateCallCount, 0)
+                XCTAssertEqual(script.getLedgerEntriesCallCount, 0)
+                XCTAssertEqual(script.sendCallCount, 0)
+            }
+        }
+    }
+
     func test_completedRegistrationInCancelledTask_keepsPendingCredential() async throws {
         try await assertCompletedRegistrationSurvivesCancellation(creatingWallet: true)
     }
@@ -1315,7 +1731,7 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertEqual(result.contractId, expectedContractId)
         XCTAssertEqual(result.publicKey, generatorPointPublicKey())
         XCTAssertEqual(result.nickname, "Alice")
-        XCTAssertFalse(result.signedTransactionXdr.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(result.signedTransactionXdr).isEmpty)
         XCTAssertNil(result.transactionHash, "autoSubmit=false must not produce a hash")
 
         // RPC: exactly the build path engaged — one simulate, no send.
@@ -1330,7 +1746,7 @@ final class OZWalletOperationsTests: XCTestCase {
         try await assertNoConnection(kit: kit, storage: storage, events: events)
 
         // The signed envelope carries a CreateContractV2 host function.
-        let envelope = try TransactionEnvelopeXDR(xdr: result.signedTransactionXdr)
+        let envelope = try TransactionEnvelopeXDR(xdr: XCTUnwrap(result.signedTransactionXdr))
         let op = firstInvokeHostFunctionOp(envelope: envelope)
         XCTAssertNotNil(op)
         if case .createContractV2(let createArgs) = op?.hostFunction {
@@ -1372,7 +1788,7 @@ final class OZWalletOperationsTests: XCTestCase {
         // submitDeployTransaction: send + poll (10x2s loop, first poll succeeds).
         script.enableConfirmingSubmission(ledger: 4242)
 
-        let walletOps = OZWalletOperations(kit: kit)
+        let walletOps = OZWalletOperations(kit: kit, sleep: { _ in try Task.checkCancellation() })
         let result = try await walletOps.createWallet(
             userName: "Bob",
             autoSubmit: true
@@ -1384,12 +1800,12 @@ final class OZWalletOperationsTests: XCTestCase {
             networkPassphrase: Network.testnet.passphrase
         )
         let expectedHash = try MockSorobanServerScript.envelopeHashHex(
-            envelopeXdr: result.signedTransactionXdr
+            envelopeXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         XCTAssertEqual(result.contractId, expectedContractId)
         XCTAssertEqual(result.transactionHash, expectedHash,
                        "autoSubmit=true must surface the submission hash")
-        XCTAssertFalse(result.signedTransactionXdr.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(result.signedTransactionXdr).isEmpty)
 
         // RPC: one simulate, one send, at least one getTransaction poll.
         XCTAssertEqual(script.simulateCallCount, 1)
@@ -2003,17 +2419,17 @@ final class OZWalletOperationsTests: XCTestCase {
         script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
         script.enableConfirmingSubmission(ledger: 7777)
 
-        let walletOps = OZWalletOperations(kit: kit)
+        let walletOps = OZWalletOperations(kit: kit, sleep: { _ in try Task.checkCancellation() })
         let result = try await walletOps.deployPendingCredential(
             credentialId: pipelineCredentialIdB64Url
         )
 
         let expectedHash = try MockSorobanServerScript.envelopeHashHex(
-            envelopeXdr: result.signedTransactionXdr
+            envelopeXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         XCTAssertEqual(result.contractId, derivedContractId)
         XCTAssertEqual(result.transactionHash, expectedHash)
-        XCTAssertFalse(result.signedTransactionXdr.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(result.signedTransactionXdr).isEmpty)
         XCTAssertEqual(script.sendCallCount, 1)
         XCTAssertEqual(script.getTransactionCalls.first, expectedHash)
 
@@ -2079,17 +2495,16 @@ final class OZWalletOperationsTests: XCTestCase {
             return MockSorobanServer.handle(request: request, script: script)
         }
 
-        let walletOps = OZWalletOperations(kit: kit)
-        do {
-            _ = try await walletOps.deployPendingCredential(
-                credentialId: pipelineCredentialIdB64Url,
-                autoFund: true,
-                nativeTokenContract: validContractAddress2
-            )
-            XCTFail("expected SubmissionFailed once funding reaches the failing friendbot")
-        } catch is SmartAccountTransactionException.SubmissionFailed {
-            // expected: the visibility poll passed and funding reached friendbot
-        }
+        let walletOps = OZWalletOperations(kit: kit, sleep: { _ in try Task.checkCancellation() })
+        let result = try await walletOps.deployPendingCredential(
+            credentialId: pipelineCredentialIdB64Url, autoFund: true, nativeTokenContract: validContractAddress2)
+        XCTAssertEqual(result.fundResult?.success, false)
+        XCTAssertEqual(result.fundResult?.error?.message, "Transaction submission failed: Friendbot funding failed")
+        XCTAssertNil(result.fundResult?.transactionHash)
+        XCTAssertNil(result.fundResult?.amount)
+        XCTAssertTrue(kit.isConnected)
+        let remaining = try await storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertNil(remaining)
 
         // Independently rebuild the contract-instance ledger key and assert the
         // deploy / fund flow probed exactly that key for the deployed contract,
@@ -2289,15 +2704,16 @@ final class OZWalletOperationsTests: XCTestCase {
             return MockSorobanServer.handle(request: request, script: script)
         }
 
-        let walletOps = OZWalletOperations(kit: kit)
-        try await assertSubmissionFailed(expectedReason: "Friendbot funding failed") {
-            _ = try await walletOps.createWallet(
-                userName: "Carol",
-                autoSubmit: true,
-                autoFund: true,
-                nativeTokenContract: validContractAddress2
-            )
-        }
+        let walletOps = OZWalletOperations(kit: kit, sleep: { _ in try Task.checkCancellation() })
+        let result = try await walletOps.createWallet(userName: "Carol", autoSubmit: true,
+            autoFund: true, nativeTokenContract: validContractAddress2)
+        XCTAssertEqual(result.fundResult?.success, false)
+        XCTAssertEqual(result.fundResult?.error?.message, "Transaction submission failed: Friendbot funding failed")
+        XCTAssertNil(result.fundResult?.transactionHash)
+        XCTAssertNil(result.fundResult?.amount)
+        XCTAssertTrue(kit.isConnected)
+        let remaining = try await storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertNil(remaining)
 
         // Independently rebuild the contract-instance ledger key and assert the
         // create / fund flow probed exactly that key for the deployed contract,
@@ -2318,7 +2734,7 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertEqual(session?.contractId, derivedContractId)
         XCTAssertEqual(session?.credentialId, pipelineCredentialIdB64Url)
         let kept = try await storage.get(credentialId: pipelineCredentialIdB64Url)
-        XCTAssertEqual(kept?.deploymentStatus, .pending)
+        XCTAssertNil(kept)
     }
 
     func test_deployPendingCredential_sendFailure_marksFailedAndThrows() async throws {
@@ -2346,7 +2762,7 @@ final class OZWalletOperationsTests: XCTestCase {
         let stored = OZStoredCredential(
             credentialId: pipelineCredentialIdB64Url,
             publicKey: generatorPointPublicKey(),
-            contractId: derivedContractId
+            contractId: derivedContractId, deploymentTransactionHash: "older-submission"
         )
         try await storage.save(credential: stored)
 
@@ -2372,6 +2788,7 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertEqual(credentialManager.markDeploymentFailedCalls.count, 1)
         let failed = try await storage.get(credentialId: pipelineCredentialIdB64Url)
         XCTAssertEqual(failed?.deploymentStatus, .failed)
+        XCTAssertEqual(failed?.deploymentTransactionHash, "older-submission")
     }
 
     func test_deployPendingCredential_buildOnly_returnsSignedXdrNoSubmit() async throws {
@@ -2413,7 +2830,7 @@ final class OZWalletOperationsTests: XCTestCase {
 
         XCTAssertEqual(result.contractId, derivedContractId)
         XCTAssertNil(result.transactionHash, "autoSubmit=false must not produce a hash")
-        XCTAssertFalse(result.signedTransactionXdr.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(result.signedTransactionXdr).isEmpty)
         XCTAssertEqual(script.sendCallCount, 0, "autoSubmit=false must not submit")
         // The build-only path leaves the credential in storage (no deletion).
         let remaining = try await storage.get(credentialId: pipelineCredentialIdB64Url)
@@ -2500,13 +2917,13 @@ final class OZWalletOperationsTests: XCTestCase {
         enqueueDeployerAccount(script, deployer: deployer)
         script.enqueueSimulate(authEntries: [], minResourceFee: 50_000)
 
-        let walletOps = OZWalletOperations(kit: kit)
+        let walletOps = OZWalletOperations(kit: kit, sleep: { _ in try Task.checkCancellation() })
         let result = try await walletOps.deployPendingCredential(
             credentialId: pipelineCredentialIdB64Url
         )
 
         let expectedHash = try MockSorobanServerScript.envelopeHashHex(
-            envelopeXdr: result.signedTransactionXdr
+            envelopeXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         XCTAssertTrue(relayerCalled.get(), "relayer must be contacted for the deploy submission")
         XCTAssertEqual(result.transactionHash, expectedHash)
@@ -2559,7 +2976,7 @@ final class OZWalletOperationsTests: XCTestCase {
             )
         )
 
-        let walletOps = OZWalletOperations(kit: kit)
+        let walletOps = OZWalletOperations(kit: kit, sleep: { _ in try Task.checkCancellation() })
         do {
             _ = try await walletOps.deployPendingCredential(
                 credentialId: pipelineCredentialIdB64Url
@@ -2569,9 +2986,11 @@ final class OZWalletOperationsTests: XCTestCase {
             // expected: deploy confirmed FAILED on-chain
         }
 
-        XCTAssertEqual(credentialManager.markDeploymentFailedCalls.count, 1)
+        XCTAssertTrue(credentialManager.markDeploymentFailedCalls.isEmpty)
         let failed = try await storage.get(credentialId: pipelineCredentialIdB64Url)
         XCTAssertEqual(failed?.deploymentStatus, .failed)
+        XCTAssertEqual(failed?.deploymentTransactionHash, "will-fail-hash")
+        XCTAssertEqual(failed?.deploymentError, "AAAAAA== (transaction will-fail-hash)")
     }
 
     // ========================================================================
@@ -2711,10 +3130,11 @@ final class OZWalletOperationsTests: XCTestCase {
     private func makeDeployPipelineFixture(
         sorobanServer: SorobanServer? = nil,
         relayerClient: OZRelayerClient? = nil,
+        deployerOverride: KeyPair? = nil,
         onEvent: (@Sendable (OZSmartAccountEvent) -> Void)? = nil
     ) throws -> DeployPipelineFixture {
         let provider = RecordingWebAuthnProvider()
-        let deployer = try pipelineDeployer()
+        let deployer = try deployerOverride ?? pipelineDeployer()
         let storage = OZInMemoryStorageAdapter()
         let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage)
         let credentialManager = MockCredentialManager(storage: storage)
@@ -2725,6 +3145,7 @@ final class OZWalletOperationsTests: XCTestCase {
             credentialManager: credentialManager
         )
         kit.configuredDeployer = deployer
+        kit.pollingClock = OZTestPollingClock()
         let events = WalletEventRecorder(emitter: kit.events, onEvent: onEvent)
         let credentialIdBytes = try Data(base64URLEncoded: pipelineCredentialIdB64Url)
         let derivedContractId = try SmartAccountUtils.deriveContractAddress(
@@ -2739,7 +3160,7 @@ final class OZWalletOperationsTests: XCTestCase {
             credentialManager: credentialManager,
             kit: kit,
             events: events,
-            walletOps: OZWalletOperations(kit: kit),
+            walletOps: OZWalletOperations(kit: kit, sleep: { _ in try Task.checkCancellation() }),
             credentialIdBytes: credentialIdBytes,
             derivedContractId: derivedContractId
         )
@@ -2889,6 +3310,14 @@ final class OZWalletOperationsTests: XCTestCase {
         }
     }
 
+    private func assertDeploymentPending(fixture: DeployPipelineFixture, expectedError: String,
+                                         hash: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertEqual(stored?.deploymentStatus, .pending, file: file, line: line)
+        XCTAssertEqual(stored?.deploymentError, expectedError, file: file, line: line)
+        XCTAssertEqual(stored?.deploymentTransactionHash, hash, file: file, line: line)
+    }
+
     private func assertDeploymentMarkedFailed(
         fixture: DeployPipelineFixture,
         expectedError: String,
@@ -3012,7 +3441,7 @@ final class OZWalletOperationsTests: XCTestCase {
     // MARK: - Deploy confirmation and deferred connection rejection tests
     // ========================================================================
 
-    func test_createWallet_confirmedTransactionDifferentSalt_throwsUnexpectedDeploymentMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_confirmedTransactionDifferentSalt_throwsUnexpectedDeploymentKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3052,11 +3481,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_confirmedTransactionDifferentWasm_throwsUnexpectedDeploymentMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_confirmedTransactionDifferentWasm_throwsUnexpectedDeploymentKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3096,11 +3526,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_confirmedTransactionDifferentConstructorArgs_throwsUnexpectedDeploymentMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_confirmedTransactionDifferentConstructorArgs_throwsUnexpectedDeploymentKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3140,11 +3571,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_deployPendingCredential_relayerSuccessWithoutEnvelopeXdr_throwsUnavailableMarksFailedAndDoesNotConnect() async throws {
+    func test_deployPendingCredential_relayerSuccessWithoutEnvelopeXdr_throwsUnavailableKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3177,11 +3609,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.deployPendingCredential(credentialId: pipelineCredentialIdB64Url)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_confirmedInvalidEnvelopeXdr_throwsUnavailableMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_confirmedInvalidEnvelopeXdr_throwsUnavailableKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3203,11 +3636,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_confirmedSuccessWithErrorObject_throwsUnavailableMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_confirmedSuccessWithErrorObject_throwsUnavailableKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3229,11 +3663,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_confirmedWrongReportedHash_throwsWrongHashMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_confirmedWrongReportedHash_throwsWrongHashKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3253,11 +3688,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_rpcConfirmedFeeBumpOfSubmittedTx_throwsWrongHashMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_rpcConfirmedFeeBumpOfSubmittedTx_throwsWrongHashKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3282,11 +3718,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_relayerReportsInnerHashOfFeeBump_throwsWrongHashMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_relayerReportsInnerHashOfFeeBump_throwsWrongHashKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3332,11 +3769,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_confirmedDuplicateCreateOps_throwsUnexpectedDeploymentMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_confirmedDuplicateCreateOps_throwsUnexpectedDeploymentKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3377,11 +3815,12 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_confirmedV0Envelope_throwsUnexpectedDeploymentMarksFailedAndDoesNotConnect() async throws {
+    func test_createWallet_confirmedV0Envelope_throwsUnexpectedDeploymentKeepsPendingAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
@@ -3409,41 +3848,45 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_pollAllNotFound_throwsTimeoutMarksFailedAndDoesNotConnect() async throws {
-        let script = activatePipelineRpc()
-        defer { deactivatePipelineRpc() }
+    func test_createWallet_unresolvedPoll_throwsTimeoutKeepsPendingAndDoesNotConnect() async throws {
+        for transportFailure in [false, true] {
+            let script = activatePipelineRpc()
+            defer { deactivatePipelineRpc() }
 
-        let fixture = try makeDeployPipelineFixture()
-        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+            let fixture = try makeDeployPipelineFixture()
+            fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
 
-        enqueueDeployerAccount(script, deployer: fixture.deployer)
-        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
-        script.enableConfirmingSubmission(ledger: 4242)
-        script.setGetTransactionDefault(
-            payload: OZPipelineFixtures.validGetTransactionResponse(
-                status: GetTransactionResponse.STATUS_NOT_FOUND
+            enqueueDeployerAccount(script, deployer: fixture.deployer)
+            script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
+            script.enableConfirmingSubmission(ledger: 4242)
+            script.setGetTransactionDefault(
+                payload: transportFailure ? ["status": NSNull()] : OZPipelineFixtures.validGetTransactionResponse(
+                    status: GetTransactionResponse.STATUS_NOT_FOUND
+                )
             )
-        )
 
-        do {
-            _ = try await fixture.walletOps.createWallet(autoSubmit: true)
-            XCTFail("expected SmartAccountTransactionException.Timeout")
-        } catch let error as SmartAccountTransactionException.Timeout {
-            XCTAssertEqual(error.code, .transactionTimeout)
-            XCTAssertEqual(error.code.code, 5004)
-            XCTAssertEqual(error.message, "Deployment confirmation timed out")
+            do {
+                _ = try await fixture.walletOps.createWallet(autoSubmit: true)
+                XCTFail("expected SmartAccountTransactionException.Timeout")
+            } catch let error as SmartAccountTransactionException.Timeout {
+                XCTAssertEqual(error.code, .transactionTimeout)
+                XCTAssertEqual(error.code.code, 5004)
+                XCTAssertEqual(error.message, "Deployment confirmation timed out (transaction \(try XCTUnwrap(script.lastSubmittedHash)))")
+            }
+
+            XCTAssertEqual(script.getTransactionCalls.count, 10)
+            try await assertDeploymentPending(
+                fixture: fixture,
+                expectedError: "Deployment confirmation timed out (transaction \(try XCTUnwrap(script.lastSubmittedHash)))",
+                hash: XCTUnwrap(script.lastSubmittedHash)
+            )
+            try await assertNoConnection(fixture: fixture)
         }
-
-        XCTAssertEqual(script.getTransactionCalls.count, 10)
-        try await assertDeploymentMarkedFailed(
-            fixture: fixture,
-            expectedError: "Deployment confirmation timed out"
-        )
-        try await assertNoConnection(fixture: fixture)
     }
 
     func test_createWallet_pollFailed_keepsPreviousConnectionAndSession() async throws {
@@ -3477,11 +3920,14 @@ final class OZWalletOperationsTests: XCTestCase {
             )
         )
 
-        try await assertSubmissionFailed(expectedReason: "Deployment failed: AAAAAA==") {
+        try await assertSubmissionFailed(expectedReason: { "Deployment failed: AAAAAA== (transaction \(try XCTUnwrap(script.lastSubmittedHash)))" }) {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: "AAAAAA==")
+        let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
+        XCTAssertEqual(stored?.deploymentStatus, .failed)
+        XCTAssertEqual(stored?.deploymentTransactionHash, try XCTUnwrap(script.lastSubmittedHash))
+        XCTAssertEqual(stored?.deploymentError, "AAAAAA== (transaction \(try XCTUnwrap(script.lastSubmittedHash)))")
         XCTAssertEqual(fixture.kit.currentConnectedState?.contractId, existingContractId)
         XCTAssertEqual(fixture.kit.currentConnectedState?.credentialId, existingCredentialId)
         XCTAssertEqual(fixture.kit.setConnectedStateInvocations.count, priorInvocations)
@@ -3544,7 +3990,8 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.deployPendingCredential(credentialId: pipelineCredentialIdB64Url)
         }
 
-        try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: expectedReason)
+        try await assertDeploymentPending(fixture: fixture, expectedError: expectedReason,
+            hash: XCTUnwrap(script.getTransactionCalls.first))
         XCTAssertEqual(fixture.kit.currentConnectedState?.contractId, existingContractId)
         XCTAssertEqual(fixture.kit.currentConnectedState?.credentialId, existingCredentialId)
         XCTAssertEqual(fixture.kit.setConnectedStateInvocations.count, priorInvocations)
@@ -3554,14 +4001,20 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertTrue(fixture.events.walletConnectedEvents.isEmpty)
     }
 
-    func test_createWallet_confirmedMismatch_markFailedThrows_rethrowsUnexpectedDeploymentAndDoesNotConnect() async throws {
+    func test_createWallet_confirmedMismatch_outcomeWriteThrows_rethrowsUnexpectedDeploymentAndDoesNotConnect() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
 
         let fixture = try makeDeployPipelineFixture()
-        fixture.credentialManager.throwOnMarkDeploymentFailed = SmartAccountStorageException.writeFailed(
-            key: pipelineCredentialIdB64Url
-        )
+        let storage = ObservingSessionStorageAdapter(backing: fixture.storage)
+        let writes = LockedBox(0)
+        storage.onOperation = { operation in
+            if operation == "update" {
+                writes.modify { $0 += 1 }
+                throw SmartAccountStorageException.writeFailed(key: "outcome")
+            }
+        }
+        fixture.kit.storageOverride = storage
         fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
 
         let otherPreimage = try defaultCreationPreimage(
@@ -3597,7 +4050,7 @@ final class OZWalletOperationsTests: XCTestCase {
             _ = try await fixture.walletOps.createWallet(autoSubmit: true)
         }
 
-        XCTAssertEqual(fixture.credentialManager.markDeploymentFailedCalls.count, 1)
+        XCTAssertEqual(writes.get(), 1)
         let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
         XCTAssertEqual(stored?.deploymentStatus, .pending)
         XCTAssertNil(stored?.deploymentError)
@@ -3686,13 +4139,24 @@ final class OZWalletOperationsTests: XCTestCase {
         script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
         script.enableConfirmingSubmission(ledger: 4242)
 
+        let pollWaitStarted = AsyncSignal()
+        let walletOps = OZWalletOperations(kit: fixture.kit, sleep: { _ in
+            // Suspend without a timer until the deployment task is cancelled.
+            let waitForCancellation = AsyncStream<Void> { _ in }
+            var iterator = waitForCancellation.makeAsyncIterator()
+            await pollWaitStarted.signal()
+            _ = await iterator.next()
+            try Task.checkCancellation()
+        })
         let deployTask = Task {
-            try await fixture.walletOps.createWallet(autoSubmit: true)
+            try await walletOps.createWallet(autoSubmit: true)
         }
         defer { deployTask.cancel() }
 
         let delivered = await sendDelivered.wait(timeoutNanoseconds: 5_000_000_000)
         XCTAssertTrue(delivered, "timed out waiting for sendTransaction response")
+        let waiting = await pollWaitStarted.wait(timeoutNanoseconds: 5_000_000_000)
+        XCTAssertTrue(waiting, "timed out waiting for deployment poll sleep")
         deployTask.cancel()
 
         do {
@@ -4570,7 +5034,7 @@ final class OZWalletOperationsTests: XCTestCase {
         let result = try await fixture.walletOps.createWallet(autoSubmit: true)
 
         let expectedUpperHash = try MockSorobanServerScript.envelopeHashHex(
-            envelopeXdr: result.signedTransactionXdr
+            envelopeXdr: XCTUnwrap(result.signedTransactionXdr)
         ).uppercased()
         XCTAssertEqual(result.contractId, fixture.derivedContractId)
         XCTAssertEqual(result.transactionHash, expectedUpperHash)
@@ -4684,7 +5148,7 @@ final class OZWalletOperationsTests: XCTestCase {
 
         XCTAssertEqual(result.contractId, fixture.derivedContractId)
         XCTAssertNil(result.transactionHash)
-        XCTAssertFalse(result.signedTransactionXdr.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(result.signedTransactionXdr).isEmpty)
         XCTAssertEqual(script.sendCallCount, 0)
         let remaining = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
         XCTAssertEqual(remaining?.deploymentStatus, .failed)
@@ -5011,7 +5475,7 @@ final class OZWalletOperationsTests: XCTestCase {
         )
         XCTAssertEqual(buildResult.contractId, fixture.derivedContractId)
         XCTAssertNil(buildResult.transactionHash)
-        XCTAssertFalse(buildResult.signedTransactionXdr.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(buildResult.signedTransactionXdr).isEmpty)
         let afterBuild = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
         XCTAssertEqual(afterBuild?.deploymentStatus, .failed)
         XCTAssertEqual(afterBuild?.deploymentError, "prior failure")

@@ -101,12 +101,20 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     // MARK: - Stored properties
 
     let kit: OZSmartAccountKitProtocol
+    private let now: @Sendable () -> DispatchTime
+    private let sleep: @Sendable (UInt64) async throws -> Void
 
     // MARK: - Initialization
 
     /// Internal initializer; instances are constructed by `OZSmartAccountKit`.
-    internal init(kit: OZSmartAccountKitProtocol) {
+    internal init(
+        kit: OZSmartAccountKitProtocol,
+        now: @escaping @Sendable () -> DispatchTime = { DispatchTime.now() },
+        sleep: @escaping @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) {
         self.kit = kit
+        self.now = now
+        self.sleep = sleep
     }
 
     /// Transfers tokens from the connected smart account to a recipient.
@@ -841,6 +849,18 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         forceMethod: OZSubmissionMethod? = nil
     ) async throws -> String {
         return try await endingCancelledCallAsCancellation {
+            let result = try await performFundWallet(nativeTokenContract: nativeTokenContract, forceMethod: forceMethod)
+            if let error = result.error { throw error }
+            return result.amount!
+        }
+    }
+
+    /// Preserves the funding submission hash for wallet-creation callers.
+    internal func fundWalletResult(
+        nativeTokenContract: String,
+        forceMethod: OZSubmissionMethod? = nil
+    ) async throws -> OZFundWalletResult {
+        try await endingCancelledCallAsCancellation {
             try await performFundWallet(nativeTokenContract: nativeTokenContract, forceMethod: forceMethod)
         }
     }
@@ -848,7 +868,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     private func performFundWallet(
         nativeTokenContract: String,
         forceMethod: OZSubmissionMethod?
-    ) async throws -> String {
+    ) async throws -> OZFundWalletResult {
         let connected = try kit.requireConnected()
         try requireContractAddress(
             nativeTokenContract,
@@ -999,16 +1019,19 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             signedAuthEntries: signedAuthEntries,
             signer: tempKeypair,
             useRelayer: useRelayer,
-            emitEvents: false
+            emitEvents: false,
+            retainRejectedRelayerHash: true
         )
 
         if !result.success {
-            throw SmartAccountTransactionException.submissionFailed(
-                reason: "Funding transaction failed: \(result.error ?? "unknown error")"
-            )
+            return OZFundWalletResult(success: false, transactionHash: result.hash,
+                error: SmartAccountTransactionException.submissionFailed(
+                    reason: "Funding transaction failed: \(result.error ?? "unknown error")"))
         }
 
-        return OZTransactionOperations.formatXlmAmount(stroops: transferStroops)
+        return OZFundWalletResult(success: true,
+            amount: OZTransactionOperations.formatXlmAmount(stroops: transferStroops),
+            transactionHash: result.hash)
     }
 
     /// Outcome of a single visibility probe issued by
@@ -1061,7 +1084,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         let pollIntervalNanos = UInt64(max(1, pollIntervalMs)) * 1_000_000
         // Monotonic deadline: DispatchTime advances independently of wall-clock
         // changes, so a clock adjustment cannot shorten or extend the budget.
-        let deadline = DispatchTime.now() + timeoutSeconds
+        let deadline = now() + timeoutSeconds
         var lastTransientError: SorobanRpcRequestError?
 
         while true {
@@ -1076,10 +1099,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 lastTransientError = error
             }
 
-            if DispatchTime.now() >= deadline {
+            if now() >= deadline {
                 break
             }
-            try await Task.sleep(nanoseconds: pollIntervalNanos)
+            try await sleep(pollIntervalNanos)
         }
 
         throw SmartAccountTransactionException.timeout(
@@ -1529,7 +1552,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         signedAuthEntries: [SorobanAuthorizationEntryXDR],
         signer: KeyPair,
         useRelayer: Bool,
-        emitEvents: Bool
+        emitEvents: Bool,
+        retainRejectedRelayerHash: Bool = false
     ) async throws -> OZTransactionResult {
         let hasSourceAuth = shouldUseRelayerMode2(authEntries: signedAuthEntries)
 
@@ -1567,6 +1591,9 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                     )
                 }
                 relayerResponse = await relayer.sendXdr(transactionEnvelope: envelope)
+            } else if retainRejectedRelayerHash {
+                relayerResponse = await relayer.sendForFunding(
+                    hostFunction: hostFunction, authEntries: signedAuthEntries)
             } else {
                 relayerResponse = await relayer.send(
                     hostFunction: hostFunction,
@@ -1588,6 +1615,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             }
             return OZTransactionResult(
                 success: false,
+                hash: retainRejectedRelayerHash ? relayerResponse.hash : nil,
                 error: relayerResponse.error ?? "Relayer submission failed"
             )
         }

@@ -12,6 +12,22 @@ import Security
 @available(iOS 13.0, macOS 10.15, *)
 final class OZKeychainStorageAdapterTests: XCTestCase {
 
+    func test_deploymentHash_roundTripsAndPartialUpdateKeepsIt() async throws {
+        let (adapter, _) = newAdapter()
+        let credential = fullCredential().applyUpdate(OZStoredCredentialUpdate(deploymentTransactionHash: "hash-one"))
+        try await adapter.save(credential: credential)
+        let saved = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(saved?.deploymentTransactionHash, "hash-one")
+        try await adapter.update(credentialId: credential.credentialId,
+            updates: OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: "retry failed"))
+        let retained = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(retained?.deploymentTransactionHash, "hash-one")
+        try await adapter.update(credentialId: credential.credentialId,
+            updates: OZStoredCredentialUpdate(deploymentTransactionHash: "hash-two"))
+        let updated = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(updated?.deploymentTransactionHash, "hash-two")
+    }
+
     // ========================================================================
     // Test Data Helpers
     // ========================================================================

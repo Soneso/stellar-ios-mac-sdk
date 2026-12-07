@@ -17,6 +17,40 @@ import XCTest
 
 final class OZTransactionOperationsPipelineTests: XCTestCase {
 
+    func test_fundWalletResult_retainsRejectedRelayerHash() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let relayer = try OZRelayerClient(relayerUrl: "https://relayer.example.com", urlSession: session)
+        defer { relayer.close() }
+        let h = try await buildPipelineHarness(relayer: relayer, deployerOverride: KeyPair.generateRandomKeyPair())
+        enqueueDeployerAccount(deployer: h.deployer)
+        script.enqueueSimulate(authEntries: [], resultXdr: SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 200_000_000)).xdrEncoded)
+        script.enqueueSimulate(authEntries: [])
+        script.enqueueSimulate(authEntries: [])
+        script.setGetLatestLedger(sequence: 1000)
+        let activeScript = script!
+        let submissions = LockedBox(0)
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.host == "friendbot.stellar.org" {
+                return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("{}".utf8)))
+            }
+            if request.url?.host == "relayer.example.com" {
+                submissions.modify { $0 += 1 }
+                return .success((MockSorobanServer.makeHttpResponse(url: request.url),
+                    Data(#"{"success":false,"hash":"funding-hash","error":"funding rejected"}"#.utf8)))
+            }
+            return MockSorobanServer.handle(request: request, script: activeScript)
+        }
+        let result = try await h.txOps.fundWalletResult(nativeTokenContract: contractA)
+        XCTAssertFalse(result.success)
+        XCTAssertNil(result.amount)
+        XCTAssertEqual(result.transactionHash, "funding-hash")
+        XCTAssertEqual(result.error?.message, "Transaction submission failed: Funding transaction failed: funding rejected")
+        XCTAssertEqual(submissions.get(), 1)
+    }
+
     // MARK: - Constants
 
     private let contractA =
@@ -108,12 +142,13 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
 
     private func buildPipelineHarness(
         relayer: OZRelayerClient? = nil,
+        deployerOverride: KeyPair? = nil,
         useUpgradedAuth: Bool = true,
         authDigestSchemes: [String: OZAuthDigestScheme] = [:],
         acceptedWasmHashes: [String]? = nil
     ) async throws -> PipelineHarness {
         let provider = RecordingWebAuthnProvider()
-        let deployer = try deterministicDeployer()
+        let deployer = try deployerOverride ?? deterministicDeployer()
         let storage = OZInMemoryStorageAdapter()
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
@@ -1700,12 +1735,12 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
             autoSubmit: false
         )
         XCTAssertEqual(result.contractId, derivedContractId)
-        XCTAssertFalse(result.signedTransactionXdr.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(result.signedTransactionXdr).isEmpty)
         XCTAssertNil(result.transactionHash, "autoSubmit=false must not produce a hash")
 
         // Decode the envelope and inspect the host function: must be a
         // CreateContractV2 with the expected wasm hash and salt.
-        let envelope = try TransactionEnvelopeXDR(xdr: result.signedTransactionXdr)
+        let envelope = try TransactionEnvelopeXDR(xdr: XCTUnwrap(result.signedTransactionXdr))
         let op = firstInvokeHostFunctionOp(envelope: envelope)
         XCTAssertNotNil(op, "expected an InvokeHostFunctionOp")
         if case .createContractV2(let createArgs) = op?.hostFunction {
@@ -1774,7 +1809,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
 
         // Decode envelope and verify the source-account decoration
         // signature was produced by `deployer`.
-        let envelope = try TransactionEnvelopeXDR(xdr: result.signedTransactionXdr)
+        let envelope = try TransactionEnvelopeXDR(xdr: XCTUnwrap(result.signedTransactionXdr))
         let signatures = envelopeSignatures(envelope)
         XCTAssertGreaterThanOrEqual(signatures.count, 1, "envelope must carry at least one signature")
         // Check the first signature's hint matches the deployer's public-key hint.
@@ -1869,13 +1904,13 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         script.enqueueSimulate(authEntries: [], minResourceFee: 50000)
         script.enableConfirmingSubmission(ledger: 1001)
 
-        let walletOps = OZWalletOperations(kit: kit)
+        let walletOps = OZWalletOperations(kit: kit, sleep: { _ in try Task.checkCancellation() })
         // No `autoSubmit:` argument — default value must be true.
         let result = try await walletOps.deployPendingCredential(
             credentialId: credentialIdB64Url
         )
         let expectedHash = try MockSorobanServerScript.envelopeHashHex(
-            envelopeXdr: result.signedTransactionXdr
+            envelopeXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         XCTAssertEqual(result.transactionHash, expectedHash,
                        "deployPendingCredential default autoSubmit must submit")

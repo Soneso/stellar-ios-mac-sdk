@@ -39,6 +39,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
 
     private let txOpsLock = NSLock()
     private var _transactionOperations: OZTransactionOperations?
+    var pollingClock: OZTestPollingClock?
 
     /// Lazy-init pinned transaction-operations instance. Constructing on first
     /// access avoids the circular declaration between the kit and the
@@ -50,7 +51,12 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
         if let existing = _transactionOperations {
             return existing
         }
-        let created = OZTransactionOperations(kit: self)
+        let created: OZTransactionOperations
+        if let clock = pollingClock {
+            created = OZTransactionOperations(kit: self, now: { clock.now() }, sleep: { try await clock.sleep($0) })
+        } else {
+            created = OZTransactionOperations(kit: self)
+        }
         _transactionOperations = created
         return created
     }
@@ -493,5 +499,19 @@ final class StubContextRuleManager: OZContextRuleManagerProtocol, @unchecked Sen
             field: "scVal",
             reason: "Stub holds no parsed rule"
         )
+    }
+}
+
+/// Advances visibility deadlines without making RPC-script tests wait in real time.
+final class OZTestPollingClock: Sendable {
+    private let time = LockedBox<UInt64>(1)
+
+    func now() -> DispatchTime {
+        DispatchTime(uptimeNanoseconds: time.get())
+    }
+
+    func sleep(_ nanoseconds: UInt64) async throws {
+        try Task.checkCancellation()
+        time.modify { $0 += nanoseconds }
     }
 }

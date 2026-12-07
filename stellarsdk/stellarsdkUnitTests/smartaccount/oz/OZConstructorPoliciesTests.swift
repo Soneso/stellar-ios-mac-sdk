@@ -402,7 +402,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
         XCTAssertEqual(provider.registerCalls.count, 1,
                        "a valid per-call override must supersede the invalid config default")
         let policiesArg = try constructorPoliciesScVal(
-            signedTransactionXdr: result.signedTransactionXdr
+            signedTransactionXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         assertSameXdrBytes(policiesArg, .map([]),
                            "an explicit empty map must deploy with no policies")
@@ -431,7 +431,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
         )
 
         let policiesArg = try constructorPoliciesScVal(
-            signedTransactionXdr: result.signedTransactionXdr
+            signedTransactionXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         assertSameXdrBytes(policiesArg, try OZPolicyManager.policiesToScVal(p),
                            "per-call policies must be encoded into the constructor args")
@@ -502,7 +502,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
         let result = try await walletOps.createWallet(autoSubmit: false)
 
         let policiesArg = try constructorPoliciesScVal(
-            signedTransactionXdr: result.signedTransactionXdr
+            signedTransactionXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         assertSameXdrBytes(policiesArg, try OZPolicyManager.policiesToScVal(p),
                            "config defaultPolicies must be used when no per-call policies are given")
@@ -525,7 +525,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
         let result = try await walletOps.createWallet(autoSubmit: false)
 
         let policiesArg = try constructorPoliciesScVal(
-            signedTransactionXdr: result.signedTransactionXdr
+            signedTransactionXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         assertSameXdrBytes(policiesArg, .map([]),
                            "the no-policies deploy must encode an empty ScMap")
@@ -554,7 +554,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
         )
 
         let policiesArg = try constructorPoliciesScVal(
-            signedTransactionXdr: result.signedTransactionXdr
+            signedTransactionXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         assertSameXdrBytes(policiesArg, try OZPolicyManager.policiesToScVal(p),
                            "per-call policies must be threaded into the pending-credential deploy")
@@ -582,7 +582,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
         )
 
         let policiesArg = try constructorPoliciesScVal(
-            signedTransactionXdr: result.signedTransactionXdr
+            signedTransactionXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         assertSameXdrBytes(policiesArg, try OZPolicyManager.policiesToScVal(p),
                            "config defaultPolicies must apply to pending-credential deploys")
@@ -610,7 +610,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
         )
 
         let policiesArg = try constructorPoliciesScVal(
-            signedTransactionXdr: result.signedTransactionXdr
+            signedTransactionXdr: XCTUnwrap(result.signedTransactionXdr)
         )
         assertSameXdrBytes(policiesArg, .map([]),
                            "an explicit empty map must suppress the config default")

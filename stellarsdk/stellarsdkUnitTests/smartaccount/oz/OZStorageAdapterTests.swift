@@ -10,6 +10,22 @@ import XCTest
 
 final class OZStorageAdapterTests: XCTestCase {
 
+    func test_deploymentHash_roundTripsAndPartialUpdateKeepsIt() async throws {
+        let adapter = newAdapter()
+        let credential = fullCredential().applyUpdate(OZStoredCredentialUpdate(deploymentTransactionHash: "hash-one"))
+        try await adapter.save(credential: credential)
+        let saved = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(saved?.deploymentTransactionHash, "hash-one")
+        try await adapter.update(credentialId: credential.credentialId,
+            updates: OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: "retry failed"))
+        let retained = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(retained?.deploymentTransactionHash, "hash-one")
+        try await adapter.update(credentialId: credential.credentialId,
+            updates: OZStoredCredentialUpdate(deploymentTransactionHash: "hash-two"))
+        let updated = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(updated?.deploymentTransactionHash, "hash-two")
+    }
+
     // MARK: - Test Data Helpers
 
     /// Creates a test public key (65 bytes, uncompressed secp256r1 format starting with 0x04).

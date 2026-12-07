@@ -53,7 +53,10 @@ public struct OZStoredCredential: Sendable {
     /// The current deployment status of the smart account contract.
     public let deploymentStatus: OZCredentialDeploymentStatus
 
-    /// Error message if deployment failed.
+    /// Known deployment transaction hash, retained at a failed or unresolved outcome.
+    public let deploymentTransactionHash: String?
+
+    /// Error message when deployment failed or confirmation remains unresolved.
     public let deploymentError: String?
 
     /// Timestamp of when this credential was created (milliseconds since epoch).
@@ -104,6 +107,7 @@ public struct OZStoredCredential: Sendable {
         contractId: String? = nil,
         deploymentStatus: OZCredentialDeploymentStatus = .pending,
         deploymentError: String? = nil,
+        deploymentTransactionHash: String? = nil,
         createdAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         lastUsedAt: Int64? = nil,
         nickname: String? = nil,
@@ -117,6 +121,7 @@ public struct OZStoredCredential: Sendable {
         self.contractId = contractId
         self.deploymentStatus = deploymentStatus
         self.deploymentError = deploymentError
+        self.deploymentTransactionHash = deploymentTransactionHash
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
         self.nickname = nickname
@@ -138,6 +143,7 @@ public struct OZStoredCredential: Sendable {
             contractId: updates.contractId ?? contractId,
             deploymentStatus: updates.deploymentStatus ?? deploymentStatus,
             deploymentError: updates.deploymentError ?? deploymentError,
+            deploymentTransactionHash: updates.deploymentTransactionHash ?? deploymentTransactionHash,
             createdAt: createdAt,
             lastUsedAt: updates.lastUsedAt ?? lastUsedAt,
             nickname: updates.nickname ?? nickname,
@@ -162,6 +168,7 @@ extension OZStoredCredential: Equatable {
         guard lhs.contractId == rhs.contractId else { return false }
         guard lhs.deploymentStatus == rhs.deploymentStatus else { return false }
         guard lhs.deploymentError == rhs.deploymentError else { return false }
+        guard lhs.deploymentTransactionHash == rhs.deploymentTransactionHash else { return false }
         guard lhs.createdAt == rhs.createdAt else { return false }
         guard lhs.lastUsedAt == rhs.lastUsedAt else { return false }
         guard lhs.nickname == rhs.nickname else { return false }
@@ -181,6 +188,7 @@ extension OZStoredCredential: Hashable {
         hasher.combine(contractId)
         hasher.combine(deploymentStatus)
         hasher.combine(deploymentError)
+        hasher.combine(deploymentTransactionHash)
         hasher.combine(createdAt)
         hasher.combine(lastUsedAt)
         hasher.combine(nickname)
@@ -258,6 +266,9 @@ public struct OZStoredSession: Sendable, Equatable, Hashable {
 public struct OZStoredCredentialUpdate: Sendable, Equatable, Hashable {
 
     public let deploymentStatus: OZCredentialDeploymentStatus?
+    /// Known deployment transaction hash; nil leaves the stored hash unchanged.
+    public let deploymentTransactionHash: String?
+
     public let deploymentError: String?
     public let contractId: String?
     public let lastUsedAt: Int64?
@@ -270,6 +281,7 @@ public struct OZStoredCredentialUpdate: Sendable, Equatable, Hashable {
     public init(
         deploymentStatus: OZCredentialDeploymentStatus? = nil,
         deploymentError: String? = nil,
+        deploymentTransactionHash: String? = nil,
         contractId: String? = nil,
         lastUsedAt: Int64? = nil,
         nickname: String? = nil,
@@ -280,6 +292,7 @@ public struct OZStoredCredentialUpdate: Sendable, Equatable, Hashable {
     ) {
         self.deploymentStatus = deploymentStatus
         self.deploymentError = deploymentError
+        self.deploymentTransactionHash = deploymentTransactionHash
         self.contractId = contractId
         self.lastUsedAt = lastUsedAt
         self.nickname = nickname

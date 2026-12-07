@@ -10,6 +10,27 @@ import XCTest
 
 final class OZStorageSerializationTests: XCTestCase {
 
+    func test_deploymentHash_jsonRoundTripAndLegacyRecord() throws {
+        let original = OZStoredCredential(credentialId: "cred", publicKey: testPublicKey(),
+            deploymentTransactionHash: "deployment-hash", createdAt: 1)
+        let encoded = try encodeToString(original.toSerializable())
+        XCTAssertTrue(encoded.contains("\"deploymentTransactionHash\":\"deployment-hash\""))
+        let decoded = try decodeFromString(SerializableCredential.self, encoded).toStoredCredential()
+        XCTAssertEqual(decoded.deploymentTransactionHash, "deployment-hash")
+        XCTAssertEqual(decoded, original)
+        XCTAssertEqual(decoded.hashValue, original.hashValue)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(encoded.utf8)) as? [String: Any])
+        old.removeValue(forKey: "deploymentTransactionHash")
+        let legacy = try JSONDecoder().decode(SerializableCredential.self,
+            from: JSONSerialization.data(withJSONObject: old)).toStoredCredential()
+        XCTAssertNil(legacy.deploymentTransactionHash)
+        XCTAssertNotEqual(legacy, original)
+        XCTAssertNotEqual(legacy.hashValue, original.hashValue)
+        let update = OZStoredCredentialUpdate(deploymentTransactionHash: "deployment-hash")
+        XCTAssertNotEqual(update, OZStoredCredentialUpdate())
+        XCTAssertNotEqual(update.hashValue, OZStoredCredentialUpdate().hashValue)
+    }
+
     // MARK: - Helpers
 
     private func testPublicKey(seed: Int = 0) -> Data {

@@ -12,7 +12,7 @@ import XCTest
 
 /// Live gate for signing on OpenZeppelin stellar-accounts wallets on testnet.
 ///
-/// Every case deploys a wallet of its own from a Friendbot-funded deployer, with one signer on
+/// Signing cases deploy a wallet of their own from a Friendbot-funded deployer, with one signer on
 /// the Default rule, and funds it with native asset through the asset contract before it signs.
 /// A case passes only when the network accepts the signatures the SDK produced, so a passing
 /// transfer proves that the signer signed the digest the wallet's code checks.
@@ -59,7 +59,7 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
     private let network = Network.testnet
     private let webauthnVerifier = "CB26VN37RCVNTHJZDEPK6IRO2MMTS3Z2IEO5JD5BINY2OOJ5KKJG7NKY"
     private let ed25519Verifier = "CAW2Z46INPO5VIJEILMYSSEOLBVJIIII5GOE3TN5EUURSRM2FJCF7AJ6"
-    private let relayerUrl = "https://smart-account-relayer-proxy.soneso.workers.dev"
+    private let relayerUrl = "https://smart-account-relayer-proxy-next.soneso.workers.dev"
 
     private let v080 = AccountBuild(
         label: "0.8.0",
@@ -91,6 +91,28 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
 
     func testV080CaseA_passkeyTransfer() async throws {
         try await caseA(v080)
+    }
+
+    func testSharedDefaultDeployer_createsWalletThroughRelayer() async throws {
+        let provider = SoftwareP256WebAuthnProvider()
+        let kit = OZSmartAccountKit.create(config: try OZSmartAccountConfig(
+            rpcUrl: rpcUrl, networkPassphrase: network.passphrase,
+            accountWasmHash: v080.wasmHash, webauthnVerifierAddress: webauthnVerifier,
+            relayerUrl: relayerUrl, webauthnProvider: provider))
+        do {
+            let created = try await kit.walletOperations.createWallet(userName: "Shared deployer", autoSubmit: true)
+            XCTAssertFalse(try XCTUnwrap(created.transactionHash).isEmpty)
+            XCTAssertNil(created.signedTransactionXdr)
+            XCTAssertNotNil(created.relayerPayload)
+            _ = try await kit.transactionOperations.waitForContractVisibleToRpc(contractId: created.contractId)
+            let connected = try await kit.walletOperations.connectToContract(contractId: created.contractId)
+            XCTAssertEqual(connected.contractId, created.contractId)
+            result("shared-relayer-deploy", v080, created.contractId, hash: created.transactionHash)
+            await kit.close()
+        } catch {
+            await kit.close()
+            throw error
+        }
     }
 
     func testV080CaseB_ed25519Transfer_thenCaseF_authDigestView() async throws {
@@ -241,7 +263,8 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
             return created
         }
 
-        // An Ed25519 wallet deployed through the relayer and one transfer through it.
+        // The proxy sponsors only passkey wallet deployments, so this Ed25519 wallet
+        // deploys through the RPC and its transfer runs through the relayer.
         let ed25519Wallet = try await withKit(v080, deployer, relayerUrl: relayerUrl) { kit in
             let publicKey = try await kit.externalSigners.addEd25519FromRawKey(
                 secretKeyBytes: try self.randomBytes(32),
@@ -250,8 +273,7 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
             let walletId = try await self.deployWallet(
                 deployer,
                 self.v080,
-                [try OZExternalSigner.ed25519(verifierAddress: self.ed25519Verifier, publicKey: publicKey)],
-                relayer: try OZRelayerClient(relayerUrl: self.relayerUrl)
+                [try OZExternalSigner.ed25519(verifierAddress: self.ed25519Verifier, publicKey: publicKey)]
             )
             _ = try await kit.walletOperations.connectToContract(contractId: walletId)
             _ = try await kit.transactionOperations.fundWallet(nativeTokenContract: try self.nativeAssetContract())
@@ -670,12 +692,11 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
     }
 
     /// Deploys a wallet of `build` whose Default rule holds `signers`, from `deployer` with a
-    /// random salt, directly or through `relayer`, and returns its address once it is confirmed.
+    /// random salt, through the RPC, and returns its address once it is confirmed.
     private func deployWallet(
         _ deployer: KeyPair,
         _ build: AccountBuild,
-        _ signers: [any OZSmartAccountSigner],
-        relayer: OZRelayerClient? = nil
+        _ signers: [any OZSmartAccountSigner]
     ) async throws -> String {
         let salt = try randomBytes(32)
         let deployerAddress = try SCAddressXDR(accountId: deployer.accountId)
@@ -694,7 +715,6 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         case .failure(let error):
             throw LiveGateFailure("the deployer account \(deployer.accountId) could not be read: \(error)")
         }
-        // The relayer refuses transactions valid for more than 60 seconds.
         let transaction = try Transaction(
             sourceAccount: account,
             operations: [operation],
@@ -713,29 +733,22 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
             throw error
         }
         XCTAssertNil(simulation.error, "the deployment of \(walletId) must simulate")
-        // The relayer wraps the transaction in a fee bump, so its own fee is the resource fee.
         try OZTransactionOperations.applySimulation(
             simulation: simulation,
             transaction: transaction,
             signedAuthEntries: simulation.sorobanAuth ?? [],
-            relayerMode: relayer != nil
+            relayerMode: false
         )
         try transaction.sign(keyPair: deployer, network: network)
 
         let hash: String
-        if let relayer = relayer {
-            let response = await relayer.sendXdr(transactionEnvelope: try transaction.transactionXDR.toEnvelopeXDR())
-            XCTAssertTrue(response.success, "the relayer must accept the deployment of \(walletId), got: \(String(describing: response.error))")
-            hash = try XCTUnwrap(response.hash, "the relayer must report the deployment hash, got: \(String(describing: response.error))")
-        } else {
-            switch await server.sendTransaction(transaction: transaction) {
-            case .success(let response):
-                XCTAssertNotEqual(response.status, SendTransactionResponse.STATUS_ERROR, "the deployment of \(walletId) must be accepted")
-                hash = response.transactionId
-            case .failure(let error):
-                XCTFail("the deployment of \(walletId) must be accepted, got: \(error)")
-                throw error
-            }
+        switch await server.sendTransaction(transaction: transaction) {
+        case .success(let response):
+            XCTAssertNotEqual(response.status, SendTransactionResponse.STATUS_ERROR, "the deployment of \(walletId) must be accepted")
+            hash = response.transactionId
+        case .failure(let error):
+            XCTFail("the deployment of \(walletId) must be accepted, got: \(error)")
+            throw error
         }
         let status = try await confirmedTransaction(hash, server: server).status
         XCTAssertEqual(
@@ -743,7 +756,7 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
             GetTransactionResponse.STATUS_SUCCESS,
             "the deployment \(hash) of \(walletId) must succeed, got: \(status)"
         )
-        print("RESULT case=deploy build=\(build.label) wallet=\(walletId) tx=\(hash)\(relayer != nil ? " via=relayer" : "")")
+        print("RESULT case=deploy build=\(build.label) wallet=\(walletId) tx=\(hash)")
         return walletId
     }
 

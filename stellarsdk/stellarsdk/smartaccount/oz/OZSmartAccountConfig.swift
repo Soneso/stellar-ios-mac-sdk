@@ -77,8 +77,9 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     ///
     /// When `nil`, a deterministic deployer is derived from
     /// `SHA-256("openzeppelin-smart-account-kit")`. Production apps typically supply a
-    /// custom deployer for attribution and traceability. The deployer only pays for
-    /// deployment transactions; it does not control user wallets.
+    /// custom deployer for attribution and traceability. A custom deployer pays for
+    /// deployment transactions; the shared default signs only and needs a relayer
+    /// for auto-submission. Neither controls user wallets.
     public let deployerKeypair: KeyPair?
 
     /// Session expiry time in milliseconds.
@@ -330,8 +331,9 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// Creates a deterministic deployer keypair for smart account deployment.
     ///
     /// Derives a keypair from `SHA-256("openzeppelin-smart-account-kit")`. The derivation
-    /// is deterministic, so the same deployer is produced on every invocation unless
-    /// overridden. This keypair only pays deployment fees and does not control user wallets.
+    /// is deterministic, so the same deployer is produced on every invocation.
+    /// This keypair signs only the deployment authorization entry and
+    /// requires a relayer for auto-submission. It does not control user wallets.
     /// Production apps typically supply a custom deployer for attribution and traceability.
     ///
     /// - Returns: A deterministic `KeyPair` for contract deployment.
@@ -357,6 +359,11 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
                 cause: error
             )
         }
+    }
+
+    /// Identifies the shared deployer by account ID, including an explicitly supplied keypair.
+    internal static func isSharedDeployer(_ deployer: KeyPair) async throws -> Bool {
+        return deployer.accountId == (try await createDefaultDeployer()).accountId
     }
 
     /// Creates a builder for constructing `OZSmartAccountConfig` with a fluent API.

@@ -42,6 +42,9 @@ internal struct SerializableCredential: Codable, Equatable, Hashable {
     let publicKeyHex: String
     let contractId: String?
     let deploymentStatus: String
+    /// Known deployment transaction hash, retained at a failed or unresolved outcome.
+    let deploymentTransactionHash: String?
+
     let deploymentError: String?
     let createdAt: Int64
     let lastUsedAt: Int64?
@@ -57,6 +60,7 @@ internal struct SerializableCredential: Codable, Equatable, Hashable {
         contractId: String? = nil,
         deploymentStatus: String = OZCredentialDeploymentStatus.pending.rawValue,
         deploymentError: String? = nil,
+        deploymentTransactionHash: String? = nil,
         createdAt: Int64,
         lastUsedAt: Int64? = nil,
         nickname: String? = nil,
@@ -70,6 +74,7 @@ internal struct SerializableCredential: Codable, Equatable, Hashable {
         self.contractId = contractId
         self.deploymentStatus = deploymentStatus
         self.deploymentError = deploymentError
+        self.deploymentTransactionHash = deploymentTransactionHash
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
         self.nickname = nickname
@@ -126,6 +131,7 @@ internal extension OZStoredCredential {
             contractId: contractId,
             deploymentStatus: deploymentStatus.rawValue,
             deploymentError: deploymentError,
+            deploymentTransactionHash: deploymentTransactionHash,
             createdAt: createdAt,
             lastUsedAt: lastUsedAt,
             nickname: nickname,
@@ -167,6 +173,7 @@ internal extension SerializableCredential {
             contractId: contractId,
             deploymentStatus: status,
             deploymentError: deploymentError,
+            deploymentTransactionHash: deploymentTransactionHash,
             createdAt: createdAt,
             lastUsedAt: lastUsedAt,
             nickname: nickname,
