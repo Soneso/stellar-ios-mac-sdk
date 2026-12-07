@@ -619,7 +619,7 @@ When `credentialId` is provided (or after a WebAuthn prompt) without an explicit
 
 When an explicit `contractId` is supplied (direct connect or session restore), the cascade is bypassed and only the on-chain verification runs. A network, HTTP, or RPC failure during contract lookup throws `SmartAccountTransactionException.SubmissionFailed` and keeps the stored session for a retry.
 
-Every connect then checks the code of the contract from the instance entry that verification reads, with no extra RPC request. Code outside `acceptedWasmHashes`, or no WASM code, throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects and before it deletes a stored credential. The refusal removes the stored session when it names that contract. It disconnects the kit and emits `walletDisconnected` only when the kit is connected to that contract; another wallet's connection and session stay.
+Every connect then checks the code of the contract from the instance entry that verification reads, with no extra RPC request. Code outside `acceptedWasmHashes`, or no WASM code, throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects and before it deletes a stored credential. A session restore does not throw in that case: it removes the stored session and continues as for a wallet that is not on-chain. The refusal removes the stored session when it names that contract. It disconnects the kit and emits `walletDisconnected` only when the kit is connected to that contract; another wallet's connection and session stay.
 
 ### Headless connect (no passkey)
 

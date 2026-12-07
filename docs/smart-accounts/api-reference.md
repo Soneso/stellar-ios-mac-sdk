@@ -1890,7 +1890,7 @@ public func canSignEd25519For(verifierAddress: String, publicKey: Data) -> Bool
 
 Registry lookup that returns `true` when a signing source is available for the given `(verifierAddress, publicKey)` tuple. Checks the adapter (supplied via `config.externalEd25519Adapter`) first: if `adapter.canSignFor(verifierAddress:publicKey:)` returns `true`, this method returns `true` without consulting the in-memory registry. Falls back to checking whether an in-memory keypair is registered for the tuple.
 
-This method is synchronous (no `await` needed) because actor isolation guarantees serial access to the in-memory registry, and `OZExternalEd25519SignerAdapter.canSignFor` is synchronous by contract.
+Callers outside the actor call it with `await`.
 
 **Parameters**:
 - `verifierAddress`: C-strkey of the Ed25519 verifier contract.
