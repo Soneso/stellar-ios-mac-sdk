@@ -466,7 +466,7 @@ The credential must already exist in storage with a valid `publicKey` and `contr
 
 `createWallet` and `deployPendingCredential` throw from `WebAuthnException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `SmartAccountCredentialException`, or `SmartAccountStorageException`, and throw Swift's `CancellationError` when the app cancels the task that runs them. See [Error Handling](#error-handling).
 
-A canceled call does not mark the stored credential `failed` and does not delete it, though a credential update that has already started may complete. A `createWallet` call canceled before it starts shows no passkey prompt and stores no credential. A transaction the call has already submitted stays submitted, so the wallet can be on chain while its credential stays in storage (see [Credential lifecycle](#credential-lifecycle)).
+A canceled call does not mark the stored credential `failed` and does not delete it, though a credential update that has already started may complete. A `createWallet` call canceled before it starts shows no passkey prompt and stores no credential. If passkey registration completes, the call saves the credential as `pending` before reporting cancellation. A transaction the call has already submitted stays submitted, so the wallet can be on chain while its credential stays in storage (see [Credential lifecycle](#credential-lifecycle)).
 
 With `autoSubmit: true`, both wait for the transaction under the hash that the relayer or the RPC returned. They check that the confirmed transaction contains the wallet creation the call built, exactly once. They throw `SmartAccountTransactionException.SubmissionFailed` (5003) at once when that hash is missing or empty. After the confirmation they throw it when the confirmed transaction is unavailable, carries a different hash, or fails that check. When the network confirms no transaction under the hash while they poll, they throw `SmartAccountTransactionException.Timeout` (5004). Before they throw, they try to mark the stored credential `failed` (see [Credential lifecycle](#credential-lifecycle)).
 
@@ -617,7 +617,7 @@ When `credentialId` is provided (or after a WebAuthn prompt) without an explicit
    - 1 contract → verified on-chain, returns `.connected`.
    - N > 1 contracts → returns `.ambiguous(credentialId, candidates)`; connection state is NOT set.
 
-When an explicit `contractId` is supplied (direct connect or session restore), the cascade is bypassed and only the on-chain verification runs.
+When an explicit `contractId` is supplied (direct connect or session restore), the cascade is bypassed and only the on-chain verification runs. A network, HTTP, or RPC failure during contract lookup throws `SmartAccountTransactionException.SubmissionFailed` and keeps the stored session for a retry.
 
 Every connect then checks the code of the contract from the instance entry that verification reads, with no extra RPC request. Code outside `acceptedWasmHashes`, or no WASM code, throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects and before it deletes a stored credential. The refusal removes the stored session when it names that contract. It disconnects the kit and emits `walletDisconnected` only when the kit is connected to that contract; another wallet's connection and session stay.
 
@@ -1794,7 +1794,7 @@ Tradeoff: clients without the deployer keypair cannot derive addresses locally �
 
 ## Error Handling
 
-Every kit exception is a subclass of `SmartAccountException` carrying a `code: SmartAccountErrorCode` and a `message: String`. A canceled task can end a call with Swift's `CancellationError`, which a catch for `SmartAccountException` does not catch; catch it with `catch is CancellationError`.
+Every kit exception is a subclass of `SmartAccountException` carrying a `code: SmartAccountErrorCode` and a `message: String`. The async throwing methods of `OZSmartAccountKit`, its operations and managers, `OZSmartAccountConfig`, and `OZIndexerClient` throw Swift's `CancellationError` when the app cancels their task. They check cancellation before passkey prompts, connection changes, session writes or removal, and stored-credential updates or deletion. A transaction already submitted stays submitted. `CancellationError` is not a `SmartAccountException`.
 
 ```swift
 public class SmartAccountException: Error, CustomStringConvertible {

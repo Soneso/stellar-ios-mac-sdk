@@ -338,7 +338,7 @@ See the [API Reference](api-reference.md#multi-signer-operations) for `OZSelecte
 
 ### Error Handling
 
-Operations throw typed exceptions from the `SmartAccountException` hierarchy. When the app cancels the task that runs `createWallet`, the call throws Swift's `CancellationError`; see [createWallet(...)](api-reference.md#createwallet) for the state it leaves:
+Operations throw typed exceptions from the `SmartAccountException` hierarchy. Async throwing kit operations throw Swift's `CancellationError` when the app cancels their task; see [Errors](api-reference.md#errors) for its scope and [createWallet(...)](api-reference.md#createwallet) for the state a canceled creation leaves:
 
 ```swift
 import stellarsdk
