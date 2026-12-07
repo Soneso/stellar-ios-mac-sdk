@@ -43,7 +43,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
             }
             return MockSorobanServer.handle(request: request, script: activeScript)
         }
-        let result = try await h.txOps.fundWalletResult(nativeTokenContract: contractA)
+        let result = try await h.txOps.fundWalletResult(nativeTokenContract: contractA, forceMethod: .relayer)
         XCTAssertFalse(result.success)
         XCTAssertNil(result.amount)
         XCTAssertEqual(result.transactionHash, "funding-hash")
@@ -145,14 +145,15 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         deployerOverride: KeyPair? = nil,
         useUpgradedAuth: Bool = true,
         authDigestSchemes: [String: OZAuthDigestScheme] = [:],
-        acceptedWasmHashes: [String]? = nil
+        acceptedWasmHashes: [String]? = nil,
+        network: Network = .testnet
     ) async throws -> PipelineHarness {
         let provider = RecordingWebAuthnProvider()
         let deployer = try deployerOverride ?? deterministicDeployer()
         let storage = OZInMemoryStorageAdapter()
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
-            networkPassphrase: Network.testnet.passphrase,
+            networkPassphrase: network.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             deployerKeypair: deployer,
@@ -5185,7 +5186,8 @@ extension OZTransactionOperationsPipelineTests {
                 try enqueueFundingTransfer(h, transferAuth: [sourceEntry])
                 try enqueueSubmission(h, passkeys: 0, reSimulatedAuth: reSimulatedAuth)
 
-                _ = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+                _ = try await h.txOps.fundWallet(nativeTokenContract: contractB,
+                    forceMethod: route == .relayerHostFunction ? .relayer : nil)
                 let label = "\(route), \(reSimulatedAuth.count) re-simulated entries"
 
                 let reSimulationInput = try OZPipelineFixtures.rpcRequestAuthEntries(script.simulateCalls.last)
@@ -5216,9 +5218,118 @@ extension OZTransactionOperationsPipelineTests {
             try enqueueFundingTransfer(h, transferAuth: [])
             try enqueueSubmission(h, passkeys: 0, reSimulatedAuth: [mutation])
 
-            _ = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+            _ = try await h.txOps.fundWallet(nativeTokenContract: contractB,
+                forceMethod: route == .relayerHostFunction ? .relayer : nil)
             XCTAssertEqual(script.simulateCallCount, 3, "\(route)")
             XCTAssertEqual(try capture.submittedAuthEntries(script: script).count, 0, "\(route)")
         }
+    }
+
+    /// With a relayer configured, the funding transfer goes through the RPC unless the caller
+    /// forces the relayer. On the RPC the temporary account that Friendbot funded is the source,
+    /// pays the base fee plus the resource fee, and signs the envelope.
+    func test_fundWallet_relayerConfigured_submitsThroughRpcUnlessTheRelayerIsForced() async throws {
+        let sourceEntry = try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB, targetFn: "transfer")
+        let methods: [OZSubmissionMethod?] = [nil, .rpc, .relayer]
+        for forceMethod in methods {
+            let label = "forceMethod \(String(describing: forceMethod))"
+            script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            let relayer = try OZRelayerClient(relayerUrl: "https://relayer.example.com", urlSession: makeMockedURLSession())
+            defer { relayer.close() }
+            let h = try await buildPipelineHarness(relayer: relayer)
+            try enqueueFundingTransfer(h, transferAuth: [sourceEntry])
+            try enqueueSubmission(h, passkeys: 0)
+            let activeScript = script!
+            let fundedAccount = LockedBox<String?>(nil)
+            let relayerRequests = LockedBox(0)
+            MockURLProtocol.requestHandler = { request in
+                switch request.url?.host {
+                case "friendbot.stellar.org":
+                    // Friendbot creates the account, so the RPC reports it from here on.
+                    let account = request.url
+                        .flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+                        .queryItems?.first { $0.name == "addr" }?.value
+                    fundedAccount.set(account)
+                    if let account { activeScript.setGetAccountResponse(accountId: account, sequence: 1) }
+                    return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("ok".utf8)))
+                case "relayer.example.com":
+                    relayerRequests.modify { $0 += 1 }
+                    return .success((MockSorobanServer.makeHttpResponse(url: request.url),
+                        Data(#"{"success":true,"hash":"relayer-hash","status":"SUCCESS"}"#.utf8)))
+                default:
+                    return MockSorobanServer.handle(request: request, script: activeScript)
+                }
+            }
+
+            let amount = try await h.txOps.fundWallet(nativeTokenContract: contractB, forceMethod: forceMethod)
+            XCTAssertEqual(amount, "15", label)
+            if forceMethod == .relayer {
+                XCTAssertEqual(relayerRequests.get(), 1, label)
+                XCTAssertEqual(script.sendCallCount, 0, label)
+                continue
+            }
+            XCTAssertEqual(relayerRequests.get(), 0, label)
+            XCTAssertEqual(script.sendCallCount, 1, label)
+            let envelope = try TransactionEnvelopeXDR(xdr: XCTUnwrap(extractEnvelopeBase64(from: script.sendCalls.last), label))
+            guard case .v1(let sent) = envelope else {
+                XCTFail("\(label): expected a v1 envelope, got \(envelope)")
+                continue
+            }
+            let temporaryAccount = try XCTUnwrap(fundedAccount.get(), label)
+            XCTAssertEqual(sent.tx.sourceAccount.accountId, temporaryAccount, label)
+            // 200 is the resource fee of the re-simulation that `enqueueSubmission` scripts.
+            XCTAssertEqual(sent.tx.fee, StellarProtocolConstants.MIN_BASE_FEE + 200, label)
+            XCTAssertEqual(sent.signatures.count, 1, label)
+            let signer = try KeyPair(accountId: temporaryAccount)
+            let signature = try XCTUnwrap(sent.signatures.first, label)
+            XCTAssertEqual(Array(signature.hint.wrapped), Array(signer.publicKey.bytes.suffix(4)), label)
+            XCTAssertTrue(try signer.verify(signature: [UInt8](signature.signature),
+                                            message: [UInt8](sent.tx.hash(network: .testnet))), label)
+        }
+    }
+
+    func test_fundWallet_forceRelayer_noRelayerConfigured_throwsSubmissionFailed() async throws {
+        let h = try await buildPipelineHarness()
+        installCustomURLHandler(script: script, friendbotSucceeds: true)
+        try enqueueFundingTransfer(h, transferAuth: [])
+        try enqueueSubmission(h, passkeys: 0)
+
+        do {
+            _ = try await h.txOps.fundWallet(nativeTokenContract: contractB, forceMethod: .relayer)
+            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+        } catch let error as SmartAccountTransactionException.SubmissionFailed {
+            XCTAssertEqual(error.message, "Transaction submission failed: Relayer is not configured")
+        }
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    /// Off testnet, funding fails before Friendbot or the RPC sees a request; a disconnected kit
+    /// keeps its not-connected error.
+    func test_fundWallet_offTestnet_failsBeforeAnyRequest() async throws {
+        let requests = LockedBox(0)
+        MockURLProtocol.requestHandler = { _ in
+            requests.modify { $0 += 1 }
+            return .failure(MockURLProtocol.timeoutError)
+        }
+        for network in [Network.public, .futurenet] {
+            let h = try await buildPipelineHarness(network: network)
+            do {
+                _ = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+                XCTFail("\(network): expected SmartAccountTransactionException.SubmissionFailed")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertEqual(error.code.code, 5003, "\(network)")
+                XCTAssertEqual(error.message, "Transaction submission failed: fundWallet only works on testnet", "\(network)")
+            }
+        }
+        let disconnected = try await buildPipelineHarness(network: .public)
+        disconnected.kit.clearConnectedState()
+        do {
+            _ = try await disconnected.txOps.fundWallet(nativeTokenContract: contractB)
+            XCTFail("expected SmartAccountWalletException.NotConnected")
+        } catch is SmartAccountWalletException.NotConnected {
+            // expected: the connection check runs first
+        }
+        XCTAssertEqual(requests.get(), 0)
     }
 }

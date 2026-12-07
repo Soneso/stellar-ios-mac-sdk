@@ -837,9 +837,17 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// Map written by the smart-account signing path — the temp keypair is a
     /// classical Stellar account, not a smart account.
     ///
+    /// The transfer goes through the Soroban RPC with the temporary account as
+    /// source and fee payer, also when a relayer is configured, because the
+    /// relayer sponsors only calls from smart account wallets.
+    ///
+    /// A kit whose network passphrase is not the testnet passphrase fails with
+    /// ``SmartAccountTransactionException/SubmissionFailed`` before any request.
+    ///
     /// - Parameters:
     ///   - nativeTokenContract: Native token contract address (`C…` strkey).
-    ///   - forceMethod: Optional submission-method override.
+    ///   - forceMethod: Optional submission-method override; `.relayer`
+    ///     submits the transfer through the relayer instead of the RPC.
     /// - Returns: Funded amount as a decimal XLM string (for example `"100"` or
     ///   `"12.34567"`). Trailing zeroes in the fractional component are trimmed.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
@@ -870,6 +878,13 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         forceMethod: OZSubmissionMethod?
     ) async throws -> OZFundWalletResult {
         let connected = try kit.requireConnected()
+        // why: Friendbot funds accounts on testnet only; on another network the
+        // temporary account would never appear on the configured RPC.
+        guard kit.config.networkPassphrase == Network.testnet.passphrase else {
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: "fundWallet only works on testnet"
+            )
+        }
         try requireContractAddress(
             nativeTokenContract,
             fieldName: "nativeTokenContract"
@@ -1009,10 +1024,13 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             relayerMode: false
         )
 
+        // why: the relayer refuses a transfer whose source is not a wallet
+        // contract, so the RPC takes the funding unless the caller forces the
+        // relayer.
+        let useRelayer = forceMethod == .relayer
         // why: the funding flow does not emit `transactionSigned` /
         // `transactionSubmitted` events because it is an internal helper, not
         // a user-initiated transaction.
-        let useRelayer = resolveSubmissionMethod(forceMethod: forceMethod) == .relayer
         let result = try await submitOrRelay(
             transaction: signedTransaction,
             hostFunction: hostFunction,

@@ -211,6 +211,128 @@ final class OZWalletOperationsTests: XCTestCase {
         }
     }
 
+    /// With a relayer configured, the relayer takes the deployment, and the funding goes through
+    /// the RPC unless the call forces the relayer, which then takes the funding too.
+    func test_deploymentFunding_relayerConfigured_fundsThroughRpcUnlessTheRelayerIsForced() async throws {
+        let methods: [OZSubmissionMethod?] = [nil, .relayer]
+        for retry in [false, true] {
+            for forceMethod in methods {
+                let label = "\(retry ? "deployPendingCredential" : "createWallet"), forceMethod \(String(describing: forceMethod))"
+                let script = activatePipelineRpc()
+                defer { deactivatePipelineRpc() }
+                let relayer = try makeMockedRelayerClient()
+                defer { relayer.close() }
+                let fixture = try makeDeployPipelineFixture(relayerClient: relayer,
+                    deployerOverride: KeyPair.generateRandomKeyPair())
+                fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+                if retry { try await savePipelineCredential(in: fixture) }
+                enqueueDeployerAccount(script, deployer: fixture.deployer)
+                try script.setWalletInstanceResponse(contractId: fixture.derivedContractId)
+                script.enqueueSimulate(authEntries: [])
+                script.enqueueSimulate(authEntries: [], resultXdr: SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 200_000_000)).xdrEncoded)
+                script.enqueueSimulate(authEntries: [])
+                script.enqueueSimulate(authEntries: [])
+                script.setGetLatestLedger(sequence: 1000)
+                script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "funding-rpc-hash")
+                let relayerRequests = LockedBox<[String]>([])
+                MockURLProtocol.requestHandler = { request in
+                    switch request.url?.host {
+                    case "friendbot.stellar.org":
+                        return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("{}".utf8)))
+                    case "relayer.example.com":
+                        guard let body = MockSorobanServer.extractBody(from: request),
+                              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+                            return .failure(MockURLProtocol.timeoutError)
+                        }
+                        // The deployment arrives as a signed envelope, the funding as host function and auth.
+                        guard let envelopeXdr = json["xdr"] as? String else {
+                            relayerRequests.modify { $0.append("funding") }
+                            return .success((MockSorobanServer.makeHttpResponse(url: request.url),
+                                Data(#"{"success":true,"hash":"funding-relayer-hash"}"#.utf8)))
+                        }
+                        relayerRequests.modify { $0.append("deployment") }
+                        guard let hash = try? MockSorobanServerScript.envelopeHashHex(envelopeXdr: envelopeXdr) else {
+                            return .failure(MockURLProtocol.timeoutError)
+                        }
+                        script.setGetTransactionDefault(payload: OZPipelineFixtures.validGetTransactionResponse(
+                            status: GetTransactionResponse.STATUS_SUCCESS, ledger: 4242, envelopeXdr: envelopeXdr))
+                        return .success((MockSorobanServer.makeHttpResponse(url: request.url),
+                            Data(#"{"success":true,"hash":"\#(hash)"}"#.utf8)))
+                    default:
+                        return MockSorobanServer.handle(request: request, script: script)
+                    }
+                }
+                let fund: OZFundWalletResult?
+                if retry {
+                    fund = try await fixture.walletOps.deployPendingCredential(credentialId: pipelineCredentialIdB64Url,
+                        autoFund: true, nativeTokenContract: validContractAddress2, forceMethod: forceMethod).fundResult
+                } else {
+                    fund = try await fixture.walletOps.createWallet(autoSubmit: true, autoFund: true,
+                        nativeTokenContract: validContractAddress2, forceMethod: forceMethod).fundResult
+                }
+                let result = try XCTUnwrap(fund, label)
+                XCTAssertTrue(result.success, "\(label): \(String(describing: result.error))")
+                XCTAssertEqual(result.amount, "15", label)
+                if forceMethod == .relayer {
+                    XCTAssertEqual(relayerRequests.get(), ["deployment", "funding"], label)
+                    XCTAssertEqual(result.transactionHash, "funding-relayer-hash", label)
+                    XCTAssertEqual(script.sendCallCount, 0, label)
+                } else {
+                    XCTAssertEqual(relayerRequests.get(), ["deployment"], label)
+                    XCTAssertEqual(result.transactionHash, "funding-rpc-hash", label)
+                    XCTAssertEqual(script.sendCallCount, 1, label)
+                }
+            }
+        }
+    }
+
+    /// Off testnet, the wallet is created and connected, and its funding reports the testnet-only
+    /// error without a Friendbot request.
+    func test_deploymentFunding_offTestnet_returnsWalletWithTestnetOnlyFundingError() async throws {
+        for retry in [false, true] {
+            let label = retry ? "deployPendingCredential" : "createWallet"
+            let script = activatePipelineRpc()
+            defer { deactivatePipelineRpc() }
+            let fixture = try makeDeployPipelineFixture(deployerOverride: KeyPair.generateRandomKeyPair(), network: .public)
+            fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+            if retry { try await savePipelineCredential(in: fixture) }
+            enqueueDeployerAccount(script, deployer: fixture.deployer)
+            try script.setWalletInstanceResponse(contractId: fixture.derivedContractId)
+            script.enqueueSimulate(authEntries: [])
+            script.enableConfirmingSubmission(ledger: 4242, network: .public)
+            let friendbotRequests = LockedBox(0)
+            MockURLProtocol.requestHandler = { request in
+                if request.url?.host == "friendbot.stellar.org" {
+                    friendbotRequests.modify { $0 += 1 }
+                }
+                return MockSorobanServer.handle(request: request, script: script)
+            }
+            let fund: OZFundWalletResult?
+            let transactionHash: String?
+            if retry {
+                let result = try await fixture.walletOps.deployPendingCredential(credentialId: pipelineCredentialIdB64Url,
+                    autoFund: true, nativeTokenContract: validContractAddress2)
+                (fund, transactionHash) = (result.fundResult, result.transactionHash)
+            } else {
+                let result = try await fixture.walletOps.createWallet(autoSubmit: true, autoFund: true,
+                    nativeTokenContract: validContractAddress2)
+                (fund, transactionHash) = (result.fundResult, result.transactionHash)
+            }
+            XCTAssertNotNil(transactionHash, label)
+            XCTAssertEqual(transactionHash, script.lastSubmittedHash, label)
+            XCTAssertEqual(fixture.kit.contractId, fixture.derivedContractId, label)
+            let result = try XCTUnwrap(fund, label)
+            XCTAssertFalse(result.success, label)
+            XCTAssertNil(result.amount, label)
+            XCTAssertNil(result.transactionHash, label)
+            XCTAssertEqual(result.error?.code.code, 5003, label)
+            XCTAssertEqual(result.error?.message, "Transaction submission failed: fundWallet only works on testnet", label)
+            XCTAssertEqual(friendbotRequests.get(), 0, label)
+            XCTAssertEqual(script.sendCallCount, 1, label)
+            XCTAssertEqual(script.simulateCallCount, 1, label)
+        }
+    }
+
     private func sharedCreateEntry(_ fixture: DeployPipelineFixture) throws -> SorobanAuthorizationEntryXDR {
         let args = CreateContractV2ArgsXDR(
             contractIDPreimage: try defaultCreationPreimage(deployer: fixture.deployer,
@@ -1617,11 +1739,12 @@ final class OZWalletOperationsTests: XCTestCase {
     private func pipelineConfig(
         provider: WebAuthnProvider,
         deployer: KeyPair,
-        storage: OZInMemoryStorageAdapter
+        storage: OZInMemoryStorageAdapter,
+        network: Network = .testnet
     ) throws -> OZSmartAccountConfig {
         return try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
-            networkPassphrase: Network.testnet.passphrase,
+            networkPassphrase: network.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractAddress2,
             deployerKeypair: deployer,
@@ -3131,12 +3254,13 @@ final class OZWalletOperationsTests: XCTestCase {
         sorobanServer: SorobanServer? = nil,
         relayerClient: OZRelayerClient? = nil,
         deployerOverride: KeyPair? = nil,
+        network: Network = .testnet,
         onEvent: (@Sendable (OZSmartAccountEvent) -> Void)? = nil
     ) throws -> DeployPipelineFixture {
         let provider = RecordingWebAuthnProvider()
         let deployer = try deployerOverride ?? pipelineDeployer()
         let storage = OZInMemoryStorageAdapter()
-        let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage)
+        let config = try pipelineConfig(provider: provider, deployer: deployer, storage: storage, network: network)
         let credentialManager = MockCredentialManager(storage: storage)
         let kit = MockOZSmartAccountKit(
             config: config,
@@ -3151,7 +3275,7 @@ final class OZWalletOperationsTests: XCTestCase {
         let derivedContractId = try SmartAccountUtils.deriveContractAddress(
             credentialId: credentialIdBytes,
             deployerPublicKey: deployer.accountId,
-            networkPassphrase: Network.testnet.passphrase
+            networkPassphrase: network.passphrase
         )
         return DeployPipelineFixture(
             provider: provider,

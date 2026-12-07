@@ -55,6 +55,7 @@ final class MockSorobanServerScript: @unchecked Sendable {
     private var getTransactionDefault: [String: Any]?
     private struct ConfirmingSubmissionConfig {
         let ledger: Int
+        let network: Network
         let reportedHashTransform: ((String) -> String)?
         let confirmEnvelopeTransform: ((String) throws -> String)?
         let confirmError: [String: Any]?
@@ -205,11 +206,12 @@ final class MockSorobanServerScript: @unchecked Sendable {
     }
 
     /// Configures `sendTransaction` to reply with the hash of the submitted
-    /// envelope and `getTransaction` to reply `SUCCESS` with that envelope and
-    /// `ledger` (when no queued response or `getTransactionDefault` takes
-    /// precedence).
+    /// envelope on `network` and `getTransaction` to reply `SUCCESS` with that
+    /// envelope and `ledger` (when no queued response or `getTransactionDefault`
+    /// takes precedence).
     func enableConfirmingSubmission(
         ledger: Int = 4242,
+        network: Network = .testnet,
         reportedHashTransform: ((String) -> String)? = nil,
         confirmEnvelopeTransform: ((String) throws -> String)? = nil,
         confirmError: [String: Any]? = nil
@@ -217,6 +219,7 @@ final class MockSorobanServerScript: @unchecked Sendable {
         scriptLock.lock(); defer { scriptLock.unlock() }
         confirmingSubmission = ConfirmingSubmissionConfig(
             ledger: ledger,
+            network: network,
             reportedHashTransform: reportedHashTransform,
             confirmEnvelopeTransform: confirmEnvelopeTransform,
             confirmError: confirmError
@@ -224,18 +227,18 @@ final class MockSorobanServerScript: @unchecked Sendable {
     }
 
     /// Computes the lower-case hex transaction hash of a Base64-encoded
-    /// transaction envelope on testnet, hashing each envelope variant
+    /// transaction envelope on `network`, hashing each envelope variant
     /// directly (including the outer transaction for a fee bump).
-    static func envelopeHashHex(envelopeXdr: String) throws -> String {
+    static func envelopeHashHex(envelopeXdr: String, network: Network = .testnet) throws -> String {
         let envelope = try TransactionEnvelopeXDR(xdr: envelopeXdr)
         let hashData: Data
         switch envelope {
         case .v0(let v0Envelope):
-            hashData = try v0Envelope.tx.hash(network: .testnet)
+            hashData = try v0Envelope.tx.hash(network: network)
         case .v1(let v1Envelope):
-            hashData = try v1Envelope.tx.hash(network: .testnet)
+            hashData = try v1Envelope.tx.hash(network: network)
         case .feeBump(let feeBumpEnvelope):
-            hashData = try feeBumpEnvelope.tx.hash(network: .testnet)
+            hashData = try feeBumpEnvelope.tx.hash(network: network)
         }
         return hashData.base16EncodedString()
     }
@@ -357,7 +360,7 @@ final class MockSorobanServerScript: @unchecked Sendable {
         }
         if let config = confirmingSubmission,
            let envelopeXdr = Self.transactionEnvelopeXdr(fromSendBody: requestBody),
-           let hash = try? Self.envelopeHashHex(envelopeXdr: envelopeXdr) {
+           let hash = try? Self.envelopeHashHex(envelopeXdr: envelopeXdr, network: config.network) {
             _lastSubmittedEnvelopeXdr = envelopeXdr
             _lastSubmittedHash = hash
             let reportedHash = config.reportedHashTransform?(hash) ?? hash
