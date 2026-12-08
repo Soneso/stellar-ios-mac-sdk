@@ -228,6 +228,7 @@ public struct OZStoredCredential: Sendable {
     public let publicKey: Data                            // 65-byte 0x04-prefixed secp256r1
     public let contractId: String?                        // C… strkey, nil until derived
     public let deploymentStatus: OZCredentialDeploymentStatus
+    public let deploymentTransactionHash: String?         // submitted deployment, failed or unconfirmed
     public let deploymentError: String?
     public let createdAt: Int64                           // ms since epoch
     public let lastUsedAt: Int64?
@@ -243,6 +244,7 @@ public struct OZStoredCredential: Sendable {
         contractId: String? = nil,
         deploymentStatus: OZCredentialDeploymentStatus = .pending,
         deploymentError: String? = nil,
+        deploymentTransactionHash: String? = nil,
         createdAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         lastUsedAt: Int64? = nil,
         nickname: String? = nil,
@@ -273,6 +275,7 @@ public struct OZStoredSession: Sendable, Equatable, Hashable {
 
 public struct OZStoredCredentialUpdate: Sendable, Equatable, Hashable {
     public let deploymentStatus: OZCredentialDeploymentStatus?
+    public let deploymentTransactionHash: String?
     public let deploymentError: String?
     public let contractId: String?
     public let lastUsedAt: Int64?
