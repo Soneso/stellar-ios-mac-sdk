@@ -132,6 +132,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///     malformed or a Delegated signer is not a `G…` address.
     ///   - ``SmartAccountTransactionException`` for simulation, signing, or submission
     ///     failures.
+    ///   - ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///     default deployer would source the transaction, on the RPC or as a signed envelope.
     public func addContextRule(
         contextType: OZContextRuleType,
         name: String,
@@ -655,6 +657,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``,
     ///   ``SmartAccountValidationException/InvalidInput``, ``SmartAccountTransactionException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func updateName(
         id: UInt32,
         name: String,
@@ -700,6 +704,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountTransactionException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func updateValidUntil(
         id: UInt32,
         validUntil: UInt32?,
@@ -748,6 +754,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountTransactionException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func removeContextRule(
         id: UInt32,
         selectedSigners: [OZSelectedSigner] = [],

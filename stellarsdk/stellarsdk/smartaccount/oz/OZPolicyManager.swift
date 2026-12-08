@@ -460,6 +460,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///   ``SmartAccountWalletException`` when no wallet is connected;
     ///   ``SmartAccountTransactionException`` for simulation, signing, or submission
     ///   failures.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func addSimpleThreshold(
         contextRuleId: UInt32,
         policyAddress: String,
@@ -506,6 +508,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountValidationException`` for invalid input;
     ///   ``SmartAccountWalletException`` for missing connection;
     ///   ``SmartAccountTransactionException`` for submission failures.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func addWeightedThreshold(
         contextRuleId: UInt32,
         policyAddress: String,
@@ -574,6 +578,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountValidationException`` for invalid input;
     ///   ``SmartAccountWalletException`` for missing connection;
     ///   ``SmartAccountTransactionException`` for submission failures.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func addSpendingLimit(
         contextRuleId: UInt32,
         policyAddress: String,
@@ -635,6 +641,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException`` for missing connection;
     ///   ``SmartAccountTransactionException`` for submission failures.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func removePolicy(
         contextRuleId: UInt32,
         policyId: UInt32,
@@ -681,6 +689,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ///   ``SmartAccountValidationException`` when `policyAddress` is malformed or absent
     ///   from the rule;
     ///   ``SmartAccountTransactionException`` for submission failures.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     ///
     /// - Note: The Swift name differs from the underlying contract method to
     ///   distinguish this overload at the call site from the id-based
@@ -695,6 +705,7 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     ) async throws -> OZTransactionResult {
         try Task.checkCancellation()
         try requireContractAddress(policyAddress, fieldName: "policyAddress")
+        try await requireNotSharedDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
 
         let policyId = try await resolvePolicyIdByAddress(
             contextRuleId: contextRuleId,
@@ -734,6 +745,8 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException`` for missing connection;
     ///   ``SmartAccountValidationException`` when `policyAddress` is malformed;
     ///   ``SmartAccountTransactionException`` for submission failures.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func addPolicy(
         contextRuleId: UInt32,
         policyAddress: String,

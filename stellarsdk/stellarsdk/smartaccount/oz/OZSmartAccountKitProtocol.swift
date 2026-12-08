@@ -231,8 +231,10 @@ internal protocol OZSmartAccountKitProtocol: AnyObject, Sendable {
     /// Returns the deployer keypair, deriving the default deterministic deployer
     /// when no explicit deployer is configured.
     ///
-    /// - Returns: The keypair used to deploy smart-account contracts and to pay
-    ///   transaction fees when no relayer is configured.
+    /// - Returns: The keypair used to deploy smart-account contracts. A custom deployer
+    ///   sources and pays every transaction submitted through the RPC or as a signed
+    ///   envelope; the shared default signs only the deployment authorization entry and
+    ///   requires a relayer for every deployment and transaction.
     /// - Throws: ``SmartAccountConfigurationException`` when default-deployer construction
     ///           fails.
     func getDeployer() async throws -> KeyPair

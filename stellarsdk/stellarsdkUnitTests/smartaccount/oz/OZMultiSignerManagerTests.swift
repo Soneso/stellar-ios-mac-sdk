@@ -5048,3 +5048,194 @@ extension OZMultiSignerManagerTests {
         }
     }
 }
+
+// ============================================================================
+// MARK: - Deployer as transaction source through the multi-signer pipeline
+// ============================================================================
+
+extension OZMultiSignerManagerTests {
+
+    /// A kit with one Ed25519 signer on `script`, `deployer` when given, and the selected signer.
+    private func deployerKit(
+        script: MockSorobanServerScript,
+        relayer: OZRelayerClient?,
+        deployer: KeyPair? = nil
+    ) throws -> (manager: OZMultiSignerManager, deployer: KeyPair, signer: OZSelectedSigner, adapter: OZRecordingEd25519Adapter) {
+        let adapter = try OZRecordingEd25519Adapter()
+        let (kit, manager, generated) = try digestKit(script: script, ed25519Adapter: adapter)
+        kit.relayerClient = relayer
+        if let deployer { kit.configuredDeployer = deployer }
+        return (manager, deployer ?? generated, .ed25519(verifierAddress: pipelineTargetContract, publicKey: adapter.publicKey), adapter)
+    }
+
+    /// Answers every account request for `deployer` with no entry and returns its ledger key.
+    private func scriptMissingAccount(_ deployer: KeyPair, script: MockSorobanServerScript) throws -> String {
+        let key = try OZPipelineFixtures.accountLedgerKey(deployer.accountId)
+        script.setGetLedgerEntriesResponse(forKey: key, payload: OZPipelineFixtures.emptyGetLedgerEntriesResponse())
+        return key
+    }
+
+    private func activatedScript() -> MockSorobanServerScript {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        return script
+    }
+
+    func test_submitWithMultipleSigners_relayerRoute_anyDeployer_needsNoDeployerAccount() async throws {
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        for shared in [false, true] {
+            let script = activatedScript()
+            let capture = try OZSubmissionCapture(route: .relayerHostFunction, script: script)
+            let k = try deployerKit(script: script, relayer: capture.relayer,
+                                    deployer: shared ? try await OZSmartAccountConfig.createDefaultDeployer() : nil)
+            let label = "deployer \(k.deployer.accountId)"
+            let accountKey = try scriptMissingAccount(k.deployer, script: script)
+            script.enqueueSimulate(authEntries: [try benignWalletEntry(nonce: 7)])
+            try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+            enqueueSubmission(script)
+
+            let result = try await k.manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [k.signer],
+                resolveContextRuleIds: { _, _ in [0] }
+            )
+            XCTAssertTrue(result.success, "\(label): \(result.error ?? "no error")")
+            XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0, label)
+            XCTAssertEqual(script.simulateCallCount, 2, label)
+            let first = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.first)
+            XCTAssertEqual(first.txSourceAccountId, SACClient.READ_ONLY_SOURCE_ACCOUNT_ID, label)
+            XCTAssertEqual(first.txSeqNum, 1, label)
+            let reSimulation = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.last)
+            XCTAssertEqual(reSimulation.txSourceAccountId, k.deployer.accountId, label)
+            XCTAssertEqual(reSimulation.txSeqNum, 1, label)
+            XCTAssertEqual(try capture.submittedAuthEntries(script: script).count, 1, label)
+        }
+    }
+
+    func test_submitWithMultipleSigners_sharedDeployer_simulatedSourceAccountEntry_isRefusedBeforeSigning() async throws {
+        let script = activatedScript()
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let shared = try await OZSmartAccountConfig.createDefaultDeployer()
+        let capture = try OZSubmissionCapture(route: .relayerEnvelope, script: script)
+        let k = try deployerKit(script: script, relayer: capture.relayer, deployer: shared)
+        let accountKey = try scriptMissingAccount(shared, script: script)
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: pipelineTargetContract),
+            try benignWalletEntry(nonce: 7)
+        ])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+        enqueueSubmission(script)
+
+        do {
+            _ = try await k.manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [k.signer],
+                resolveContextRuleIds: { _, _ in [0] }
+            )
+            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+        } catch let error as SmartAccountTransactionException.SubmissionFailed {
+            XCTAssertEqual(error.code.code, 5003)
+            XCTAssertEqual(error.message, OZPipelineFixtures.sharedDeployerRefusal(shared.accountId))
+        }
+        XCTAssertEqual(k.adapter.digests.count, 0)
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    func test_submitWithMultipleSigners_customDeployerOnTheEnvelopeRoute_sourcesAndSignsTheEnvelope_orRefusesAMissingAccount() async throws {
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        for route in [OZSubmissionRoute.rpc, .relayerEnvelope] {
+            for missingAccount in [false, true] {
+                let script = activatedScript()
+                let label = "\(route), missing account \(missingAccount)"
+                let capture = try OZSubmissionCapture(route: route, script: script)
+                // The generated deployer's account is scripted at sequence 5.
+                let k = try deployerKit(script: script, relayer: capture.relayer)
+                if missingAccount { _ = try scriptMissingAccount(k.deployer, script: script) }
+                let sourceEntries = route == .relayerEnvelope ? [try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: pipelineTargetContract)] : []
+                script.enqueueSimulate(authEntries: sourceEntries + [try benignWalletEntry(nonce: 7)])
+                try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+                enqueueSubmission(script)
+
+                do {
+                    let result = try await k.manager.submitWithMultipleSigners(
+                        hostFunction: try digestHostFunction(),
+                        selectedSigners: [k.signer],
+                        resolveContextRuleIds: { _, _ in [0] }
+                    )
+                    XCTAssertFalse(missingAccount, "\(label): expected the missing account refusal")
+                    XCTAssertTrue(result.success, label)
+                } catch let error as SmartAccountTransactionException.SubmissionFailed where missingAccount {
+                    XCTAssertEqual(error.code.code, 5003, label)
+                    XCTAssertEqual(error.message, OZPipelineFixtures.missingDeployerAccount(k.deployer.accountId), label)
+                    XCTAssertEqual(script.sendCallCount, 0, label)
+                    continue
+                }
+                let first = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.first)
+                XCTAssertEqual(first.txSourceAccountId, SACClient.READ_ONLY_SOURCE_ACCOUNT_ID, label)
+                XCTAssertEqual(first.txSeqNum, 1, label)
+                let envelope = try capture.submittedEnvelope(script: script)
+                XCTAssertEqual(envelope.txSourceAccountId, k.deployer.accountId, label)
+                XCTAssertEqual(envelope.txSeqNum, 6, label)
+                XCTAssertEqual(envelope.txSignatures.count, 1, label)
+                let signature = try XCTUnwrap(envelope.txSignatures.first, label)
+                XCTAssertTrue(try k.deployer.verify(signature: [UInt8](signature.signature),
+                                                    message: [UInt8](envelope.txHash(network: .testnet))), label)
+            }
+        }
+    }
+}
+
+extension OZMultiSignerManagerTests {
+
+    /// A forced relayer without a configured relayer takes the relayer route: no deployer account
+    /// request, present or missing, and the routing error ends the submission.
+    func test_submitWithMultipleSigners_forceRelayer_noRelayerConfigured_throwsTheRoutingErrorWithoutAnAccountRequest() async throws {
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        for missingAccount in [false, true] {
+            let script = activatedScript()
+            let label = "missing account \(missingAccount)"
+            // The generated deployer's account is scripted at sequence 5.
+            let k = try deployerKit(script: script, relayer: nil)
+            let accountKey = try OZPipelineFixtures.accountLedgerKey(k.deployer.accountId)
+            if missingAccount { _ = try scriptMissingAccount(k.deployer, script: script) }
+            script.enqueueSimulate(authEntries: [try benignWalletEntry(nonce: 7)])
+            try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+            enqueueSubmission(script)
+
+            do {
+                _ = try await k.manager.submitWithMultipleSigners(
+                    hostFunction: try digestHostFunction(),
+                    selectedSigners: [k.signer],
+                    forceMethod: .relayer,
+                    resolveContextRuleIds: { _, _ in [0] }
+                )
+                XCTFail("\(label): expected SmartAccountTransactionException.SubmissionFailed")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertEqual(error.message, "Transaction submission failed: Relayer is not configured", label)
+            }
+            XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0, label)
+            XCTAssertEqual(script.simulateCallCount, 2, label)
+            XCTAssertEqual(script.sendCallCount, 0, label)
+            let first = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.first)
+            XCTAssertEqual(first.txSourceAccountId, SACClient.READ_ONLY_SOURCE_ACCOUNT_ID, label)
+            XCTAssertEqual(first.txSeqNum, 1, label)
+            let reSimulation = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.last)
+            XCTAssertEqual(reSimulation.txSourceAccountId, k.deployer.accountId, label)
+            XCTAssertEqual(reSimulation.txSeqNum, 1, label)
+        }
+    }
+}

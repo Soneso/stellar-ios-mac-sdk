@@ -110,7 +110,8 @@ final class OZSignerManagerTests: XCTestCase {
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
-            webauthnVerifierAddress: validVerifier
+            webauthnVerifierAddress: validVerifier,
+            deployerKeypair: try KeyPair.generateRandomKeyPair()
         )
     }
 
@@ -810,6 +811,7 @@ final class OZSignerManagerTests: XCTestCase {
             networkPassphrase: Network.testnet.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
+            deployerKeypair: try KeyPair.generateRandomKeyPair(),
             webauthnProvider: provider
         )
         let kit = MockOZSmartAccountKit(config: config)
@@ -843,6 +845,7 @@ final class OZSignerManagerTests: XCTestCase {
             networkPassphrase: Network.testnet.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
+            deployerKeypair: try KeyPair.generateRandomKeyPair(),
             webauthnProvider: provider,
             storage: failingStorage
         )
@@ -941,6 +944,7 @@ final class OZSignerManagerTests: XCTestCase {
             networkPassphrase: Network.testnet.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
+            deployerKeypair: try KeyPair.generateRandomKeyPair(),
             webauthnProvider: provider
         )
         let kit = MockOZSmartAccountKit(config: config)
@@ -1069,6 +1073,7 @@ final class OZSignerManagerTests: XCTestCase {
             networkPassphrase: Network.testnet.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
+            deployerKeypair: try KeyPair.generateRandomKeyPair(),
             webauthnProvider: provider,
             storage: storage
         )

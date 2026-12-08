@@ -76,7 +76,8 @@ final class OZPolicyManagerTests: XCTestCase {
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
-            webauthnVerifierAddress: validContractC
+            webauthnVerifierAddress: validContractC,
+            deployerKeypair: try KeyPair.generateRandomKeyPair()
         )
     }
 

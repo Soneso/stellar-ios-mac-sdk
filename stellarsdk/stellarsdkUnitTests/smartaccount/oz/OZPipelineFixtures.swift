@@ -831,6 +831,19 @@ extension OZPipelineFixtures {
     static let mismatchedAdminHostFunctionMessage =
         "The admin authorization root does not match the transaction host function."
 
+    /// The refusal of the shared default deployer `accountId` as a transaction source.
+    static func sharedDeployerRefusal(_ accountId: String) -> String {
+        return "Transaction submission failed: The shared default deployer \(accountId) must never be a transaction source or fee payer because its signing key is public. Use a relayer (the relayer or channel account sources and pays) or configure a dedicated `deployerKeypair` you control for this path."
+    }
+
+    /// The refusal of an envelope whose fee-paying deployer `accountId` does not exist.
+    static func missingDeployerAccount(_ accountId: String) -> String {
+        return "Transaction submission failed: The fee-paying source account \(accountId) must exist on-chain to submit this transaction. Use a relayer (fee sponsoring) so a sponsor account sources fees, or configure a dedicated `deployerKeypair` you control and fund that account."
+    }
+
+    /// The refusal of a single-passkey submission on a headless connection.
+    static let headlessConnectionMessage = "Invalid input for selectedSigners: This kit is connected headlessly (no passkey); use the multi-signer pipeline with explicit selectedSigners for headless operations."
+
     /// A muxed contract address (`W…`).
     static let muxedContractStrKey = "WA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAAAAAAAAAPCIA6IG"
 
@@ -845,6 +858,18 @@ extension OZPipelineFixtures {
     static func rpcRequestAuthEntries(_ body: Data?) throws -> [SorobanAuthorizationEntryXDR] {
         let params = try requestJson(body)["params"] as? [String: Any]
         return try envelopeAuthEntries(try XCTUnwrap(params?["transaction"] as? String, "the request carries no transaction"))
+    }
+
+    /// The envelope of the transaction in a JSON-RPC `simulateTransaction` or
+    /// `sendTransaction` request body.
+    static func rpcRequestEnvelope(_ body: Data?) throws -> TransactionEnvelopeXDR {
+        let params = try requestJson(body)["params"] as? [String: Any]
+        return try TransactionEnvelopeXDR(xdr: try XCTUnwrap(params?["transaction"] as? String, "the request carries no transaction"))
+    }
+
+    /// The Base64 `LedgerKeyXDR` of the account `accountId`.
+    static func accountLedgerKey(_ accountId: String) throws -> String {
+        return try XCTUnwrap(LedgerKeyXDR.account(LedgerKeyAccountXDR(accountID: try PublicKey(accountId: accountId))).xdrEncoded)
     }
 
     fileprivate static func requestJson(_ body: Data?) throws -> [String: Any] {
@@ -932,6 +957,16 @@ final class OZSubmissionCapture {
         let auth = try XCTUnwrap(json["auth"] as? [String], "no auth in the relayer request")
         return try auth.map { try SorobanAuthorizationEntryXDR(fromBase64: $0) }
     }
+
+    /// The envelope submitted on the RPC route or the signed-envelope relayer route.
+    func submittedEnvelope(script: MockSorobanServerScript) throws -> TransactionEnvelopeXDR {
+        guard route == .relayerEnvelope else {
+            XCTAssertEqual(route, .rpc, "the host-function relayer route sends no envelope")
+            return try OZPipelineFixtures.rpcRequestEnvelope(script.sendCalls.last)
+        }
+        let json = try OZPipelineFixtures.requestJson(relayerBodies.last)
+        return try TransactionEnvelopeXDR(xdr: try XCTUnwrap(json["xdr"] as? String, "no xdr in the relayer request"))
+    }
 }
 
 /// Cancels the task that runs the caller.
@@ -1001,6 +1036,11 @@ final class CancellationLookupServer: SorobanServer, @unchecked Sendable {
     override func getLedgerEntries(base64EncodedKeys: [String]) async -> GetLedgerEntriesResponseEnum {
         cancelCurrentTask()
         return .failure(error: .requestFailed(message: "cancelled lookup"))
+    }
+
+    override func simulateTransaction(simulateTxRequest: SimulateTransactionRequest) async -> SimulateTransactionResponseEnum {
+        cancelCurrentTask()
+        return .failure(error: .requestFailed(message: "cancelled simulation"))
     }
 }
 

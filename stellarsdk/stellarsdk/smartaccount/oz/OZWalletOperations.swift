@@ -1648,7 +1648,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         do {
             // The input account has sequence zero; Transaction increments it to one.
             deployerAccount = shared
-                ? try Account(accountId: SACClient.READ_ONLY_SOURCE_ACCOUNT_ID, sequenceNumber: 0)
+                ? try placeholderSourceAccount()
                 : try await fetchAccount(accountId: deployer.accountId)
         } catch {
             throw SmartAccountTransactionException.submissionFailed(
@@ -2034,8 +2034,9 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
     /// The publicly derivable deployer may authorize creation but cannot source a transaction.
     private func requireDeploymentRelayer(deployer: KeyPair, forceMethod: OZSubmissionMethod?) async throws {
-        if try await OZSmartAccountConfig.isSharedDeployer(deployer),
-           resolveSubmissionMethod(forceMethod: forceMethod) != .relayer || kit.relayerClient == nil {
+        if try await OZSmartAccountConfig.isSharedDeployerOnEnvelopeRoute(
+            deployer, method: resolveSubmissionMethod(forceMethod: forceMethod),
+            relayerConfigured: kit.relayerClient != nil) {
             throw SmartAccountTransactionException.submissionFailed(
                 reason: "Refusing to source a smart-account deployment from the shared default deployer \(deployer.accountId). It is sign-only: it may sign the deploy authorization entry, but must never provide the transaction sequence or fees. Configure a `relayerUrl`, or set a dedicated `deployerKeypair` you control.")
         }

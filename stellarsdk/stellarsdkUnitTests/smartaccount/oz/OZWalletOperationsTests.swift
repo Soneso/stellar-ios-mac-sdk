@@ -22,7 +22,7 @@ final class OZWalletOperationsTests: XCTestCase {
         let kit = fixture.kit
         _ = kit.events.addListener { event in
             if case .walletConnected = event {
-                kit.onGetDeployer = { cancelCurrentTask() }
+                kit.onRequireConnected = { cancelCurrentTask() }
             }
         }
         MockURLProtocol.requestHandler = { request in
@@ -55,11 +55,11 @@ final class OZWalletOperationsTests: XCTestCase {
         script.enqueueSimulate(authEntries: [])
         script.enableConfirmingSubmission(ledger: 4242)
         let cause = NSError(domain: "FundingTest", code: 1,
-                            userInfo: [NSLocalizedDescriptionKey: "deployer unavailable"])
+                            userInfo: [NSLocalizedDescriptionKey: "connection state unavailable"])
         let kit = fixture.kit
         _ = kit.events.addListener { event in
             if case .walletConnected = event {
-                kit.onGetDeployer = { throw cause }
+                kit.onRequireConnected = { throw cause }
             }
         }
         MockURLProtocol.requestHandler = { request in
@@ -76,7 +76,7 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertNil(funding.amount)
         XCTAssertEqual(funding.error?.code.code, 5003)
         XCTAssertEqual(funding.error?.message,
-                       "Transaction submission failed: Wallet funding failed: deployer unavailable")
+                       "Transaction submission failed: Wallet funding failed: connection state unavailable")
         XCTAssertTrue((funding.error?.cause as? NSError) === cause)
         XCTAssertTrue(kit.isConnected)
         let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)

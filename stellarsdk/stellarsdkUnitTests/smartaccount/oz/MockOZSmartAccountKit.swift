@@ -145,6 +145,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     /// random keypair is created on every call.
     var configuredDeployer: KeyPair?
     var onGetDeployer: (@Sendable () throws -> Void)?
+    var onRequireConnected: (@Sendable () throws -> Void)?
 
     /// Underlying storage adapter (also returned by `getStorage()` unless `storageOverride` is set).
     let storage: OZInMemoryStorageAdapter
@@ -200,6 +201,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     }
 
     func requireConnected() throws -> ConnectedState {
+        try onRequireConnected?()
         stateLock.lock()
         defer { stateLock.unlock() }
         guard let contractId = connectedContractId else {

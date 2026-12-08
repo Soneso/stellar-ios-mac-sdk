@@ -146,6 +146,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   ``SmartAccountValidationException`` for invalid inputs or self-transfer;
     ///   ``SmartAccountTransactionException`` for simulation, signing, or submission failures;
     ///   ``WebAuthnException`` for biometric-authentication failures.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func transfer(
         tokenContract: String,
         recipient: String,
@@ -168,6 +170,9 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         if let decimals = decimals {
             resolvedDecimals = decimals
         } else {
+            try requireContractAddress(tokenContract, fieldName: "tokenContract")
+            try OZTransactionOperations.requireAmountFormatAndSign(amount)
+            try await requireNotSharedDeployerSource(forceMethod: forceMethod, selectedSigners: [])
             resolvedDecimals = try await fetchTokenDecimals(tokenContract: tokenContract)
         }
         let baseUnits = try OZTransactionOperations.amountToBaseUnits(amount, decimals: resolvedDecimals)
@@ -252,6 +257,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func contractCall(
         target: String,
         targetFn: String,
@@ -293,7 +300,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
     ///   ``SmartAccountValidationException/InvalidInput`` (code 7003) when the smart account's
     ///   entry carries a nested or repeated wallet call, a root wallet call that differs from
-    ///   this call, or an `upgrade` call with a refused hash or operator.
+    ///   this call, or an `upgrade` call with a refused hash or operator, and when the
+    ///   simulation returns an `Address` or `AddressV2` entry for another address.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func adminContractCall(
         target: String,
         targetFn: String,
@@ -357,6 +367,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func executeAndSubmit(
         target: String,
         targetFn: String,
@@ -433,6 +445,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
     public func submit(
         hostFunction: HostFunctionXDR,
         auth: [SorobanAuthorizationEntryXDR],
@@ -468,29 +482,16 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         mutationIntent: OZMutationIntent
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
-        // why: a headless connection carries no passkey credential
-        // (credentialId == nil) and is operable only through the multi-signer /
-        // external-signer pipeline. The single-passkey path below requires a
-        // credential, so refuse a headless caller up front — binding the
-        // credential in the same step — so a misrouted call fails clearly here
-        // rather than late and confusingly inside the credential lookup or the
-        // WebAuthn-provider guard.
-        guard let credentialId = connected.credentialId else {
-            throw SmartAccountValidationException.invalidInput(
-                field: "selectedSigners",
-                reason: "This kit is connected headlessly (no passkey); use the " +
-                    "multi-signer pipeline with explicit selectedSigners for headless operations."
-            )
-        }
+        let credentialId = try requirePasskeyCredential(connected)
         let deployer = try await kit.getDeployer()
-        let deployerAccount = try await fetchAccount(accountId: deployer.accountId)
+        try await requireNotSharedDeployerSource(deployer: deployer, forceMethod: forceMethod)
 
         let initialOperation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
             auth: auth
         )
         let initialTransaction = try buildTransaction(
-            sourceAccount: deployerAccount,
+            sourceAccount: try placeholderSourceAccount(),
             operations: [initialOperation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )
@@ -499,6 +500,11 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             failureMessagePrefix: "Simulation error: "
         )
         let simulatedAuthEntries = simulation.sorobanAuth ?? []
+        try await requireNotSharedDeployerSource(
+            deployer: deployer,
+            forceMethod: forceMethod,
+            sourceAccountAuth: hasSourceAccountAuth(simulatedAuthEntries)
+        )
 
         let signedAuthEntries = try await signAuthEntriesPass(
             simulatedAuthEntries: simulatedAuthEntries,
@@ -530,6 +536,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
 
         let signedTransaction = try await rebuildAndReSimulate(
             deployer: deployer,
+            forceMethod: forceMethod,
             hostFunction: hostFunction,
             signedAuthEntries: signedAuthEntries
         )
@@ -545,9 +552,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
     }
 
-    /// Signs every authorization entry whose `Address` credentials match the
-    /// connected smart account contract. Entries pointing at other addresses
-    /// and entries with `sourceAccount` credentials are returned unchanged.
+    /// Signs every authorization entry of the connected smart account contract. An `Address`
+    /// or `AddressV2` entry for another address throws
+    /// ``SmartAccountValidationException/InvalidInput`` before any prompt; entries with
+    /// `sourceAccount` credentials are returned unchanged.
     ///
     /// Validates the credential addresses, wallet mutation intent, and added
     /// signers, reads the wallet's code and the latest ledger, and fetches the
@@ -591,6 +599,22 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
         let expiration = signingState.expirationLedger
 
+        // why: this pipeline signs only for the connected wallet, so an entry for another
+        // address could only go out unsigned; it is refused before any prompt, as the kit
+        // refuses it. Entries with delegates keep their own refusal in the signing loop.
+        for entry in simulatedAuthEntries {
+            switch entry.credentials {
+            case .address(let credentials), .addressV2(let credentials):
+                if OZAddressStrKey.fromXdr(credentials.address) != connected.contractId {
+                    throw SmartAccountValidationException.InvalidInput(
+                        message: "The authorization entry is not for the connected smart account"
+                    )
+                }
+            case .sourceAccount, .addressWithDelegates:
+                continue
+            }
+        }
+
         // why: pre-fetch the stored context rules ONCE; rule resolution reuses
         // them for every entry, as the rule set is stable throughout the signing
         // pass. A credential missing from local storage still scans the rules.
@@ -617,17 +641,11 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
 
-            guard let addressCreds = entry.credentials.addressCredentials else {
+            guard entry.credentials.addressCredentials != nil else {
                 // Unknown credential arm; fail fast rather than silently skipping.
                 throw SmartAccountTransactionException.signingFailed(
                     reason: "Authorization entry has unrecognised credentials and cannot be signed"
                 )
-            }
-
-            let entryAddress = OZAddressStrKey.fromXdr(addressCreds.address)
-            if entryAddress != connected.contractId {
-                signedAuthEntries.append(entry)
-                continue
             }
 
             guard let webauthnProvider = kit.config.webauthnProvider else {
@@ -742,7 +760,9 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// will accept the envelope.
     ///
     /// - Parameters:
-    ///   - deployer: Source-account keypair owning the transaction envelope.
+    ///   - deployer: Keypair whose account sources the transaction envelope.
+    ///   - forceMethod: Submission-method override that selects the source
+    ///     (``OZManagerHelpers/resimulationSourceAccount(deployer:forceMethod:signedAuthEntries:)``).
     ///   - hostFunction: Host function executed by the transaction.
     ///   - signedAuthEntries: Auth entries with the OZ AuthPayload Map wired
     ///     into every matching entry's `signature` field.
@@ -751,16 +771,21 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   error.
     private func rebuildAndReSimulate(
         deployer: KeyPair,
+        forceMethod: OZSubmissionMethod?,
         hostFunction: HostFunctionXDR,
         signedAuthEntries: [SorobanAuthorizationEntryXDR]
     ) async throws -> Transaction {
-        let refreshedDeployerAccount = try await fetchAccount(accountId: deployer.accountId)
+        let sourceAccount = try await resimulationSourceAccount(
+            deployer: deployer,
+            forceMethod: forceMethod,
+            signedAuthEntries: signedAuthEntries
+        )
         let signedOperation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
             auth: signedAuthEntries
         )
         let signedTransaction = try buildTransaction(
-            sourceAccount: refreshedDeployerAccount,
+            sourceAccount: sourceAccount,
             operations: [signedOperation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )
@@ -1318,7 +1343,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     }
 
     /// Simulates a host function in isolation and returns the parsed `SCValXDR`
-    /// result.
+    /// result. The transaction's source is ``OZManagerHelpers/placeholderSourceAccount()``,
+    /// so a read needs no deployer account.
     ///
     /// Used by ``fundWallet(nativeTokenContract:forceMethod:)`` to query the
     /// temp keypair's balance, and by other managers that read on-chain state
@@ -1332,12 +1358,9 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     internal func simulateAndExtractResult(
         hostFunction: HostFunctionXDR
     ) async throws -> SCValXDR {
-        let deployer = try await kit.getDeployer()
-        let deployerAccount = try await fetchAccount(accountId: deployer.accountId)
-
         let operation = InvokeHostFunctionOperation(hostFunction: hostFunction)
         let transaction = try buildTransaction(
-            sourceAccount: deployerAccount,
+            sourceAccount: try placeholderSourceAccount(),
             operations: [operation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )
@@ -1361,18 +1384,6 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     }
 
     // MARK: - Private helpers
-
-    /// Returns `true` when any auth entry uses source-account credentials. The
-    /// relayer Mode 2 (signed-envelope) path is engaged when this returns
-    /// `true`; otherwise Mode 1 (host function + auth entries) is used.
-    private func shouldUseRelayerMode2(authEntries: [SorobanAuthorizationEntryXDR]) -> Bool {
-        for entry in authEntries {
-            if case .sourceAccount = entry.credentials {
-                return true
-            }
-        }
-        return false
-    }
 
     /// Searches the on-chain context-rule set for an external signer whose key
     /// data ends with the supplied credential id. Used during the auth-entry
@@ -1573,11 +1584,16 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         emitEvents: Bool,
         retainRejectedRelayerHash: Bool = false
     ) async throws -> OZTransactionResult {
-        let hasSourceAuth = shouldUseRelayerMode2(authEntries: signedAuthEntries)
+        // Mode 2 (a signed envelope to the relayer) when an entry has source-account
+        // credentials; Mode 1 (host function and auth entries) otherwise.
+        let hasSourceAuth = hasSourceAccountAuth(signedAuthEntries)
 
         // Sign the envelope unless we're forwarding to the relayer in Mode 1.
         // RPC submission and Mode 2 both require a signed envelope.
         if !useRelayer || hasSourceAuth {
+            if try await OZSmartAccountConfig.isSharedDeployer(signer) {
+                throw sharedDeployerSourceRefusal(accountId: signer.accountId)
+            }
             do {
                 try transaction.sign(
                     keyPair: signer,
@@ -1831,6 +1847,13 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             )
         }
         return baseUnits
+    }
+
+    /// Checks the format and the sign of `amount` before the token decimals are known, so
+    /// only the precision check of ``amountToBaseUnits(_:decimals:)`` remains.
+    internal static func requireAmountFormatAndSign(_ amount: String) throws {
+        // The largest supported scale admits the precision of every token.
+        _ = try amountToBaseUnits(amount, decimals: maxTokenDecimals)
     }
 
     /// Encodes a non-negative integer base-units string as an `i128` `SCValXDR`,

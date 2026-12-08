@@ -121,6 +121,124 @@ extension OZManagerHelpers {
         }
     }
 
+    /// Fetches the deployer account that sources and pays an envelope. A missing account
+    /// throws `SmartAccountTransactionException.SubmissionFailed` with the remedy; other
+    /// failures keep the ``fetchAccount(accountId:)`` text.
+    func fetchDeployerAccount(accountId: String) async throws -> Account {
+        let response = await kit.sorobanServer.getAccount(accountId: accountId)
+        switch response {
+        case .success(let account):
+            return account
+        case .failure(let error) where OZTransactionOperations.isAccountNotVisibleError(error):
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: "The fee-paying source account \(accountId) must exist on-chain to submit this transaction. Use a relayer (fee sponsoring) so a sponsor account sources fees, or configure a dedicated `deployerKeypair` you control and fund that account.",
+                cause: error
+            )
+        case .failure(let error):
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: "Failed to fetch account \(accountId): \(rpcErrorMessage(error))",
+                cause: error
+            )
+        }
+    }
+
+    /// The source of a read and of the first simulation of a submission: the null account
+    /// at sequence zero, which needs no account request and exists on no network.
+    func placeholderSourceAccount() throws -> Account {
+        return try Account(accountId: SACClient.READ_ONLY_SOURCE_ACCOUNT_ID, sequenceNumber: 0)
+    }
+
+    /// Whether any authorization entry has source-account credentials, which a relayer
+    /// accepts only inside a signed envelope.
+    func hasSourceAccountAuth(_ authEntries: [SorobanAuthorizationEntryXDR]) -> Bool {
+        return authEntries.contains { entry in
+            if case .sourceAccount = entry.credentials { return true }
+            return false
+        }
+    }
+
+    /// Refuses the shared default deployer on the envelope route. The submitting entry
+    /// points call it before their first prompt and request, and the pipelines again after
+    /// the first simulation with `sourceAccountAuth` from the simulated entries.
+    func requireNotSharedDeployerSource(
+        deployer: KeyPair,
+        forceMethod: OZSubmissionMethod?,
+        sourceAccountAuth: Bool = false
+    ) async throws {
+        if try await OZSmartAccountConfig.isSharedDeployerOnEnvelopeRoute(
+            deployer,
+            method: resolveSubmissionMethod(forceMethod: forceMethod),
+            relayerConfigured: kit.relayerClient != nil,
+            sourceAccountAuth: sourceAccountAuth
+        ) {
+            throw sharedDeployerSourceRefusal(accountId: deployer.accountId)
+        }
+    }
+
+    /// The passkey credential of `connected`, which the single-passkey pipeline signs with.
+    func requirePasskeyCredential(_ connected: ConnectedState) throws -> String {
+        // why: a headless connection carries no passkey credential
+        // (credentialId == nil) and is operable only through the multi-signer /
+        // external-signer pipeline. The single-passkey path requires a
+        // credential, so refuse a headless caller up front, so a misrouted call
+        // fails clearly rather than late and confusingly inside the credential
+        // lookup or the WebAuthn-provider guard.
+        guard let credentialId = connected.credentialId else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "selectedSigners",
+                reason: "This kit is connected headlessly (no passkey); use the " +
+                    "multi-signer pipeline with explicit selectedSigners for headless operations."
+            )
+        }
+        return credentialId
+    }
+
+    /// The entry-point form of
+    /// ``requireNotSharedDeployerSource(deployer:forceMethod:sourceAccountAuth:)`` for the
+    /// methods that prompt or read before the common pipeline. The pipeline's input checks
+    /// run first, so an input error wins over the refusal: the selected signers, or without
+    /// them the passkey credential of the single-passkey pipeline. A cancelled caller ends
+    /// with `CancellationError`, as the public methods do.
+    func requireNotSharedDeployerSource(
+        forceMethod: OZSubmissionMethod?,
+        selectedSigners: [OZSelectedSigner]
+    ) async throws {
+        do {
+            if selectedSigners.isEmpty {
+                _ = try requirePasskeyCredential(kit.requireConnected())
+            }
+            _ = try await kit.multiSignerManager.validateSignerSet(selectedSigners: selectedSigners)
+            try await requireNotSharedDeployerSource(deployer: kit.getDeployer(), forceMethod: forceMethod)
+        } catch {
+            try Task.checkCancellation()
+            throw error
+        }
+    }
+
+    /// The refusal of the shared default deployer as a transaction source or fee payer.
+    func sharedDeployerSourceRefusal(accountId: String) -> SmartAccountTransactionException.SubmissionFailed {
+        return SmartAccountTransactionException.submissionFailed(
+            reason: "The shared default deployer \(accountId) must never be a transaction source or fee payer because its signing key is public. Use a relayer (the relayer or channel account sources and pays) or configure a dedicated `deployerKeypair` you control for this path."
+        )
+    }
+
+    /// The source of the re-simulation with the signed entries: the deployer at sequence
+    /// zero when the resolved method is the relayer and no entry has source-account
+    /// credentials, where the relayer rebuilds the envelope around the host function, and
+    /// the fetched deployer account otherwise. A forced relayer without a configured relayer
+    /// takes the relayer form, so its submission ends with the routing error.
+    func resimulationSourceAccount(
+        deployer: KeyPair,
+        forceMethod: OZSubmissionMethod?,
+        signedAuthEntries: [SorobanAuthorizationEntryXDR]
+    ) async throws -> Account {
+        if resolveSubmissionMethod(forceMethod: forceMethod) == .relayer,
+           !hasSourceAccountAuth(signedAuthEntries) {
+            return try Account(accountId: deployer.accountId, sequenceNumber: 0)
+        }
+        return try await fetchDeployerAccount(accountId: deployer.accountId)
+    }
+
     /// Wraps `SorobanServer.getLatestLedger()` and lifts transport-level
     /// failures into `SmartAccountTransactionException.SubmissionFailed`.
     func fetchLatestLedger() async throws -> GetLatestLedgerResponse {

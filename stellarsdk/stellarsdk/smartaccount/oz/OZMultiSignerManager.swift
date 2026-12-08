@@ -111,6 +111,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///           ``SmartAccountTransactionException`` for simulation, signing, or
     ///           submission failures;
     ///           ``WebAuthnException`` for biometric-authentication failures.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerTransfer(
         tokenContract: String,
         recipient: String,
@@ -140,6 +142,9 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         if let decimals = decimals {
             resolvedDecimals = decimals
         } else {
+            try requireContractAddress(tokenContract, fieldName: "tokenContract")
+            try OZTransactionOperations.requireAmountFormatAndSign(amount)
+            try await requireNotSharedDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
             resolvedDecimals = try await kit.transactionOperations.fetchTokenDecimals(
                 tokenContract: tokenContract
             )
@@ -199,6 +204,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerContractCall(
         target: String,
         targetFn: String,
@@ -247,6 +254,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///           account's entry carries a nested or repeated wallet call, a root wallet call
     ///           that differs from this call, or an `upgrade` call with a refused hash or
     ///           operator.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerAdminContractCall(
         target: String,
         targetFn: String,
@@ -325,6 +334,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerExecuteAndSubmit(
         target: String,
         targetFn: String,
@@ -421,6 +432,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
     public func submitWithMultipleSigners(
         hostFunction: HostFunctionXDR,
         selectedSigners: [OZSelectedSigner],
@@ -463,11 +476,15 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
             selectedSigners: selectedSigners
         )
 
-        // Step 1: initial simulation against the deployer account.
+        // Step 1: refuse the shared deployer on the envelope route, then run the
+        // initial simulation from the placeholder source.
         let deployer = try await kit.getDeployer()
-        let simulationResult = try await runInitialSimulation(
-            hostFunction: hostFunction,
-            deployerAccountId: deployer.accountId
+        try await requireNotSharedDeployerSource(deployer: deployer, forceMethod: forceMethod)
+        let simulationResult = try await runInitialSimulation(hostFunction: hostFunction)
+        try await requireNotSharedDeployerSource(
+            deployer: deployer,
+            forceMethod: forceMethod,
+            sourceAccountAuth: hasSourceAccountAuth(simulationResult.authEntries)
         )
 
         // Step 2: validate the auth entries, select the digest scheme and set
@@ -652,7 +669,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Parameter selectedSigners: The signer set supplied by the caller.
     /// - Returns: The extracted wallet signer addresses.
     /// - Throws: ``SmartAccountValidationException`` when any of the preconditions fail.
-    private func validateSignerSet(
+    internal func validateSignerSet(
         selectedSigners: [OZSelectedSigner]
     ) async throws -> [String] {
         var walletSigners: [String] = []
@@ -765,24 +782,17 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         let authEntries: [SorobanAuthorizationEntryXDR]
     }
 
-    /// Builds the deployer-source transaction, simulates it, and returns the
-    /// auth entries the host function asks for.
-    ///
-    /// Use of the deployer account matches the single-signer pipeline: the
-    /// deployer pays the fee in the no-relayer case and the relayer rebuilds
-    /// the envelope around the host function in the relayer case.
+    /// Simulates the host function from the placeholder source, as the
+    /// single-signer pipeline does, and returns the auth entries it asks for.
     private func runInitialSimulation(
-        hostFunction: HostFunctionXDR,
-        deployerAccountId: String
+        hostFunction: HostFunctionXDR
     ) async throws -> InitialSimulationResult {
-        let deployerAccount = try await fetchAccount(accountId: deployerAccountId)
-
         let initialOperation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
             auth: []
         )
         let initialTransaction = try buildTransaction(
-            sourceAccount: deployerAccount,
+            sourceAccount: try placeholderSourceAccount(),
             operations: [initialOperation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )
@@ -1140,13 +1150,17 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod?
     ) async throws -> OZTransactionResult {
         try Task.checkCancellation()
-        let refreshedDeployerAccount = try await fetchAccount(accountId: deployer.accountId)
+        let sourceAccount = try await resimulationSourceAccount(
+            deployer: deployer,
+            forceMethod: forceMethod,
+            signedAuthEntries: signedAuthEntries
+        )
         let signedOperation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
             auth: signedAuthEntries
         )
         let signedTransaction = try buildTransaction(
-            sourceAccount: refreshedDeployerAccount,
+            sourceAccount: sourceAccount,
             operations: [signedOperation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )

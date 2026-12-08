@@ -69,6 +69,12 @@ final class MockOZMultiSignerManager: OZMultiSignerManager, @unchecked Sendable 
     /// failure.
     var throwOnSubmit: Error?
 
+    /// The fixture stands in for the whole pipeline, so the signer-set validation that sibling
+    /// managers run before an early refusal does not run either.
+    override func validateSignerSet(selectedSigners: [OZSelectedSigner]) async throws -> [String] {
+        return []
+    }
+
     /// Recording override of the sibling-manager entry point.
     ///
     /// Captures the call and returns the next canned result (or the default

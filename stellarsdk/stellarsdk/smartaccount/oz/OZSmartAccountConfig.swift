@@ -77,9 +77,11 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     ///
     /// When `nil`, a deterministic deployer is derived from
     /// `SHA-256("openzeppelin-smart-account-kit")`. Production apps typically supply a
-    /// custom deployer for attribution and traceability. A custom deployer pays for
-    /// deployment transactions; the shared default signs only and needs a relayer
-    /// for auto-submission. Neither controls user wallets.
+    /// custom deployer for attribution and traceability. A custom deployer sources and
+    /// pays every transaction submitted through the RPC or as a signed envelope. The
+    /// shared default never sources or pays a transaction, because its signing key is
+    /// public, so deployments and transactions with it need a relayer. Neither controls
+    /// user wallets.
     public let deployerKeypair: KeyPair?
 
     /// Session expiry time in milliseconds.
@@ -332,8 +334,9 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     ///
     /// Derives a keypair from `SHA-256("openzeppelin-smart-account-kit")`. The derivation
     /// is deterministic, so the same deployer is produced on every invocation.
-    /// This keypair signs only the deployment authorization entry and
-    /// requires a relayer for auto-submission. It does not control user wallets.
+    /// This keypair signs only the deployment authorization entry and never sources or
+    /// pays a transaction, so deployments and transactions with it need a relayer. It
+    /// does not control user wallets.
     /// Production apps typically supply a custom deployer for attribution and traceability.
     ///
     /// - Returns: A deterministic `KeyPair` for contract deployment.
@@ -364,6 +367,34 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// Identifies the shared deployer by account ID, including an explicitly supplied keypair.
     internal static func isSharedDeployer(_ deployer: KeyPair) async throws -> Bool {
         return deployer.accountId == (try await createDefaultDeployer()).accountId
+    }
+
+    /// Whether a submission sends an envelope that the deployer sources and pays: `method`
+    /// `.rpc`, no relayer configured (a forced relayer then fails with a routing error), or
+    /// a relayer submission of a signed envelope (`sourceAccountAuth`: an authorization
+    /// entry with source-account credentials).
+    internal static func isEnvelopeRoute(
+        method: OZSubmissionMethod,
+        relayerConfigured: Bool,
+        sourceAccountAuth: Bool
+    ) -> Bool {
+        return method != .relayer || !relayerConfigured || sourceAccountAuth
+    }
+
+    /// Whether `deployer` is the shared deployer on the envelope route
+    /// (``isEnvelopeRoute(method:relayerConfigured:sourceAccountAuth:)``), where it would
+    /// source and pay a deployment or a transaction.
+    internal static func isSharedDeployerOnEnvelopeRoute(
+        _ deployer: KeyPair,
+        method: OZSubmissionMethod,
+        relayerConfigured: Bool,
+        sourceAccountAuth: Bool = false
+    ) async throws -> Bool {
+        guard isEnvelopeRoute(method: method, relayerConfigured: relayerConfigured,
+                              sourceAccountAuth: sourceAccountAuth) else {
+            return false
+        }
+        return try await isSharedDeployer(deployer)
     }
 
     /// Creates a builder for constructing `OZSmartAccountConfig` with a fluent API.
