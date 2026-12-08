@@ -38,10 +38,10 @@ public enum OZSelectedSigner: Sendable, Hashable {
     ///     authentication request so the OS can route to the correct passkey.
     ///     When `nil`, no `allowCredentials` list is passed to the provider and
     ///     the authenticator falls back to its default credential discovery.
-    ///   - keyData: Optional pre-fetched secp256r1 public key plus credential id
-    ///     bytes (`publicKey || credentialId`). Supplying this avoids an indexer
-    ///     lookup during signature collection. May be `nil` when the manager
-    ///     should resolve the key data on demand.
+    ///   - keyData: The secp256r1 public key plus credential id bytes
+    ///     (`publicKey || credentialId`), as the on-chain signer stores it. Required:
+    ///     a signer with `nil` key data throws ``SmartAccountValidationException/InvalidInput``
+    ///     before any prompt, because context-rule resolution needs the key.
     ///   - transports: Optional WebAuthn transport hints (`internal`, `hybrid`,
     ///     `usb`, `ble`, `nfc`) propagated into the ``WebAuthnAllowCredential`` passed
     ///     to the WebAuthn provider when ``credentialIdBytes`` is non-nil.

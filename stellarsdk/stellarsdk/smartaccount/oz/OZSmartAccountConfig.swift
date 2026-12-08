@@ -107,8 +107,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
 
     /// Optional relayer endpoint URL for fee sponsoring.
     ///
-    /// When set, enables gasless transactions by submitting through a fee-bump relayer.
-    /// Allows users with empty wallets to transact.
+    /// When set, the relayer pays the fees, so users with empty wallets can transact.
     public let relayerUrl: String?
 
     /// Optional indexer endpoint URL for credential-to-contract mapping.

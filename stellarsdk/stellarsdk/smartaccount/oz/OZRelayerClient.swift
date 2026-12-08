@@ -27,7 +27,7 @@ public enum OZRelayerErrorCodes {
 
 /// Response from the relayer service.
 ///
-/// The relayer wraps user transactions with fee bumps and submits them to Stellar,
+/// The relayer submits transactions to Stellar and pays their fees,
 /// enabling gasless onboarding for accounts with no XLM balance.
 ///
 /// - `success`: `true` when the relayer accepted the transaction.
@@ -183,9 +183,8 @@ public struct OZRelayerResponse: Decodable, Equatable, Hashable, Sendable {
 
 /// Client for submitting transactions to an OpenZeppelin Smart Account relayer.
 ///
-/// The relayer wraps user transactions with fee bumps and submits them to Stellar,
-/// supplying the transaction fee on behalf of the user. Two submission modes are
-/// supported:
+/// The relayer submits transactions to Stellar, supplying the transaction fee on
+/// behalf of the user. Two submission modes are supported:
 ///
 /// 1. **Host function + auth entries** via `send(hostFunction:authEntries:)`: the
 ///    relayer assembles the full transaction from the supplied components.
@@ -314,7 +313,7 @@ public class OZRelayerClient: @unchecked Sendable {
     /// Submits a transaction using a host function and authorization entries.
     ///
     /// The relayer constructs the full transaction from the supplied components,
-    /// wraps it with a fee bump, and submits it to the Stellar network. As with all
+    /// pays its fee, and submits it to the Stellar network. As with all
     /// submission methods on this client, every failure mode (including pre-request
     /// XDR encoding errors) surfaces in the returned `OZRelayerResponse` rather than
     /// being thrown — see the class documentation.
