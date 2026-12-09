@@ -157,21 +157,22 @@ extension OZManagerHelpers {
         }
     }
 
-    /// Refuses the shared default deployer on the envelope route. The submitting entry
-    /// points call it before their first prompt and request, and the pipelines again after
-    /// the first simulation with `sourceAccountAuth` from the simulated entries.
-    func requireNotSharedDeployerSource(
+    /// Refuses a sign-only deployer (``OZSmartAccountConfig/signOnlyDeployerName(_:)``) on the
+    /// envelope route. The submitting entry points call it before their first prompt and
+    /// request, and the pipelines again after the first simulation with `sourceAccountAuth`
+    /// from the simulated entries.
+    func requireNotSignOnlyDeployerSource(
         deployer: KeyPair,
         forceMethod: OZSubmissionMethod?,
         sourceAccountAuth: Bool = false
     ) async throws {
-        if try await OZSmartAccountConfig.isSharedDeployerOnEnvelopeRoute(
+        if let name = try await kit.config.signOnlyDeployerOnEnvelopeRoute(
             deployer,
             method: resolveSubmissionMethod(forceMethod: forceMethod),
             relayerConfigured: kit.relayerClient != nil,
             sourceAccountAuth: sourceAccountAuth
         ) {
-            throw sharedDeployerSourceRefusal(accountId: deployer.accountId)
+            throw signOnlyDeployerSourceRefusal(name: name)
         }
     }
 
@@ -194,12 +195,12 @@ extension OZManagerHelpers {
     }
 
     /// The entry-point form of
-    /// ``requireNotSharedDeployerSource(deployer:forceMethod:sourceAccountAuth:)`` for the
+    /// ``requireNotSignOnlyDeployerSource(deployer:forceMethod:sourceAccountAuth:)`` for the
     /// methods that prompt or read before the common pipeline. The pipeline's input checks
     /// run first, so an input error wins over the refusal: the selected signers, or without
     /// them the passkey credential of the single-passkey pipeline. A cancelled caller ends
     /// with `CancellationError`, as the public methods do.
-    func requireNotSharedDeployerSource(
+    func requireNotSignOnlyDeployerSource(
         forceMethod: OZSubmissionMethod?,
         selectedSigners: [OZSelectedSigner]
     ) async throws {
@@ -208,17 +209,17 @@ extension OZManagerHelpers {
                 _ = try requirePasskeyCredential(kit.requireConnected())
             }
             _ = try await kit.multiSignerManager.validateSignerSet(selectedSigners: selectedSigners)
-            try await requireNotSharedDeployerSource(deployer: kit.getDeployer(), forceMethod: forceMethod)
+            try await requireNotSignOnlyDeployerSource(deployer: kit.getDeployer(), forceMethod: forceMethod)
         } catch {
             try Task.checkCancellation()
             throw error
         }
     }
 
-    /// The refusal of the shared default deployer as a transaction source or fee payer.
-    func sharedDeployerSourceRefusal(accountId: String) -> SmartAccountTransactionException.SubmissionFailed {
+    /// The refusal of the sign-only deployer `name` as a transaction source or fee payer.
+    func signOnlyDeployerSourceRefusal(name: String) -> SmartAccountTransactionException.SubmissionFailed {
         return SmartAccountTransactionException.submissionFailed(
-            reason: "The shared default deployer \(accountId) must never be a transaction source or fee payer because its signing key is public. Use a relayer (the relayer or channel account sources and pays) or configure a dedicated `deployerKeypair` you control for this path."
+            reason: "Refusing to source a transaction from \(name). It is sign-only: it may sign authorization entries, but must never be a transaction source or fee payer. Use a relayer (the relayer or channel account sources and pays) or configure a dedicated `deployerKeypair` with a secret key you control for this path."
         )
     }
 

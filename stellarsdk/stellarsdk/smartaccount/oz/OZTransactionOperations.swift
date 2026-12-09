@@ -147,7 +147,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   ``SmartAccountTransactionException`` for simulation, signing, or submission failures;
     ///   ``WebAuthnException`` for biometric-authentication failures.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func transfer(
         tokenContract: String,
         recipient: String,
@@ -172,7 +172,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         } else {
             try requireContractAddress(tokenContract, fieldName: "tokenContract")
             try OZTransactionOperations.requireAmountFormatAndSign(amount)
-            try await requireNotSharedDeployerSource(forceMethod: forceMethod, selectedSigners: [])
+            try await requireNotSignOnlyDeployerSource(forceMethod: forceMethod, selectedSigners: [])
             resolvedDecimals = try await fetchTokenDecimals(tokenContract: tokenContract)
         }
         let baseUnits = try OZTransactionOperations.amountToBaseUnits(amount, decimals: resolvedDecimals)
@@ -258,7 +258,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func contractCall(
         target: String,
         targetFn: String,
@@ -303,7 +303,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   this call, or an `upgrade` call with a refused hash or operator, and when the
     ///   simulation returns an `Address` or `AddressV2` entry for another address.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func adminContractCall(
         target: String,
         targetFn: String,
@@ -368,7 +368,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func executeAndSubmit(
         target: String,
         targetFn: String,
@@ -446,7 +446,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func submit(
         hostFunction: HostFunctionXDR,
         auth: [SorobanAuthorizationEntryXDR],
@@ -484,7 +484,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         let connected = try kit.requireConnected()
         let credentialId = try requirePasskeyCredential(connected)
         let deployer = try await kit.getDeployer()
-        try await requireNotSharedDeployerSource(deployer: deployer, forceMethod: forceMethod)
+        try await requireNotSignOnlyDeployerSource(deployer: deployer, forceMethod: forceMethod)
 
         let initialOperation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
@@ -500,7 +500,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             failureMessagePrefix: "Simulation error: "
         )
         let simulatedAuthEntries = simulation.sorobanAuth ?? []
-        try await requireNotSharedDeployerSource(
+        try await requireNotSignOnlyDeployerSource(
             deployer: deployer,
             forceMethod: forceMethod,
             sourceAccountAuth: hasSourceAccountAuth(simulatedAuthEntries)
@@ -1591,8 +1591,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         // Sign the envelope unless we're forwarding to the relayer in Mode 1.
         // RPC submission and Mode 2 both require a signed envelope.
         if !useRelayer || hasSourceAuth {
-            if try await OZSmartAccountConfig.isSharedDeployer(signer) {
-                throw sharedDeployerSourceRefusal(accountId: signer.accountId)
+            if let name = try await kit.config.signOnlyDeployerName(signer) {
+                throw signOnlyDeployerSourceRefusal(name: name)
             }
             do {
                 try transaction.sign(

@@ -143,20 +143,22 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
     private func buildPipelineHarness(
         relayer: OZRelayerClient? = nil,
         deployerOverride: KeyPair? = nil,
+        deployerSigner: OZDeployerSigner? = nil,
         useUpgradedAuth: Bool = true,
         authDigestSchemes: [String: OZAuthDigestScheme] = [:],
         acceptedWasmHashes: [String]? = nil,
         network: Network = .testnet
     ) async throws -> PipelineHarness {
         let provider = RecordingWebAuthnProvider()
-        let deployer = try deployerOverride ?? deterministicDeployer()
+        let deployer = try deployerSigner.map { try KeyPair(accountId: $0.address) } ?? deployerOverride ?? deterministicDeployer()
         let storage = OZInMemoryStorageAdapter()
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: network.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
-            deployerKeypair: deployer,
+            deployerKeypair: deployerSigner == nil ? deployer : nil,
+            deployerSigner: deployerSigner,
             webauthnProvider: provider,
             storage: storage,
             useUpgradedAuth: useUpgradedAuth,
@@ -169,7 +171,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
             sorobanServer: liveServer,
             relayerClient: relayer
         )
-        kit.configuredDeployer = deployer
+        kit.configuredDeployer = deployerSigner == nil ? deployer : nil
         kit.setConnectedState(
             credentialId: credentialIdB64Url,
             contractId: contractA
@@ -5204,16 +5206,17 @@ extension OZTransactionOperationsPipelineTests {
     func test_fundWallet_relayerConfigured_submitsThroughRpcUnlessTheRelayerIsForced() async throws {
         let sourceEntry = try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB, targetFn: "transfer")
         let methods: [OZSubmissionMethod?] = [nil, .rpc, .relayer]
-        // The temporary account sources and signs, so the shared default deployer funds as well.
-        let deployers = [try deterministicDeployer(), try await OZSmartAccountConfig.createDefaultDeployer()]
+        // The temporary account sources and signs, so every sign-only deployer funds as well.
+        let deployers: [(keypair: KeyPair?, signer: OZDeployerSigner?)] = [(try deterministicDeployer(), nil)]
+            + (try await signOnlyDeployerRows()).map { ($0.keypair, $0.signer) }
         let cases = deployers.flatMap { deployer in methods.map { (deployer, $0) } }
         for (deployer, forceMethod) in cases {
-            let label = "forceMethod \(String(describing: forceMethod)), deployer \(deployer.accountId)"
             script = MockSorobanServerScript()
             MockSorobanServer.activate(script: script)
             let relayer = try OZRelayerClient(relayerUrl: "https://relayer.example.com", urlSession: makeMockedURLSession())
             defer { relayer.close() }
-            let h = try await buildPipelineHarness(relayer: relayer, deployerOverride: deployer)
+            let h = try await buildPipelineHarness(relayer: relayer, deployerOverride: deployer.keypair, deployerSigner: deployer.signer)
+            let label = "forceMethod \(String(describing: forceMethod)), deployer \(h.deployer.accountId)"
             try enqueueFundingTransfer(h, transferAuth: [sourceEntry])
             try enqueueSubmission(h, passkeys: 0)
             let activeScript = script!
@@ -5369,13 +5372,17 @@ extension OZTransactionOperationsPipelineTests {
     }
 
     func test_submit_relayerRoute_anyDeployer_needsNoDeployerAccount() async throws {
-        let deployers = [try deterministicDeployer(), try await OZSmartAccountConfig.createDefaultDeployer()]
-        for deployer in deployers {
+        let signer = OZRecordingDeployerSigner(keyPair: try KeyPair.generateRandomKeyPair())
+        let rows: [(keypair: KeyPair?, signer: OZDeployerSigner?)] = [
+            (try deterministicDeployer(), nil), (try await OZSmartAccountConfig.createDefaultDeployer(), nil),
+            (nil, signer), (try KeyPair(accountId: try KeyPair.generateRandomKeyPair().accountId), nil)]
+        for row in rows {
             script = MockSorobanServerScript()
             MockSorobanServer.activate(script: script)
-            let label = "deployer \(deployer.accountId)"
             let capture = try OZSubmissionCapture(route: .relayerHostFunction, script: script)
-            let h = try await buildPipelineHarness(relayer: capture.relayer, deployerOverride: deployer)
+            let h = try await buildPipelineHarness(relayer: capture.relayer, deployerOverride: row.keypair, deployerSigner: row.signer)
+            let deployer = h.deployer
+            let label = "deployer \(deployer.accountId)"
             let accountKey = try scriptMissingAccount(deployer)
             script.enqueueSimulate(authEntries: [try benignWalletEntry(nonce: 7)])
             try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 2000)
@@ -5391,31 +5398,59 @@ extension OZTransactionOperationsPipelineTests {
             XCTAssertEqual(reSimulation.txSeqNum, 1, label)
             XCTAssertEqual(try capture.submittedAuthEntries(script: script).count, 1, label)
         }
+        XCTAssertTrue(signer.calls.isEmpty)
     }
 
-    func test_submit_sharedDeployer_simulatedSourceAccountEntry_isRefusedBeforeSigning() async throws {
+    /// The sign-only deployers of the envelope route refusals: the shared default keypair, a
+    /// `deployerSigner`, and a keypair without a secret key, with the name the refusal gives.
+    private func signOnlyDeployerRows() async throws -> [(keypair: KeyPair?, signer: OZRecordingDeployerSigner?, name: String)] {
         let shared = try await OZSmartAccountConfig.createDefaultDeployer()
-        let capture = try OZSubmissionCapture(route: .relayerEnvelope, script: script)
-        let h = try await buildPipelineHarness(relayer: capture.relayer, deployerOverride: shared)
-        let accountKey = try scriptMissingAccount(shared)
-        script.enqueueSimulate(authEntries: [
-            try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB),
-            try benignWalletEntry(nonce: 7)
-        ])
-        try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 2000)
-        try enqueueSubmission(h)
+        let signer = OZRecordingDeployerSigner(keyPair: try KeyPair.generateRandomKeyPair())
+        let publicOnly = try KeyPair(accountId: try KeyPair.generateRandomKeyPair().accountId)
+        return [(shared, nil, "the shared default deployer \(shared.accountId)"),
+                (nil, signer, "the `deployerSigner` deployer \(signer.address)"),
+                (publicOnly, nil, "the deployer \(publicOnly.accountId) without a secret key")]
+    }
 
-        do {
-            _ = try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
-            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
-        } catch let error as SmartAccountTransactionException.SubmissionFailed {
-            XCTAssertEqual(error.code.code, 5003)
-            XCTAssertEqual(error.message, OZPipelineFixtures.sharedDeployerRefusal(shared.accountId))
+    /// A relayer envelope route found in the simulation is refused before any authorization
+    /// prompt; `addNewPasskeySigner` has registered its passkey by then.
+    func test_submit_signOnlyDeployer_simulatedSourceAccountEntry_isRefusedBeforeSigning() async throws {
+        for row in try await signOnlyDeployerRows() {
+            for registers in [false, true] {
+                let label = "\(row.name), addNewPasskeySigner \(registers)"
+                script = MockSorobanServerScript()
+                MockSorobanServer.activate(script: script)
+                let capture = try OZSubmissionCapture(route: .relayerEnvelope, script: script)
+                let h = try await buildPipelineHarness(relayer: capture.relayer, deployerOverride: row.keypair, deployerSigner: row.signer)
+                let accountKey = try scriptMissingAccount(h.deployer)
+                script.enqueueSimulate(authEntries: [
+                    try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB),
+                    try benignWalletEntry(nonce: 7)
+                ])
+                try script.setWalletInstanceResponse(contractId: contractA, latestLedger: 2000)
+                try enqueueSubmission(h)
+
+                do {
+                    if registers {
+                        h.provider.enqueueRegister(registrationResult(credentialId: Data([7, 7])))
+                        let rules = OZContextRuleManager(kit: h.kit)
+                        _ = try await OZSignerManager(kit: h.kit, contextRuleParser: rules).addNewPasskeySigner(contextRuleId: 0, userName: "erin")
+                    } else {
+                        _ = try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
+                    }
+                    XCTFail("\(label): expected SmartAccountTransactionException.SubmissionFailed")
+                } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                    XCTAssertEqual(error.code.code, 5003, label)
+                    XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name), label)
+                }
+                XCTAssertEqual(h.provider.registerCalls.count, registers ? 1 : 0, label)
+                XCTAssertEqual(h.provider.authenticateCalls.count, 0, label)
+                XCTAssertEqual(script.simulateCallCount, 1, label)
+                XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0, label)
+                XCTAssertEqual(script.sendCallCount, 0, label)
+                XCTAssertEqual(row.signer?.calls.count ?? 0, 0, label)
+            }
         }
-        XCTAssertEqual(h.provider.authenticateCalls.count, 0)
-        XCTAssertEqual(script.simulateCallCount, 1)
-        XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0)
-        XCTAssertEqual(script.sendCallCount, 0)
     }
 
     func test_submit_customDeployerOnTheEnvelopeRoute_sourcesAndSignsTheEnvelope_orRefusesAMissingAccount() async throws {
@@ -5460,38 +5495,41 @@ extension OZTransactionOperationsPipelineTests {
         }
     }
 
-    /// The last guard before signing: an envelope signer that is the shared default deployer is
-    /// refused even when a caller reaches the submission step directly.
-    func test_submitMultiSignerTransaction_sharedDeployerSigner_isRefusedBeforeSend() async throws {
-        let shared = try await OZSmartAccountConfig.createDefaultDeployer()
-        let h = try await buildPipelineHarness(deployerOverride: shared)
-        script.enqueueSimulate(authEntries: [])
-        let hostFunction = try noopHostFunction()
-        let transaction = try Transaction(
-            sourceAccount: try Account(accountId: shared.accountId, sequenceNumber: 1),
-            operations: [InvokeHostFunctionOperation(hostFunction: hostFunction, auth: [])],
-            memo: Memo.none,
-            maxOperationFee: StellarProtocolConstants.MIN_BASE_FEE
-        )
-        let response = await h.kit.sorobanServer.simulateTransaction(simulateTxRequest: SimulateTransactionRequest(transaction: transaction))
-        guard case .success(let simulation) = response else {
-            return XCTFail("the scripted simulation must succeed")
-        }
-
-        do {
-            _ = try await h.txOps.submitMultiSignerTransaction(
-                hostFunction: hostFunction,
-                signedAuthEntries: [],
-                signedTransaction: transaction,
-                simulation: simulation,
-                forceMethod: .rpc
+    /// The last guard before signing: a sign-only envelope signer is refused even when a caller
+    /// reaches the submission step directly.
+    func test_submitMultiSignerTransaction_signOnlyDeployerSigner_isRefusedBeforeSend() async throws {
+        for row in try await signOnlyDeployerRows() {
+            script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            let h = try await buildPipelineHarness(deployerOverride: row.keypair, deployerSigner: row.signer)
+            script.enqueueSimulate(authEntries: [])
+            let hostFunction = try noopHostFunction()
+            let transaction = try Transaction(
+                sourceAccount: try Account(accountId: h.deployer.accountId, sequenceNumber: 1),
+                operations: [InvokeHostFunctionOperation(hostFunction: hostFunction, auth: [])],
+                memo: Memo.none,
+                maxOperationFee: StellarProtocolConstants.MIN_BASE_FEE
             )
-            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
-        } catch let error as SmartAccountTransactionException.SubmissionFailed {
-            XCTAssertEqual(error.message, OZPipelineFixtures.sharedDeployerRefusal(shared.accountId))
+            let response = await h.kit.sorobanServer.simulateTransaction(simulateTxRequest: SimulateTransactionRequest(transaction: transaction))
+            guard case .success(let simulation) = response else {
+                return XCTFail("the scripted simulation must succeed")
+            }
+
+            do {
+                _ = try await h.txOps.submitMultiSignerTransaction(
+                    hostFunction: hostFunction,
+                    signedAuthEntries: [],
+                    signedTransaction: transaction,
+                    simulation: simulation,
+                    forceMethod: .rpc
+                )
+                XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name))
+            }
+            XCTAssertTrue(try TransactionEnvelopeXDR(xdr: transaction.encodedEnvelope()).txSignatures.isEmpty)
+            XCTAssertEqual(script.sendCallCount, 0)
         }
-        XCTAssertTrue(try TransactionEnvelopeXDR(xdr: transaction.encodedEnvelope()).txSignatures.isEmpty)
-        XCTAssertEqual(script.sendCallCount, 0)
     }
 }
 
@@ -5573,7 +5611,7 @@ extension OZTransactionOperationsPipelineTests {
             XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
         } catch let error as SmartAccountTransactionException.SubmissionFailed {
             XCTAssertEqual(error.code.code, 5003)
-            XCTAssertEqual(error.message, OZPipelineFixtures.sharedDeployerRefusal(shared.accountId))
+            XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal("the shared default deployer \(shared.accountId)"))
         }
         XCTAssertEqual(h.provider.authenticateCalls.count, 0)
         XCTAssertEqual(script.sendCallCount, 0)

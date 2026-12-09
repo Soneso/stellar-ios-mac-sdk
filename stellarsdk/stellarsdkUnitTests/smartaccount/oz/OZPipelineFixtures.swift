@@ -725,6 +725,55 @@ final class OZRecordingWalletAdapter: OZExternalWalletAdapter, @unchecked Sendab
     }
 }
 
+/// A deployer signer for `address`, by default the address of `keyPair`, that records every
+/// call. Without a `respond` override it returns the signature of `keyPair` over SHA-256 of
+/// the preimage.
+final class OZRecordingDeployerSigner: OZDeployerSigner, @unchecked Sendable {
+
+    let keyPair: KeyPair
+    let address: String
+    private let lock = NSLock()
+    private var _calls: [(preimageXdr: String, options: OZSignAuthEntryOptions)] = []
+    private var _respond: (@Sendable (String) async throws -> OZSignAuthEntryResult)?
+
+    init(keyPair: KeyPair, address: String? = nil) {
+        self.keyPair = keyPair
+        self.address = address ?? keyPair.accountId
+    }
+
+    /// Every call, in call order.
+    var calls: [(preimageXdr: String, options: OZSignAuthEntryOptions)] {
+        lock.lock(); defer { lock.unlock() }
+        return _calls
+    }
+
+    /// Replaces the answer to the following calls; `nil` restores the signature of `keyPair`.
+    var respond: (@Sendable (String) async throws -> OZSignAuthEntryResult)? {
+        get { lock.lock(); defer { lock.unlock() }; return _respond }
+        set { lock.lock(); defer { lock.unlock() }; _respond = newValue }
+    }
+
+    /// The base64 signature of `signer` over SHA-256 of the decoded `preimageXdr`.
+    static func signature(of signer: KeyPair, preimageXdr: String) -> String {
+        let preimage = Data(base64Encoded: preimageXdr) ?? Data()
+        return Data(signer.sign([UInt8](preimage.sha256Hash))).base64EncodedString()
+    }
+
+    func signAuthEntry(preimageXdr: String, options: OZSignAuthEntryOptions) async throws -> OZSignAuthEntryResult {
+        let respond: (@Sendable (String) async throws -> OZSignAuthEntryResult)? = {
+            lock.lock(); defer { lock.unlock() }
+            _calls.append((preimageXdr, options))
+            return _respond
+        }()
+        if let respond {
+            return try await respond(preimageXdr)
+        }
+        return OZSignAuthEntryResult(
+            signedAuthEntry: OZRecordingDeployerSigner.signature(of: keyPair, preimageXdr: preimageXdr),
+            signerAddress: address)
+    }
+}
+
 extension OZPipelineFixtures {
 
     /// An auth entry of the smart account `wallet` with `nonce` whose root invocation calls
@@ -831,9 +880,10 @@ extension OZPipelineFixtures {
     static let mismatchedAdminHostFunctionMessage =
         "The admin authorization root does not match the transaction host function."
 
-    /// The refusal of the shared default deployer `accountId` as a transaction source.
-    static func sharedDeployerRefusal(_ accountId: String) -> String {
-        return "Transaction submission failed: The shared default deployer \(accountId) must never be a transaction source or fee payer because its signing key is public. Use a relayer (the relayer or channel account sources and pays) or configure a dedicated `deployerKeypair` you control for this path."
+    /// The refusal of the sign-only deployer that refusal texts name `name` as a transaction
+    /// source.
+    static func signOnlyDeployerRefusal(_ name: String) -> String {
+        return "Transaction submission failed: Refusing to source a transaction from \(name). It is sign-only: it may sign authorization entries, but must never be a transaction source or fee payer. Use a relayer (the relayer or channel account sources and pays) or configure a dedicated `deployerKeypair` with a secret key you control for this path."
     }
 
     /// The refusal of an envelope whose fee-paying deployer `accountId` does not exist.

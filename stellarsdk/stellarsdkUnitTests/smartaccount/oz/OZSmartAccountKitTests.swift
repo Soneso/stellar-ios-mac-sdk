@@ -464,6 +464,20 @@ final class OZSmartAccountKitTests: XCTestCase {
         XCTAssertEqual(deployer.accountId, configuredDeployer.accountId)
     }
 
+    func testGetDeployer_withDeployerSigner_returnsCachedKeyPairWithoutSecret() async throws {
+        let signer = OZRecordingDeployerSigner(keyPair: try KeyPair.generateRandomKeyPair())
+        let config = try OZSmartAccountConfig(rpcUrl: validRpcUrl, networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash, webauthnVerifierAddress: validVerifier, deployerSigner: signer)
+        let kit = OZSmartAccountKit.create(config: config)
+
+        let first = try await kit.getDeployer()
+        let second = try await kit.getDeployer()
+        XCTAssertEqual(first.accountId, signer.address)
+        XCTAssertNil(first.privateKey)
+        XCTAssertTrue(first === second)
+        XCTAssertTrue(signer.calls.isEmpty)
+    }
+
     // ========================================================================
     // MARK: - Additional kit invariants (factory, transitions,
     // close-releases, identity preservation, concurrency, memory)

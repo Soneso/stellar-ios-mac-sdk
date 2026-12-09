@@ -2306,14 +2306,16 @@ extension OZMultiSignerManagerTests {
         signatureExpirationLedgers: Int = StellarProtocolConstants.ledgersPerHour,
         externalWallet: OZExternalWalletAdapter? = nil,
         useUpgradedAuthForWalletSigners: Bool = true,
-        acceptedWasmHashes: [String]? = nil
+        acceptedWasmHashes: [String]? = nil,
+        deployerSigner: OZDeployerSigner? = nil
     ) throws -> (MockOZSmartAccountKit, OZMultiSignerManager) {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
             accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: pipelineContractId,
-            deployerKeypair: deployer,
+            deployerKeypair: deployerSigner == nil ? deployer : nil,
+            deployerSigner: deployerSigner,
             signatureExpirationLedgers: signatureExpirationLedgers,
             webauthnProvider: provider,
             externalWallet: externalWallet,
@@ -4191,14 +4193,16 @@ extension OZMultiSignerManagerTests {
         script: MockSorobanServerScript,
         ed25519Adapter: OZRecordingEd25519Adapter? = nil,
         walletAdapter: OZRecordingWalletAdapter? = nil,
-        acceptedWasmHashes: [String]? = nil
+        acceptedWasmHashes: [String]? = nil,
+        deployerSigner: OZDeployerSigner? = nil
     ) throws -> (MockOZSmartAccountKit, OZMultiSignerManager, KeyPair) {
-        let deployer = try KeyPair.generateRandomKeyPair()
+        let deployer = try deployerSigner.map { try KeyPair(accountId: $0.address) } ?? KeyPair.generateRandomKeyPair()
         let (kit, manager) = try scriptedKit(
             script: script,
             deployer: deployer,
             externalWallet: walletAdapter,
-            acceptedWasmHashes: acceptedWasmHashes
+            acceptedWasmHashes: acceptedWasmHashes,
+            deployerSigner: deployerSigner
         )
         kit.externalSignersOverride = OZExternalSignerManager(
             networkPassphrase: Network.testnet.passphrase,
@@ -5055,14 +5059,16 @@ extension OZMultiSignerManagerTests {
 
 extension OZMultiSignerManagerTests {
 
-    /// A kit with one Ed25519 signer on `script`, `deployer` when given, and the selected signer.
+    /// A kit with one Ed25519 signer on `script`, `deployer` or `deployerSigner` when given, and
+    /// the selected signer.
     private func deployerKit(
         script: MockSorobanServerScript,
         relayer: OZRelayerClient?,
-        deployer: KeyPair? = nil
+        deployer: KeyPair? = nil,
+        deployerSigner: OZDeployerSigner? = nil
     ) throws -> (manager: OZMultiSignerManager, deployer: KeyPair, signer: OZSelectedSigner, adapter: OZRecordingEd25519Adapter) {
         let adapter = try OZRecordingEd25519Adapter()
-        let (kit, manager, generated) = try digestKit(script: script, ed25519Adapter: adapter)
+        let (kit, manager, generated) = try digestKit(script: script, ed25519Adapter: adapter, deployerSigner: deployerSigner)
         kit.relayerClient = relayer
         if let deployer { kit.configuredDeployer = deployer }
         return (manager, deployer ?? generated, .ed25519(verifierAddress: pipelineTargetContract, publicKey: adapter.publicKey), adapter)
@@ -5115,38 +5121,47 @@ extension OZMultiSignerManagerTests {
         }
     }
 
-    func test_submitWithMultipleSigners_sharedDeployer_simulatedSourceAccountEntry_isRefusedBeforeSigning() async throws {
-        let script = activatedScript()
+    func test_submitWithMultipleSigners_signOnlyDeployer_simulatedSourceAccountEntry_isRefusedBeforeSigning() async throws {
         defer {
             MockSorobanServer.deactivate()
             MockURLProtocol.reset()
         }
         let shared = try await OZSmartAccountConfig.createDefaultDeployer()
-        let capture = try OZSubmissionCapture(route: .relayerEnvelope, script: script)
-        let k = try deployerKit(script: script, relayer: capture.relayer, deployer: shared)
-        let accountKey = try scriptMissingAccount(shared, script: script)
-        script.enqueueSimulate(authEntries: [
-            try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: pipelineTargetContract),
-            try benignWalletEntry(nonce: 7)
-        ])
-        try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
-        enqueueSubmission(script)
+        let signer = OZRecordingDeployerSigner(keyPair: try KeyPair.generateRandomKeyPair())
+        let publicOnly = try KeyPair(accountId: try KeyPair.generateRandomKeyPair().accountId)
+        let rows: [(keypair: KeyPair?, signer: OZDeployerSigner?, name: String)] = [
+            (shared, nil, "the shared default deployer \(shared.accountId)"),
+            (nil, signer, "the `deployerSigner` deployer \(signer.address)"),
+            (publicOnly, nil, "the deployer \(publicOnly.accountId) without a secret key")]
+        for row in rows {
+            let script = activatedScript()
+            let capture = try OZSubmissionCapture(route: .relayerEnvelope, script: script)
+            let k = try deployerKit(script: script, relayer: capture.relayer, deployer: row.keypair, deployerSigner: row.signer)
+            let accountKey = try scriptMissingAccount(k.deployer, script: script)
+            script.enqueueSimulate(authEntries: [
+                try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: pipelineTargetContract),
+                try benignWalletEntry(nonce: 7)
+            ])
+            try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+            enqueueSubmission(script)
 
-        do {
-            _ = try await k.manager.submitWithMultipleSigners(
-                hostFunction: try digestHostFunction(),
-                selectedSigners: [k.signer],
-                resolveContextRuleIds: { _, _ in [0] }
-            )
-            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
-        } catch let error as SmartAccountTransactionException.SubmissionFailed {
-            XCTAssertEqual(error.code.code, 5003)
-            XCTAssertEqual(error.message, OZPipelineFixtures.sharedDeployerRefusal(shared.accountId))
+            do {
+                _ = try await k.manager.submitWithMultipleSigners(
+                    hostFunction: try digestHostFunction(),
+                    selectedSigners: [k.signer],
+                    resolveContextRuleIds: { _, _ in [0] }
+                )
+                XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertEqual(error.code.code, 5003, row.name)
+                XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name))
+            }
+            XCTAssertEqual(k.adapter.digests.count, 0, row.name)
+            XCTAssertEqual(script.simulateCallCount, 1, row.name)
+            XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0, row.name)
+            XCTAssertEqual(script.sendCallCount, 0, row.name)
         }
-        XCTAssertEqual(k.adapter.digests.count, 0)
-        XCTAssertEqual(script.simulateCallCount, 1)
-        XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0)
-        XCTAssertEqual(script.sendCallCount, 0)
+        XCTAssertTrue(signer.calls.isEmpty)
     }
 
     func test_submitWithMultipleSigners_customDeployerOnTheEnvelopeRoute_sourcesAndSignsTheEnvelope_orRefusesAMissingAccount() async throws {

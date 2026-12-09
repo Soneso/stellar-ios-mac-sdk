@@ -879,6 +879,69 @@ final class OZSmartAccountConfigTests: XCTestCase {
         XCTAssertEqual(config1, config2)
     }
 
+    // MARK: - Deployer signer
+
+    /// The config and its builder refuse a signer beside a keypair and a signer address that is
+    /// not an account, naming the kind of address and never echoing a secret seed.
+    func test_deployerSigner_invalidConfigurationsAreRefusedThroughInitAndBuilder() throws {
+        let keypair = try KeyPair.generateRandomKeyPair()
+        let seed = try XCTUnwrap(keypair.secretSeed)
+        let muxed = "MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVAAAAAAAAAAAAAJLK"
+        let muxedContract = "WA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAAAAAAAAAPCIA6IG"
+        let requirement = "Invalid configuration: deployerSigner.address must be an account (G...) address"
+        let rows: [(address: String, keypair: KeyPair?, message: String)] = [
+            (keypair.accountId, keypair, "Invalid configuration: deployerKeypair and deployerSigner are mutually exclusive; set only one"),
+            (muxed, nil, "\(requirement), got a muxed account (M...) address: \(muxed)"),
+            (validVerifier, nil, "\(requirement), got a contract (C...) address: \(validVerifier)"),
+            (muxedContract, nil, "\(requirement), got a muxed contract (W...) address: \(muxedContract)"),
+            (seed, nil, "\(requirement), got: a secret seed (S...)")
+        ]
+        for row in rows {
+            let signer = OZRecordingDeployerSigner(keyPair: keypair, address: row.address)
+            let builds: [(String, () throws -> OZSmartAccountConfig)] = [
+                ("init", { try OZSmartAccountConfig(rpcUrl: self.validRpcUrl, networkPassphrase: self.validPassphrase,
+                    accountWasmHash: self.validWasmHash, webauthnVerifierAddress: self.validVerifier,
+                    deployerKeypair: row.keypair, deployerSigner: signer) }),
+                ("builder", { try OZSmartAccountConfig.builder(rpcUrl: self.validRpcUrl, networkPassphrase: self.validPassphrase,
+                    accountWasmHash: self.validWasmHash, webauthnVerifierAddress: self.validVerifier)
+                    .deployerKeypair(row.keypair).deployerSigner(signer).build() })
+            ]
+            for (entry, build) in builds {
+                XCTAssertThrowsError(try build(), "\(entry), \(row.message)") { error in
+                    let message = (error as? SmartAccountConfigurationException.InvalidConfig)?.message
+                    XCTAssertEqual(message, row.message, entry)
+                    XCTAssertFalse(message?.contains(seed) ?? true, entry)
+                }
+            }
+        }
+    }
+
+    /// The builder carries the signer; configs compare and hash the signer by identity; the
+    /// effective deployer is the signer's address without a secret key.
+    func test_deployerSigner_builderEqualityAndEffectiveDeployer() async throws {
+        let keypair = try KeyPair.generateRandomKeyPair()
+        let signer = OZRecordingDeployerSigner(keyPair: keypair)
+        let built = try OZSmartAccountConfig.builder(rpcUrl: validRpcUrl, networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash, webauthnVerifierAddress: validVerifier).deployerSigner(signer).build()
+        XCTAssertTrue(built.deployerSigner === signer)
+        XCTAssertNil(built.deployerKeypair)
+        let same = try OZSmartAccountConfig(rpcUrl: validRpcUrl, networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash, webauthnVerifierAddress: validVerifier, deployerSigner: signer)
+        XCTAssertEqual(built, same)
+        XCTAssertEqual(built.hashValue, same.hashValue)
+        let other = try OZSmartAccountConfig(rpcUrl: validRpcUrl, networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash, webauthnVerifierAddress: validVerifier,
+            deployerSigner: OZRecordingDeployerSigner(keyPair: keypair))
+        XCTAssertNotEqual(built, other)
+        XCTAssertNotEqual(built.hashValue, other.hashValue)
+        XCTAssertNotEqual(built, try makeValidConfig())
+        XCTAssertNotEqual(built.hashValue, try makeValidConfig().hashValue)
+
+        let deployer = try await built.effectiveDeployer()
+        XCTAssertEqual(deployer.accountId, keypair.accountId)
+        XCTAssertNil(deployer.privateKey)
+    }
+
     /// Configs with two different non-nil storage adapters that are NOT
     /// `OZInMemoryStorageAdapter` must be unequal when they are different instances.
     func test_equality_differentNonInMemoryStorageNotEqual() throws {

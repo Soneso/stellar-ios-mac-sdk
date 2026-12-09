@@ -180,7 +180,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   storage fails; ``SmartAccountTransactionException`` when the on-chain signer
     ///   addition fails.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` when the shared default deployer
-    ///   would source the transaction: on the RPC route before the registration; as a signed
+    ///   or a deployer without a secret key would source the transaction: on the RPC route before the registration; as a signed
     ///   envelope to the relayer before the signing pass, after the registration.
     public func addNewPasskeySigner(
         contextRuleId: UInt32,
@@ -208,7 +208,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
                 details: "No WebAuthnProvider configured. Set webauthnProvider in config before calling addNewPasskeySigner()."
             )
         }
-        try await requireNotSharedDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
+        try await requireNotSignOnlyDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
 
         // why: drawing both the WebAuthn challenge and the user-id from the
         // system CSPRNG with strict error propagation prevents a hardware
@@ -312,7 +312,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   ``SmartAccountWalletException`` for missing connection;
     ///   ``SmartAccountTransactionException`` for submission failures.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func addPasskey(
         contextRuleId: UInt32,
         publicKey: Data,
@@ -388,7 +388,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   connected; ``SmartAccountTransactionException`` for submission
     ///   failures.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func addDelegated(
         contextRuleId: UInt32,
         address: String,
@@ -434,7 +434,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   ``SmartAccountWalletException/NotConnected`` when no wallet is connected;
     ///   ``SmartAccountTransactionException`` for submission failures.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func addEd25519(
         contextRuleId: UInt32,
         verifierAddress: String,
@@ -488,7 +488,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException/NotConnected`` when no wallet is
     ///   connected; ``SmartAccountTransactionException`` for submission failures.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func removeSigner(
         contextRuleId: UInt32,
         signerId: UInt32,
@@ -538,7 +538,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   constructed without a context-rule parser; ``SmartAccountTransactionException``
     ///   for simulation, signing, or submission failures.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///   default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     ///
     /// - Note: The Swift name differs from the underlying contract method to
     ///   distinguish this overload at the call site from the id-based
@@ -567,7 +567,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
-        try await requireNotSharedDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
+        try await requireNotSignOnlyDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
         let ruleScVal = try await parser.getContextRule(contextRuleId: contextRuleId)
         let rule = try parser.parseContextRule(ruleScVal)
 

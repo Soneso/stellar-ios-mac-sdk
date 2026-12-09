@@ -112,7 +112,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///           submission failures;
     ///           ``WebAuthnException`` for biometric-authentication failures.
     ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerTransfer(
         tokenContract: String,
         recipient: String,
@@ -144,7 +144,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         } else {
             try requireContractAddress(tokenContract, fieldName: "tokenContract")
             try OZTransactionOperations.requireAmountFormatAndSign(amount)
-            try await requireNotSharedDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
+            try await requireNotSignOnlyDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
             resolvedDecimals = try await kit.transactionOperations.fetchTokenDecimals(
                 tokenContract: tokenContract
             )
@@ -205,7 +205,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
     ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerContractCall(
         target: String,
         targetFn: String,
@@ -255,7 +255,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///           that differs from this call, or an `upgrade` call with a refused hash or
     ///           operator.
     ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerAdminContractCall(
         target: String,
         targetFn: String,
@@ -335,7 +335,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
     ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerExecuteAndSubmit(
         target: String,
         targetFn: String,
@@ -433,7 +433,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
     ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
-    ///           default deployer would source the transaction, on the RPC or as a signed envelope.
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func submitWithMultipleSigners(
         hostFunction: HostFunctionXDR,
         selectedSigners: [OZSelectedSigner],
@@ -476,12 +476,12 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
             selectedSigners: selectedSigners
         )
 
-        // Step 1: refuse the shared deployer on the envelope route, then run the
+        // Step 1: refuse a sign-only deployer on the envelope route, then run the
         // initial simulation from the placeholder source.
         let deployer = try await kit.getDeployer()
-        try await requireNotSharedDeployerSource(deployer: deployer, forceMethod: forceMethod)
+        try await requireNotSignOnlyDeployerSource(deployer: deployer, forceMethod: forceMethod)
         let simulationResult = try await runInitialSimulation(hostFunction: hostFunction)
-        try await requireNotSharedDeployerSource(
+        try await requireNotSignOnlyDeployerSource(
             deployer: deployer,
             forceMethod: forceMethod,
             sourceAccountAuth: hasSourceAccountAuth(simulationResult.authEntries)

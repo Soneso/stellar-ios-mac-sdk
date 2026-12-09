@@ -75,14 +75,19 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
 
     /// The keypair used for deploying smart account contracts.
     ///
-    /// When `nil`, a deterministic deployer is derived from
-    /// `SHA-256("openzeppelin-smart-account-kit")`. Production apps typically supply a
+    /// When both `deployerKeypair` and `deployerSigner` are nil, the deterministic default
+    /// deployer is used, derived from `SHA-256("openzeppelin-smart-account-kit")`. Production apps typically supply a
     /// custom deployer for attribution and traceability. A custom deployer sources and
     /// pays every transaction submitted through the RPC or as a signed envelope. The
     /// shared default never sources or pays a transaction, because its signing key is
     /// public, so deployments and transactions with it need a relayer. Neither controls
     /// user wallets.
     public let deployerKeypair: KeyPair?
+
+    /// Signs the deployment authorization entry of the app's own deployer account, whose
+    /// secret key stays outside the app. Deployments and transactions then need a relayer.
+    /// Excludes ``deployerKeypair``.
+    public let deployerSigner: OZDeployerSigner?
 
     /// Session expiry time in milliseconds.
     ///
@@ -232,13 +237,16 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     ///           64-character hex string, for two `authDigestSchemes` keys that differ only in
     ///           case and map to different schemes, and for an `acceptedWasmHashes` list that is
     ///           empty, holds an entry that is not a 64-character hex string, lacks
-    ///           `accountWasmHash`, or holds a hash without a digest scheme.
+    ///           `accountWasmHash`, or holds a hash without a digest scheme; for a
+    ///           `deployerSigner` together with a `deployerKeypair` or with an address that is
+    ///           not an account (G...) address.
     public init(
         rpcUrl: String,
         networkPassphrase: String,
         accountWasmHash: String,
         webauthnVerifierAddress: String,
         deployerKeypair: KeyPair? = nil,
+        deployerSigner: OZDeployerSigner? = nil,
         sessionExpiryMs: Int64 = OZConstants.defaultSessionExpiryMs,
         signatureExpirationLedgers: Int = StellarProtocolConstants.ledgersPerHour,
         timeoutInSeconds: Int = OZConstants.defaultTimeoutSeconds,
@@ -273,6 +281,9 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
             throw SmartAccountConfigurationException.invalidConfig(
                 details: "webauthnVerifierAddress must be a valid contract address (C...), got: \(SecretSeedRedaction.keyPositionText(webauthnVerifierAddress))"
             )
+        }
+        if let deployerSigner {
+            try OZSmartAccountConfig.requireValidDeployerSigner(deployerSigner, deployerKeypair: deployerKeypair)
         }
 
         // why: reject zero and negative values — an expiration ledger of zero or
@@ -309,6 +320,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         self.accountWasmHash = accountWasmHash
         self.webauthnVerifierAddress = webauthnVerifierAddress
         self.deployerKeypair = deployerKeypair
+        self.deployerSigner = deployerSigner
         self.sessionExpiryMs = sessionExpiryMs
         self.signatureExpirationLedgers = signatureExpirationLedgers
         self.timeoutInSeconds = timeoutInSeconds
@@ -380,20 +392,33 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         return method != .relayer || !relayerConfigured || sourceAccountAuth
     }
 
-    /// Whether `deployer` is the shared deployer on the envelope route
+    /// How refusal texts name `deployer` when it signs authorization entries but never sources
+    /// or pays a transaction, or `nil` when it may: the deployer of ``deployerSigner``, the
+    /// shared default deployer, whose signing key is public, or a keypair without a secret key.
+    internal func signOnlyDeployerName(_ deployer: KeyPair) async throws -> String? {
+        if let deployerSigner, deployerSigner.address == deployer.accountId {
+            return "the `deployerSigner` deployer \(deployer.accountId)"
+        }
+        if try await OZSmartAccountConfig.isSharedDeployer(deployer) {
+            return "the shared default deployer \(deployer.accountId)"
+        }
+        return deployer.privateKey == nil ? "the deployer \(deployer.accountId) without a secret key" : nil
+    }
+
+    /// ``signOnlyDeployerName(_:)`` of `deployer` on the envelope route
     /// (``isEnvelopeRoute(method:relayerConfigured:sourceAccountAuth:)``), where it would
-    /// source and pay a deployment or a transaction.
-    internal static func isSharedDeployerOnEnvelopeRoute(
+    /// source and pay a deployment or a transaction; `nil` on every other route.
+    internal func signOnlyDeployerOnEnvelopeRoute(
         _ deployer: KeyPair,
         method: OZSubmissionMethod,
         relayerConfigured: Bool,
         sourceAccountAuth: Bool = false
-    ) async throws -> Bool {
-        guard isEnvelopeRoute(method: method, relayerConfigured: relayerConfigured,
-                              sourceAccountAuth: sourceAccountAuth) else {
-            return false
+    ) async throws -> String? {
+        guard OZSmartAccountConfig.isEnvelopeRoute(method: method, relayerConfigured: relayerConfigured,
+                                                   sourceAccountAuth: sourceAccountAuth) else {
+            return nil
         }
-        return try await isSharedDeployer(deployer)
+        return try await signOnlyDeployerName(deployer)
     }
 
     /// Creates a builder for constructing `OZSmartAccountConfig` with a fluent API.
@@ -426,13 +451,17 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// Async because creating the default deployer involves cryptographic operations
     /// (SHA-256 hashing and Ed25519 seed derivation).
     ///
-    /// - Returns: The configured deployer or the default deterministic deployer.
+    /// - Returns: The configured deployer, the keypair of ``deployerSigner``'s address, which
+    ///   holds no secret key, or the default deterministic deployer.
     /// - Throws: `SmartAccountConfigurationException.InvalidConfig` if default deployer creation
     ///           fails.
     public func effectiveDeployer() async throws -> KeyPair {
         try Task.checkCancellation()
         if let configured = deployerKeypair {
             return configured
+        }
+        if let deployerSigner {
+            return try KeyPair(accountId: deployerSigner.address)
         }
         return try await OZSmartAccountConfig.createDefaultDeployer()
     }
@@ -453,6 +482,32 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     }
 
     // MARK: - Private helpers
+
+    /// Refuses `deployerSigner` together with `deployerKeypair`, and a signer address that is
+    /// not an account (G...) address, naming its kind; a secret seed is never echoed.
+    private static func requireValidDeployerSigner(
+        _ deployerSigner: OZDeployerSigner,
+        deployerKeypair: KeyPair?
+    ) throws {
+        if deployerKeypair != nil {
+            throw SmartAccountConfigurationException.invalidConfig(
+                details: "deployerKeypair and deployerSigner are mutually exclusive; set only one"
+            )
+        }
+        let address = deployerSigner.address
+        if address.isValidEd25519PublicKey() {
+            return
+        }
+        let requirement = "deployerSigner.address must be an account (G...) address"
+        if let kind = ContractAddressGuard.kindName(ofStrKey: address) {
+            throw SmartAccountConfigurationException.invalidConfig(
+                details: "\(requirement), got \(kind) address: \(address)"
+            )
+        }
+        throw SmartAccountConfigurationException.invalidConfig(
+            details: "\(requirement), got: \(SecretSeedRedaction.keyPositionText(address))"
+        )
+    }
 
     /// Merges `configured` with lowercase keys over the built-in table.
     ///
@@ -586,6 +641,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         private let webauthnVerifierAddress: String
 
         private var _deployerKeypair: KeyPair? = nil
+        private var _deployerSigner: OZDeployerSigner? = nil
         private var _sessionExpiryMs: Int64 = OZConstants.defaultSessionExpiryMs
         private var _signatureExpirationLedgers: Int = StellarProtocolConstants.ledgersPerHour
         private var _timeoutInSeconds: Int = OZConstants.defaultTimeoutSeconds
@@ -623,11 +679,22 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
 
         /// Sets the deployer keypair.
         ///
-        /// - Parameter value: The deployer keypair (`nil` to use the default).
+        /// - Parameter value: The deployer keypair (`nil` without a `deployerSigner` uses the default).
         /// - Returns: `self` for chaining.
         @discardableResult
         public func deployerKeypair(_ value: KeyPair?) -> Builder {
             _deployerKeypair = value
+            return self
+        }
+
+        /// Sets the signer of the app's own deployer account. See
+        /// ``OZSmartAccountConfig/deployerSigner``.
+        ///
+        /// - Parameter value: The deployer signer (`nil` to deploy without one).
+        /// - Returns: `self` for chaining.
+        @discardableResult
+        public func deployerSigner(_ value: OZDeployerSigner?) -> Builder {
+            _deployerSigner = value
             return self
         }
 
@@ -812,6 +879,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
                 accountWasmHash: accountWasmHash,
                 webauthnVerifierAddress: webauthnVerifierAddress,
                 deployerKeypair: _deployerKeypair,
+                deployerSigner: _deployerSigner,
                 sessionExpiryMs: _sessionExpiryMs,
                 signatureExpirationLedgers: _signatureExpirationLedgers,
                 timeoutInSeconds: _timeoutInSeconds,
@@ -838,8 +906,8 @@ extension OZSmartAccountConfig: Equatable {
 
     /// Two configurations are equal when every field compares equal.
     ///
-    /// `KeyPair` and the protocol-typed `storage`, `webauthnProvider`, and
-    /// `externalWallet` fields use reference / instance equality where applicable.
+    /// `KeyPair` and the protocol-typed `storage`, `webauthnProvider`, `externalWallet`, and
+    /// `deployerSigner` fields use reference / instance equality where applicable.
     /// `OZInMemoryStorageAdapter` overrides equality so all instances of that class
     /// compare equal, which lets two default-constructed configs round-trip through
     /// equality without surprises. `defaultPolicies` values compare by their
@@ -877,6 +945,9 @@ extension OZSmartAccountConfig: Equatable {
         if !externalEd25519AdaptersEqual(lhs.externalEd25519Adapter, rhs.externalEd25519Adapter) {
             return false
         }
+        if lhs.deployerSigner.map(ObjectIdentifier.init) != rhs.deployerSigner.map(ObjectIdentifier.init) {
+            return false
+        }
         if !policiesEqual(lhs.defaultPolicies, rhs.defaultPolicies) {
             return false
         }
@@ -912,6 +983,9 @@ extension OZSmartAccountConfig: Equatable {
         }
         if let adapter = externalEd25519Adapter {
             hasher.combine(ObjectIdentifier(adapter as AnyObject))
+        }
+        if let deployerSigner {
+            hasher.combine(ObjectIdentifier(deployerSigner))
         }
         // why: iterate keys in sorted order so byte-equal policy maps hash
         // identically regardless of dictionary iteration order.

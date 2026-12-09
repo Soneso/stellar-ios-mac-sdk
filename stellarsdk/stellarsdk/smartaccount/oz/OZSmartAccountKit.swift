@@ -522,7 +522,9 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// - Returns: The keypair used to deploy smart-account contracts. A custom deployer
     ///   sources and pays every transaction submitted through the RPC or as a signed
     ///   envelope; the shared default signs only the deployment authorization entry and
-    ///   requires a relayer for every deployment and transaction.
+    ///   requires a relayer for every deployment and transaction. With
+    ///   ``OZSmartAccountConfig/deployerSigner`` it is the keypair of the signer's address,
+    ///   which holds no secret key.
     /// - Throws: ``SmartAccountConfigurationException/InvalidConfig`` when default deployer derivation fails.
     public func getDeployer() async throws -> KeyPair {
         try Task.checkCancellation()

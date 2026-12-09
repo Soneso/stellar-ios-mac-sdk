@@ -194,10 +194,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
         if let deployer = configuredDeployer {
             return deployer
         }
-        if let configured = config.deployerKeypair {
-            return configured
-        }
-        return try await OZSmartAccountConfig.createDefaultDeployer()
+        return try await config.effectiveDeployer()
     }
 
     func requireConnected() throws -> ConnectedState {

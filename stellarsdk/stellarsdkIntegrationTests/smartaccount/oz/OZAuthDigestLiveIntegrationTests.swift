@@ -32,11 +32,12 @@ import XCTest
 ///
 /// The 0.7 regression runs cases A to D on wallets of the stellar-accounts 0.7.0 build. The
 /// smoke test runs a deployment and a transfer through the Soneso relayer proxy and two lookups
-/// on the Mercury indexer.
+/// on the Mercury indexer. The deployer-signer case deploys through the relayer proxy from a
+/// fixed testnet deployer whose `deployerSigner` signs in the test process.
 ///
 /// The passkey of case A is a CryptoKit P-256 key behind ``SoftwareP256WebAuthnProvider``; the
 /// in-memory signer registry of the kit holds the Ed25519 keys and the delegate account. Every
-/// key is generated at run time and never printed; the `RESULT` lines name the case, the wallet
+/// other key is generated at run time and never printed; the `RESULT` lines name the case, the wallet
 /// and the transaction hash or the error.
 final class OZAuthDigestLiveIntegrationTests: XCTestCase {
 
@@ -108,6 +109,32 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
             let connected = try await kit.walletOperations.connectToContract(contractId: created.contractId)
             XCTAssertEqual(connected.contractId, created.contractId)
             result("shared-relayer-deploy", v080, created.contractId, hash: created.transactionHash)
+            await kit.close()
+        } catch {
+            await kit.close()
+            throw error
+        }
+    }
+
+    func testDeployerSigner_createsWalletThroughRelayer() async throws {
+        let deployer = try KeyPair(seed: Seed(bytes: [UInt8](Data("soneso-smart-account-deployer-signer-test".utf8).sha256Hash)))
+        XCTAssertEqual(deployer.accountId, "GDQPJLYUUOATPPYMSLTSTVVW4N3XV73CDY3YH4EPFC34I5EISQYWT5PS")
+        let rpc = SorobanServer(endpoint: rpcUrl)
+        if case .failure = await rpc.getAccount(accountId: deployer.accountId) {
+            try await fundTestAccountAndAwaitVisibility(accountId: deployer.accountId, rpc: rpc)
+        }
+        let signer = LocalDeployerSigner(keyPair: deployer)
+        let kit = OZSmartAccountKit.create(config: try OZSmartAccountConfig(
+            rpcUrl: rpcUrl, networkPassphrase: network.passphrase,
+            accountWasmHash: v080.wasmHash, webauthnVerifierAddress: webauthnVerifier,
+            deployerSigner: signer, relayerUrl: relayerUrl, webauthnProvider: SoftwareP256WebAuthnProvider()))
+        do {
+            let created = try await kit.walletOperations.createWallet(userName: "Deployer signer", autoSubmit: true)
+            XCTAssertFalse(try XCTUnwrap(created.transactionHash).isEmpty)
+            XCTAssertNotNil(created.relayerPayload)
+            _ = try await kit.transactionOperations.waitForContractVisibleToRpc(contractId: created.contractId)
+            XCTAssertEqual(kit.contractId, created.contractId)
+            result("deployer-signer-relayer-deploy", v080, created.contractId, hash: created.transactionHash)
             await kit.close()
         } catch {
             await kit.close()
@@ -657,6 +684,24 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         } catch {
             await kit.close()
             throw error
+        }
+    }
+
+    /// A deployer signer that signs with a keypair held in the test process.
+    private final class LocalDeployerSigner: OZDeployerSigner, @unchecked Sendable {
+        let address: String
+        private let keyPair: KeyPair
+
+        init(keyPair: KeyPair) {
+            self.keyPair = keyPair
+            self.address = keyPair.accountId
+        }
+
+        func signAuthEntry(preimageXdr: String, options: OZSignAuthEntryOptions) async throws -> OZSignAuthEntryResult {
+            let preimage = try XCTUnwrap(Data(base64Encoded: preimageXdr))
+            return OZSignAuthEntryResult(
+                signedAuthEntry: Data(keyPair.sign([UInt8](preimage.sha256Hash))).base64EncodedString(),
+                signerAddress: address)
         }
     }
 
