@@ -338,24 +338,11 @@ final class OZConstructorPoliciesTests: XCTestCase {
         XCTAssertEqual(provider.registerCalls.count, 0)
     }
 
-    func test_createWallet_usesConfigDefaultWhenNoOverride() async throws {
-        // No per-call policies -> the invalid config default is used -> throws
-        // before the ceremony.
-        let provider = RecordingWebAuthnProvider()
-        let kit = MockOZSmartAccountKit(
-            config: try buildConfig(
-                provider: provider,
-                defaultPolicies: try policies(OZConstants.maxPolicies + 1)
-            )
-        )
-        let walletOps = OZWalletOperations(kit: kit)
-        do {
-            _ = try await walletOps.createWallet()
-            XCTFail("expected SmartAccountValidationException.InvalidInput")
-        } catch is SmartAccountValidationException.InvalidInput {
-            // expected
+    func test_invalidConfigDefaultPolicies_throwAtConfigConstruction() throws {
+        // An invalid default is refused when the config is built, so no call can use it.
+        XCTAssertThrowsError(try buildConfig(defaultPolicies: try policies(OZConstants.maxPolicies + 1))) { error in
+            XCTAssertTrue(error is SmartAccountConfigurationException.InvalidConfig)
         }
-        XCTAssertEqual(provider.registerCalls.count, 0)
     }
 
     func test_deployPendingCredential_invalidPolicies_throwsBeforeCredentialLookup() async throws {
@@ -373,39 +360,6 @@ final class OZConstructorPoliciesTests: XCTestCase {
         } catch is SmartAccountValidationException.InvalidInput {
             // expected
         }
-    }
-
-    func test_createWallet_perCallOverridesInvalidConfigDefault() async throws {
-        // A valid per-call override supersedes an invalid config default:
-        // validation passes, the ceremony runs, and the deploy encodes the
-        // override (an empty map) rather than the config default.
-        let provider = RecordingWebAuthnProvider()
-        let deployer = try deterministicDeployer()
-        let config = try buildConfig(
-            provider: provider,
-            deployer: deployer,
-            defaultPolicies: try policies(OZConstants.maxPolicies + 1)
-        )
-        let kit = pipelineKit(config: config, deployer: deployer)
-
-        let credentialIdBytes = try Data(base64URLEncoded: credentialIdB64Url)
-        provider.enqueueRegister(registrationResult(credentialId: credentialIdBytes))
-        enqueueDeployerAccount(deployer: deployer)
-        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
-
-        let walletOps = OZWalletOperations(kit: kit)
-        let result = try await walletOps.createWallet(
-            autoSubmit: false,
-            policies: [:]
-        )
-
-        XCTAssertEqual(provider.registerCalls.count, 1,
-                       "a valid per-call override must supersede the invalid config default")
-        let policiesArg = try constructorPoliciesScVal(
-            signedTransactionXdr: XCTUnwrap(result.signedTransactionXdr)
-        )
-        assertSameXdrBytes(policiesArg, .map([]),
-                           "an explicit empty map must deploy with no policies")
     }
 
     // ========================================================================

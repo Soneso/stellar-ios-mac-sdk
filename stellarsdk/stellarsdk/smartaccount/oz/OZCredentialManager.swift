@@ -117,12 +117,13 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///
     /// ## Validation
     ///
-    /// - `publicKey` must be exactly ``SmartAccountConstants/secp256r1PublicKeySize`` bytes (uncompressed secp256r1).
-    /// - `credentialId` must not be empty.
+    /// - `publicKey` must be an uncompressed secp256r1 point on the curve:
+    ///   ``SmartAccountConstants/secp256r1PublicKeySize`` bytes starting with `0x04`.
+    /// - `credentialId` must be base64url; the record is stored under its unpadded form.
     /// - `credentialId` must be unique (no existing credential may share the identifier).
     ///
     /// - Parameters:
-    ///   - credentialId: Base64URL-encoded credential identifier (must be unique and non-empty).
+    ///   - credentialId: Base64URL-encoded credential identifier (must be unique).
     ///   - publicKey: Uncompressed secp256r1 public key (`secp256r1PublicKeySize` bytes).
     ///   - contractId: Smart account contract address (`C…` strkey).
     ///   - nickname: Optional user-friendly display name.
@@ -171,26 +172,15 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         backedUp: Bool?,
         checkCancellation: Bool
     ) async throws -> OZStoredCredential {
-        if publicKey.count != SmartAccountConstants.secp256r1PublicKeySize {
-            throw SmartAccountValidationException.invalidInput(
-                field: "publicKey",
-                reason: "Expected \(SmartAccountConstants.secp256r1PublicKeySize) bytes, got \(publicKey.count)"
-            )
-        }
-        if credentialId.isEmpty {
-            throw SmartAccountValidationException.invalidInput(
-                field: "credentialId",
-                reason: "Credential ID cannot be empty"
-            )
-        }
+        try SmartAccountUtils.requireValidPublicKey(publicKey)
+        let id = try OZCredentialId.canonical(credentialId)
 
-        let existing = try await storage.get(credentialId: credentialId)
-        if existing != nil {
-            throw SmartAccountCredentialException.alreadyExists(credentialId: credentialId)
+        if try await findRecord(id).record != nil {
+            throw SmartAccountCredentialException.alreadyExists(credentialId: id)
         }
 
         let credential = OZStoredCredential(
-            credentialId: credentialId,
+            credentialId: id,
             publicKey: publicKey,
             contractId: contractId,
             deploymentStatus: .pending,
@@ -204,32 +194,25 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
 
         // A completed ceremony must be saved even if its caller is cancelled.
         if checkCancellation { try Task.checkCancellation() }
-        do {
-            try await storage.save(credential: credential)
-        } catch let error as SmartAccountCredentialException {
-            throw error
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.writeFailed(key: credentialId, cause: error)
-        }
-
+        try await writing(id) { try await storage.save(credential: credential) }
         return credential
     }
 
-    /// Saves a credential directly to storage with looser validation than
-    /// ``createPendingCredential(credentialId:publicKey:contractId:nickname:transports:deviceType:backedUp:)``.
+    /// Saves a pending credential directly to storage.
     ///
-    /// Unlike the create path this method does not check for duplicates, does
-    /// not capture deployment-time WebAuthn metadata (`transports`,
-    /// `deviceType`, `backedUp`), and persists `isPrimary = false`. A `nil`
-    /// `contractId` is stored as the empty string to mirror the on-chain
-    /// "not yet derived" sentinel used by other call sites.
+    /// Unlike
+    /// ``createPendingCredential(credentialId:publicKey:contractId:nickname:transports:deviceType:backedUp:)``
+    /// this method replaces an existing record of the credential, unless that record holds
+    /// this device's verification of its wallet (status ``OZCredentialDeploymentStatus/deployed``).
+    /// It does not capture deployment-time WebAuthn metadata (`transports`, `deviceType`,
+    /// `backedUp`) and persists `isPrimary = false`. A `nil` `contractId` is stored as the
+    /// empty string, which reads as no contract.
     ///
     /// ## Validation
     ///
-    /// - `credentialId` must not be empty.
-    /// - `publicKey` must be exactly ``SmartAccountConstants/secp256r1PublicKeySize`` bytes.
+    /// - `credentialId` must be base64url; the record is stored under its unpadded form.
+    /// - `publicKey` must be an uncompressed secp256r1 point on the curve:
+    ///   ``SmartAccountConstants/secp256r1PublicKeySize`` bytes starting with `0x04`.
     ///
     /// - Parameters:
     ///   - credentialId: Base64URL-encoded credential identifier.
@@ -239,6 +222,9 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     /// - Returns: The persisted ``OZStoredCredential``.
     /// - Throws:
     ///   - ``SmartAccountValidationException/InvalidInput`` when validation fails.
+    ///   - ``SmartAccountCredentialException/AlreadyExists`` when the stored record of the
+    ///     credential holds this device's verification of its wallet.
+    ///   - ``SmartAccountStorageException/ReadFailed`` when reading the existing record fails.
     ///   - ``SmartAccountStorageException/WriteFailed`` when persistence fails.
     public func saveCredential(
         credentialId: String,
@@ -257,21 +243,20 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         nickname: String?,
         contractId: String?
     ) async throws -> OZStoredCredential {
-        if credentialId.isEmpty {
-            throw SmartAccountValidationException.invalidInput(
-                field: "credentialId",
-                reason: "Credential ID cannot be empty"
+        let id = try OZCredentialId.canonical(credentialId)
+        try SmartAccountUtils.requireValidPublicKey(publicKey)
+
+        let found = try await findRecord(id)
+        if found.record?.holdsApproval == true {
+            throw SmartAccountCredentialException.AlreadyExists(
+                message: "Credential \(id) holds this device's verification of its wallet; saveCredential does not replace it"
             )
         }
-        if publicKey.count != SmartAccountConstants.secp256r1PublicKeySize {
-            throw SmartAccountValidationException.invalidInput(
-                field: "publicKey",
-                reason: "Expected \(SmartAccountConstants.secp256r1PublicKeySize) bytes, got \(publicKey.count)"
-            )
-        }
+        // The existence read can cancel before the save begins.
+        try Task.checkCancellation()
 
         let credential = OZStoredCredential(
-            credentialId: credentialId,
+            credentialId: id,
             publicKey: publicKey,
             contractId: contractId ?? "",
             deploymentStatus: .pending,
@@ -279,15 +264,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
             nickname: nickname,
             isPrimary: false
         )
-
-        do {
-            try await storage.save(credential: credential)
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.writeFailed(key: credentialId, cause: error)
-        }
-
+        try await saveRecord(credential, replacing: found)
         return credential
     }
 
@@ -307,10 +284,13 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     /// sweep needs a binary answer, not a failure mode. The credential remains
     /// in storage in any non-deployed outcome.
     ///
-    /// - Parameter credentialId: Identifier of the credential to sync.
+    /// - Parameter credentialId: Identifier of the credential to sync, in any base64url
+    ///   spelling.
     /// - Returns: `true` when the contract is deployed and the credential was
     ///   removed from local storage, otherwise `false`.
     /// - Throws:
+    ///   - ``SmartAccountValidationException/InvalidInput`` when `credentialId` is empty or
+    ///     not base64url.
     ///   - ``SmartAccountCredentialException/NotFound`` when no credential with the supplied
     ///     identifier exists in storage.
     ///   - ``SmartAccountStorageException/ReadFailed`` when reading the credential fails.
@@ -322,16 +302,10 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     }
 
     private func performSync(credentialId: String) async throws -> Bool {
-        let credential: OZStoredCredential?
-        do {
-            credential = try await storage.get(credentialId: credentialId)
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.readFailed(key: credentialId, cause: error)
-        }
-        guard let credential = credential else {
-            throw SmartAccountCredentialException.notFound(credentialId: credentialId)
+        let id = try OZCredentialId.canonical(credentialId)
+        let found = try await findRecord(id)
+        guard let credential = found.record else {
+            throw SmartAccountCredentialException.notFound(credentialId: id)
         }
 
         guard let contractAddress = credential.contractId, !contractAddress.isEmpty else {
@@ -351,7 +325,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
             // A completed lookup can cancel before local cleanup begins.
             try Task.checkCancellation()
             do {
-                try await storage.delete(credentialId: credentialId)
+                try await removeRecord(found)
             } catch {
                 // why: storage failures during the post-confirmation cleanup
                 // are surfaced as "not deployed" so the credential stays in
@@ -365,7 +339,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
             // why: the on-chain check is non-fatal — any RPC failure maps to
             // "not yet deployed" so a sweep continues across every credential.
             // Emit credentialSyncFailed so listeners can react without catching.
-            kit.events.emit(.credentialSyncFailed(credentialId: credentialId, error: rpcError))
+            kit.events.emit(.credentialSyncFailed(credentialId: id, error: rpcError))
             return false
         }
     }
@@ -387,14 +361,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     }
 
     private func performSyncAll() async throws -> OZSyncResult {
-        let all: [OZStoredCredential]
-        do {
-            all = try await storage.getAll()
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.readFailed(key: "all", cause: error)
-        }
+        let all = try await reading("all") { try await storage.getAll() }
 
         var deployed = 0
         var pending = 0
@@ -438,8 +405,11 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     /// On successful deletion the manager emits a
     /// ``OZSmartAccountEvent/credentialDeleted(credentialId:)`` event.
     ///
-    /// - Parameter credentialId: Identifier of the credential to delete.
+    /// - Parameter credentialId: Identifier of the credential to delete, in any base64url
+    ///   spelling.
     /// - Throws:
+    ///   - ``SmartAccountValidationException/InvalidInput`` when `credentialId` is empty or
+    ///     not base64url.
     ///   - ``SmartAccountCredentialException/NotFound`` when no credential with the supplied
     ///     identifier exists in storage.
     ///   - ``SmartAccountCredentialException/Invalid`` when the credential is already
@@ -453,43 +423,34 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     }
 
     private func performDeleteCredential(credentialId: String) async throws {
-        let credential: OZStoredCredential?
-        do {
-            credential = try await storage.get(credentialId: credentialId)
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.readFailed(key: credentialId, cause: error)
-        }
-        guard credential != nil else {
-            throw SmartAccountCredentialException.notFound(credentialId: credentialId)
+        let id = try OZCredentialId.canonical(credentialId)
+        let found = try await findRecord(id)
+        guard found.record != nil else {
+            throw SmartAccountCredentialException.notFound(credentialId: id)
         }
 
-        let isDeployed = try await sync(credentialId: credentialId)
+        let isDeployed = try await sync(credentialId: id)
         if isDeployed {
             throw SmartAccountCredentialException.invalid(
                 reason: "Cannot delete a deployed credential. The wallet exists on-chain."
             )
         }
 
-        do {
-            try await storage.delete(credentialId: credentialId)
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.writeFailed(key: credentialId, cause: error)
-        }
-
-        kit.events.emit(.credentialDeleted(credentialId: credentialId))
+        try await removeRecord(found)
+        kit.events.emit(.credentialDeleted(credentialId: id))
     }
 
     // MARK: - Public API: Query
 
     /// Retrieves a stored credential by its identifier.
     ///
-    /// - Parameter credentialId: Identifier of the credential to look up.
+    /// - Parameter credentialId: Identifier of the credential to look up, in any base64url
+    ///   spelling.
     /// - Returns: The ``OZStoredCredential`` when present, otherwise `nil`.
-    /// - Throws: ``SmartAccountStorageException/ReadFailed`` when reading fails.
+    /// - Throws:
+    ///   - ``SmartAccountValidationException/InvalidInput`` when `credentialId` is empty or
+    ///     not base64url.
+    ///   - ``SmartAccountStorageException/ReadFailed`` when reading fails.
     public func getCredential(credentialId: String) async throws -> OZStoredCredential? {
         return try await endingCancelledCallAsCancellation {
             try await performGetCredential(credentialId: credentialId)
@@ -497,13 +458,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     }
 
     private func performGetCredential(credentialId: String) async throws -> OZStoredCredential? {
-        do {
-            return try await storage.get(credentialId: credentialId)
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.readFailed(key: credentialId, cause: error)
-        }
+        return try await findRecord(OZCredentialId.canonical(credentialId)).record
     }
 
     /// Retrieves every credential associated with the supplied contract address.
@@ -518,12 +473,8 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     }
 
     private func performGetCredentialsByContract(contractId: String) async throws -> [OZStoredCredential] {
-        do {
-            return try await storage.getByContract(contractId: contractId)
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.readFailed(key: "contract:\(SecretSeedRedaction.keyPositionText(contractId))", cause: error)
+        return try await reading("contract:\(SecretSeedRedaction.keyPositionText(contractId))") {
+            try await storage.getByContract(contractId: contractId)
         }
     }
 
@@ -539,13 +490,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     }
 
     private func performGetAllCredentials() async throws -> [OZStoredCredential] {
-        do {
-            return try await storage.getAll()
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.readFailed(key: "all", cause: error)
-        }
+        return try await reading("all") { try await storage.getAll() }
     }
 
     /// Retrieves every credential associated with the kit's currently
@@ -573,12 +518,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         return try await getCredentialsByContract(contractId: state.contractId)
     }
 
-    /// Retrieves every credential whose deployment status is pending or failed.
+    /// Retrieves every credential whose deployment status is pending, failed or occupied.
     ///
-    /// Returned credentials have not been confirmed on-chain and may need
+    /// Returned credentials have no wallet this device verified and may need
     /// attention (retry, sync, or delete).
     ///
-    /// - Returns: Credentials with status `.pending` or `.failed` (empty when
+    /// - Returns: Credentials with status `.pending`, `.failed` or `.occupied` (empty when
     ///   none match).
     /// - Throws: ``SmartAccountStorageException/ReadFailed`` when reading fails.
     public func getPendingCredentials() async throws -> [OZStoredCredential] {
@@ -588,19 +533,10 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     }
 
     private func performGetPendingCredentials() async throws -> [OZStoredCredential] {
-        let all: [OZStoredCredential]
-        do {
-            all = try await storage.getAll()
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.readFailed(key: "all", cause: error)
-        }
+        let all = try await reading("all") { try await storage.getAll() }
 
-        return all.filter { credential in
-            credential.deploymentStatus == .pending ||
-                credential.deploymentStatus == .failed
-        }
+        let unverified: Set<OZCredentialDeploymentStatus> = [.pending, .failed, .occupied]
+        return all.filter { unverified.contains($0.deploymentStatus) }
     }
 
     // MARK: - Public API: Update
@@ -614,10 +550,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     /// a new credential as a side effect.
     ///
     /// - Parameters:
-    ///   - credentialId: Identifier of the credential to update.
+    ///   - credentialId: Identifier of the credential to update, in any base64url spelling.
     ///   - nickname: New nickname, or `nil` to leave the existing nickname
     ///     unchanged.
     /// - Throws:
+    ///   - ``SmartAccountValidationException/InvalidInput`` when `credentialId` is empty or
+    ///     not base64url.
     ///   - ``SmartAccountCredentialException/NotFound`` when the credential does not exist.
     ///   - ``SmartAccountStorageException/WriteFailed`` when the update fails.
     public func updateNickname(credentialId: String, nickname: String?) async throws {
@@ -668,25 +606,8 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///   - ``SmartAccountCredentialException/NotFound`` when the credential does not exist.
     ///   - ``SmartAccountStorageException/WriteFailed`` when the update fails.
     internal func markDeploymentFailed(credentialId: String, error: String) async throws {
-        let existing = try await storage.get(credentialId: credentialId)
-        guard existing != nil else {
-            throw SmartAccountCredentialException.notFound(credentialId: credentialId)
-        }
-
-        let update = OZStoredCredentialUpdate(
-            deploymentStatus: .failed,
-            deploymentError: error
-        )
-
-        do {
-            try await storage.update(credentialId: credentialId, updates: update)
-        } catch let error as SmartAccountCredentialException {
-            throw error
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.writeFailed(key: credentialId, cause: error)
-        }
+        let found = try await findRecord(OZCredentialId.canonical(credentialId))
+        try await updateRecord(found, OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: error))
     }
 
     /// Updates a credential with the supplied partial changes.
@@ -704,22 +625,10 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         credentialId: String,
         updates: OZStoredCredentialUpdate
     ) async throws {
-        let existing = try await storage.get(credentialId: credentialId)
-        guard existing != nil else {
-            throw SmartAccountCredentialException.notFound(credentialId: credentialId)
-        }
-
+        let found = try await findRecord(OZCredentialId.canonical(credentialId))
         // The existence read can cancel before the update begins.
         try Task.checkCancellation()
-        do {
-            try await storage.update(credentialId: credentialId, updates: updates)
-        } catch let error as SmartAccountCredentialException {
-            throw error
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.writeFailed(key: credentialId, cause: error)
-        }
+        try await updateRecord(found, updates)
     }
 
     /// Updates the `lastUsedAt` timestamp on a credential to the current
@@ -750,9 +659,9 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///   - ``SmartAccountCredentialException/NotFound`` when the credential does not exist.
     ///   - ``SmartAccountStorageException/WriteFailed`` when the final promotion update fails.
     internal func setPrimary(credentialId: String) async throws {
-        let credential = try await storage.get(credentialId: credentialId)
-        guard let credential = credential else {
-            throw SmartAccountCredentialException.notFound(credentialId: credentialId)
+        let found = try await findRecord(OZCredentialId.canonical(credentialId))
+        guard let credential = found.record else {
+            throw SmartAccountCredentialException.notFound(credentialId: found.id)
         }
 
         let siblings: [OZStoredCredential]
@@ -762,7 +671,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
             siblings = try await storage.getAll()
         }
 
-        for sibling in siblings where sibling.isPrimary && sibling.credentialId != credentialId {
+        for sibling in siblings where sibling.isPrimary && !found.storedKeys.contains(sibling.credentialId) {
             try Task.checkCancellation()
             do {
                 try await storage.update(
@@ -778,16 +687,115 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
             }
         }
 
-        let update = OZStoredCredentialUpdate(isPrimary: true)
         try Task.checkCancellation()
+        try await updateRecord(found, OZStoredCredentialUpdate(isPrimary: true))
+    }
+
+    // MARK: - Record storage
+
+    /// The stored record of one credential and the storage keys that hold a record of it.
+    private struct FoundRecord {
+
+        /// The canonical credential ID.
+        let id: String
+
+        /// The record; with records under both spellings, the one that holds an approval,
+        /// otherwise the one under the canonical ID.
+        let record: OZStoredCredential?
+
+        /// The canonical ID and the padded spelling, each when a record sits under it.
+        let storedKeys: [String]
+    }
+
+    /// Reads the record of the canonical ID `id`, also under its padded spelling.
+    private func findRecord(_ id: String) async throws -> FoundRecord {
+        let canonicalRecord = try await reading(id) { try await storage.get(credentialId: id) }
+        let paddedId = OZCredentialId.paddedSpelling(of: id)
+        guard paddedId != id,
+              let paddedRecord = try await reading(paddedId, { try await storage.get(credentialId: paddedId) }) else {
+            return FoundRecord(id: id, record: canonicalRecord, storedKeys: canonicalRecord == nil ? [] : [id])
+        }
+        guard let canonicalRecord else {
+            return FoundRecord(id: id, record: paddedRecord, storedKeys: [paddedId])
+        }
+        let winner = paddedRecord.holdsApproval && !canonicalRecord.holdsApproval ? paddedRecord : canonicalRecord
+        return FoundRecord(id: id, record: winner, storedKeys: [id, paddedId])
+    }
+
+    /// Saves `record`, whose ID is the canonical one, and removes the padded spelling.
+    private func saveRecord(_ record: OZStoredCredential, replacing found: FoundRecord) async throws {
+        try await writing(found.id) { try await storage.save(credential: record) }
+        for key in found.storedKeys where key != found.id {
+            try await writing(key) { try await storage.delete(credentialId: key) }
+        }
+    }
+
+    /// Applies `updates` to the found record; a record found under the padded spelling
+    /// moves to the canonical ID.
+    private func updateRecord(_ found: FoundRecord, _ updates: OZStoredCredentialUpdate) async throws {
+        guard let record = found.record else {
+            throw SmartAccountCredentialException.notFound(credentialId: found.id)
+        }
+        if found.storedKeys == [found.id] {
+            try await writing(found.id) { try await storage.update(credentialId: found.id, updates: updates) }
+        } else {
+            try await saveRecord(record.withCredentialId(found.id).applyUpdate(updates), replacing: found)
+        }
+    }
+
+    /// Deletes every stored record of the credential.
+    private func removeRecord(_ found: FoundRecord) async throws {
+        for key in found.storedKeys {
+            try await writing(key) { try await storage.delete(credentialId: key) }
+        }
+    }
+
+    /// Runs a storage read, wrapping an error that is not a storage error as `ReadFailed`.
+    private func reading<T>(_ key: String, _ read: () async throws -> T) async throws -> T {
         do {
-            try await storage.update(credentialId: credentialId, updates: update)
+            return try await read()
+        } catch let error as SmartAccountStorageException {
+            throw error
+        } catch {
+            throw SmartAccountStorageException.readFailed(key: key, cause: error)
+        }
+    }
+
+    /// Runs a storage write, wrapping an error that is neither a credential nor a storage
+    /// error as `WriteFailed`.
+    private func writing(_ key: String, _ write: () async throws -> Void) async throws {
+        do {
+            try await write()
         } catch let error as SmartAccountCredentialException {
             throw error
         } catch let error as SmartAccountStorageException {
             throw error
         } catch {
-            throw SmartAccountStorageException.writeFailed(key: credentialId, cause: error)
+            throw SmartAccountStorageException.writeFailed(key: key, cause: error)
         }
+    }
+}
+
+private extension OZStoredCredential {
+
+    /// The same record under `credentialId`.
+    func withCredentialId(_ credentialId: String) -> OZStoredCredential {
+        return OZStoredCredential(
+            credentialId: credentialId,
+            publicKey: publicKey,
+            contractId: contractId,
+            deploymentStatus: deploymentStatus,
+            deploymentError: deploymentError,
+            deploymentTransactionHash: deploymentTransactionHash,
+            contextRuleId: contextRuleId,
+            birthWasmHash: birthWasmHash,
+            createdAt: createdAt,
+            lastUsedAt: lastUsedAt,
+            nickname: nickname,
+            isPrimary: isPrimary,
+            transports: transports,
+            deviceType: deviceType,
+            backedUp: backedUp
+        )
     }
 }

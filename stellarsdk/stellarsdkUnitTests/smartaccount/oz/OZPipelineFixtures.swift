@@ -1045,7 +1045,7 @@ struct OZCancellationFixture {
     static let contract = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
     static let target = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
     static let account = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"
-    static let key = Data([4] + Array(repeating: UInt8(1), count: 64))
+    static let key = generatorPointPublicKey()
     let kit: MockOZSmartAccountKit
     let provider = RecordingWebAuthnProvider()
     let server = CancellationLookupServer()
@@ -1384,8 +1384,9 @@ func assertCancelledLastUsedUpdate(multipleSigners: Bool, file: StaticString = #
                 resolveContextRuleIds: { _, _ in [0] })
         }
         XCTAssertEqual(fixture.provider.authenticateCalls.count, 1, file: file, line: line)
-        XCTAssertEqual(postSigningReads.get(), cancelDuringSigning ? 0 : 1, file: file, line: line)
-        if multipleSigners { XCTAssertEqual(reads.get(), cancelDuringSigning ? 0 : 1, file: file, line: line) }
+        // The record lookup reads the canonical ID and its padded spelling.
+        XCTAssertEqual(postSigningReads.get(), cancelDuringSigning ? 0 : 2, file: file, line: line)
+        if multipleSigners { XCTAssertEqual(reads.get(), cancelDuringSigning ? 0 : 2, file: file, line: line) }
         XCTAssertEqual(updates.get(), 0, file: file, line: line)
         let stored = try await fixture.backing.get(credentialId: "Y3JlZA")
         XCTAssertNil(stored?.lastUsedAt, file: file, line: line)

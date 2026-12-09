@@ -82,21 +82,20 @@ public struct WebAuthnAuthenticationResult: Equatable, Hashable, Sendable {
 /// Contains the public key and credential information needed to deploy a smart-account
 /// contract, plus optional metadata about the authenticator and passkey characteristics.
 ///
-/// **Primary path:** providers populate `publicKey` directly with the 65-byte uncompressed
-/// secp256r1 key (`0x04 || X || Y`). Most platform WebAuthn APIs expose the public key via
-/// `getPublicKey()` or equivalent.
+/// **Primary path:** providers populate `publicKey` with the 65-byte uncompressed secp256r1
+/// key (`0x04 || X || Y`) or the P-256 SubjectPublicKeyInfo that most platform WebAuthn APIs
+/// return from `getPublicKey()` or equivalent.
 ///
-/// **Fallback:** if the provider cannot extract the public key directly, supply the raw bytes
-/// in `publicKey` along with `attestationObject`. Pass the result to
-/// `SmartAccountUtils.extractPublicKeyFromRegistration`, which tries direct validation,
-/// authenticator-data parsing, and attestation-object pattern matching in order.
+/// **Fallback:** a provider that has only the attestation object leaves `publicKey` empty.
+/// `SmartAccountUtils.extractPublicKeyFromRegistration` then parses the COSE key in the
+/// attestation object's authenticator data.
 public struct WebAuthnRegistrationResult: Equatable, Hashable, Sendable {
 
     /// WebAuthn credential identifier (raw bytes).
     public let credentialId: Data
 
-    /// Uncompressed secp256r1 public key (65 bytes, starting with `0x04`), or the raw bytes
-    /// returned by the platform WebAuthn API when direct extraction is not possible.
+    /// Uncompressed secp256r1 public key (65 bytes, starting with `0x04`), a P-256
+    /// SubjectPublicKeyInfo, or empty when only `attestationObject` holds the key.
     public let publicKey: Data
 
     /// Raw attestation object from the WebAuthn registration ceremony.

@@ -425,7 +425,7 @@ final class OZUserDefaultsStorageAdapterTests: XCTestCase {
     // Session Expiry / Cross-domain
     // ========================================================================
 
-    func test_expired_session_auto_cleared_on_get_session() async throws {
+    func test_expired_session_is_returned_and_kept() async throws {
         let adapter = try newAdapter()
         let pastMs = Int64(Date().timeIntervalSince1970 * 1000) - 1000
         let expired = OZStoredSession(
@@ -436,11 +436,11 @@ final class OZUserDefaultsStorageAdapterTests: XCTestCase {
         )
         try await adapter.saveSession(expired)
 
+        // The kit clears an expired session itself and emits sessionExpired.
         let first = try await adapter.getSession()
-        XCTAssertNil(first)
-
+        XCTAssertEqual(first, expired)
         let second = try await adapter.getSession()
-        XCTAssertNil(second)
+        XCTAssertEqual(second, expired)
     }
 
     func test_non_expired_session_is_returned() async throws {
@@ -644,6 +644,75 @@ final class OZUserDefaultsStorageAdapterTests: XCTestCase {
             XCTAssertTrue(error.message.contains("a secret seed (S...)"))
         } catch {
             XCTFail("Unexpected error type")
+        }
+    }
+
+    func test_non_string_values_throw_in_single_list_and_session_reads() async throws {
+        let suiteName = uniqueSuiteName()
+        let adapter = try OZUserDefaultsStorageAdapter(suiteName: suiteName)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        try await adapter.save(credential: fullCredential(id: "Y3JlZA"))
+        defaults.set(42, forKey: OZStorageKeys.credentialKeyPrefix + "Y3JlZA")
+        defaults.set(Data([0x01]), forKey: OZStorageKeys.sessionKey)
+
+        for read in [
+            { _ = try await adapter.get(credentialId: "Y3JlZA") },
+            { _ = try await adapter.getAll() },
+            { _ = try await adapter.getByContract(contractId: "CTARGET") },
+            { _ = try await adapter.getSession() },
+        ] as [() async throws -> Void] {
+            do {
+                try await read()
+                XCTFail("expected SmartAccountStorageException.ReadFailed")
+            } catch let error as SmartAccountStorageException.ReadFailed {
+                XCTAssertTrue(error.message.contains("is not a string"))
+            }
+        }
+
+        defaults.set(7, forKey: OZStorageKeys.credentialIndexKey)
+        do {
+            _ = try await adapter.getAll()
+            XCTFail("expected SmartAccountStorageException.ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertTrue(error.message.contains("'\(OZStorageKeys.credentialIndexKey)' is not a string"))
+        }
+    }
+
+    func test_clear_removes_undecodable_entries_without_reading_them() async throws {
+        let suiteName = uniqueSuiteName()
+        let adapter = try OZUserDefaultsStorageAdapter(suiteName: suiteName)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.set("###", forKey: OZStorageKeys.credentialIndexKey)
+        defaults.set(42, forKey: OZStorageKeys.credentialKeyPrefix + "cred-bad")
+        defaults.set("{ corrupt", forKey: OZStorageKeys.credentialKeyPrefix + "cred-unlisted")
+        defaults.set("not-a-session", forKey: OZStorageKeys.sessionKey)
+        defaults.set("kept", forKey: "app_owned_key")
+
+        try await adapter.clear()
+
+        XCTAssertNil(defaults.object(forKey: OZStorageKeys.credentialIndexKey))
+        XCTAssertNil(defaults.object(forKey: OZStorageKeys.credentialKeyPrefix + "cred-bad"))
+        XCTAssertNil(defaults.object(forKey: OZStorageKeys.credentialKeyPrefix + "cred-unlisted"))
+        XCTAssertNil(defaults.object(forKey: OZStorageKeys.sessionKey))
+        XCTAssertEqual(defaults.string(forKey: "app_owned_key"), "kept")
+    }
+
+    func test_connect_fields_and_statuses_round_trip() async throws {
+        let adapter = try newAdapter()
+        for status in OZCredentialDeploymentStatus.allCases {
+            let credential = OZStoredCredential(
+                credentialId: "Y3JlZA",
+                publicKey: testPublicKey(),
+                contractId: "CTARGET",
+                deploymentStatus: status,
+                deploymentTransactionHash: "hash",
+                contextRuleId: 4_000_000_000,
+                birthWasmHash: String(repeating: "ab", count: 32),
+                createdAt: 1_700_000_000_000
+            )
+            try await adapter.save(credential: credential)
+            let loaded = try await adapter.get(credentialId: "Y3JlZA")
+            XCTAssertEqual(loaded, credential)
         }
     }
 

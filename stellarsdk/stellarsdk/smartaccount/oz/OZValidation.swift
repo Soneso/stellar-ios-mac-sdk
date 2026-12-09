@@ -79,6 +79,43 @@ internal func isLocalhostUrl(_ url: String) -> Bool {
     return true
 }
 
+// MARK: - Credential IDs
+
+/// The canonical spelling of WebAuthn credential IDs: unpadded base64url, the form the kit
+/// stores records under and compares.
+internal enum OZCredentialId {
+
+    /// Decodes `credentialId` and re-encodes it as unpadded base64url, so the padded,
+    /// unpadded and standard-alphabet spellings of one credential map to one ID.
+    ///
+    /// - Throws: ``SmartAccountValidationException/InvalidInput`` when `credentialId` is
+    ///   empty or not base64url.
+    static func canonical(_ credentialId: String) throws -> String {
+        if credentialId.isEmpty {
+            throw SmartAccountValidationException.invalidInput(
+                field: "credentialId",
+                reason: "Credential ID cannot be empty"
+            )
+        }
+        do {
+            return try Data(base64URLEncoded: credentialId).base64URLEncodedString()
+        } catch {
+            throw SmartAccountValidationException.invalidInput(
+                field: "credentialId",
+                reason: "Credential ID must be base64url, got: \(credentialId)",
+                cause: error
+            )
+        }
+    }
+
+    /// The `=`-padded spelling of a canonical ID; equal to `canonical` when its length is a
+    /// multiple of four. A record an app saved with a padded ID can sit under this key.
+    static func paddedSpelling(of canonical: String) -> String {
+        let padding = (4 - canonical.count % 4) % 4
+        return canonical + String(repeating: "=", count: padding)
+    }
+}
+
 // MARK: - Function name validation
 
 /// Validates that `targetFn` is non-blank after trimming whitespace.

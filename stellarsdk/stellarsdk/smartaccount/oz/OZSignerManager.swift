@@ -239,8 +239,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         // why: the signer-addition flow requires the canonical uncompressed
         // 65-byte public key (the on-chain verifier rejects any other shape),
         // so the raw `publicKey` bytes pass through unchanged here.
-        // The pending credential save rejects wrong-length keys before persisting;
-        // `addPasskey` then rejects wrong-prefix keys after persisting.
+        // The pending credential save rejects a key that is not an uncompressed
+        // point on the curve before persisting.
         let credentialManager = credentialManagerOverride ?? kit.credentialManagerProtocol
         let credential: OZStoredCredential
         do {

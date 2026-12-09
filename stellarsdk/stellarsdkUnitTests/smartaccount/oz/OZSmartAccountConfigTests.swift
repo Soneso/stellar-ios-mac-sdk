@@ -1460,6 +1460,147 @@ final class OZSmartAccountConfigTests: XCTestCase {
         XCTAssertEqual(defaultConfig.hashValue, explicitUpper.hashValue)
         XCTAssertNotEqual(defaultConfig, withSecond)
     }
+
+    // MARK: - Connect verification configuration
+
+    private let otherPolicy = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+
+    private func connectConfig(
+        networkPassphrase: String? = nil,
+        indexerUrl: String? = nil,
+        defaultPolicies: [String: SCValXDR] = [:],
+        acceptedDeployers: [String] = [],
+        acceptedBirthWasmHashes: [String]? = nil,
+        acceptedPolicySets: [[String: SCValXDR]] = [],
+        horizonUrl: OZHorizonUrl = .networkDefault
+    ) throws -> OZSmartAccountConfig {
+        return try OZSmartAccountConfig(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: networkPassphrase ?? validPassphrase,
+            accountWasmHash: validWasmHash,
+            webauthnVerifierAddress: validVerifier,
+            indexerUrl: indexerUrl,
+            defaultPolicies: defaultPolicies,
+            acceptedDeployers: acceptedDeployers,
+            acceptedBirthWasmHashes: acceptedBirthWasmHashes,
+            acceptedPolicySets: acceptedPolicySets,
+            horizonUrl: horizonUrl
+        )
+    }
+
+    func test_connectFields_defaults() throws {
+        let config = try connectConfig()
+        XCTAssertEqual(config.acceptedDeployers, [])
+        XCTAssertEqual(config.acceptedBirthWasmHashes, [validWasmHash])
+        XCTAssertTrue(config.acceptedPolicySets.isEmpty)
+        XCTAssertEqual(config.horizonUrl, .networkDefault)
+        XCTAssertEqual(config.acceptedBirthPolicyMaps, [OZPolicyManager.scValToXdrBytes(.map([]))])
+    }
+
+    func test_effectiveHorizonUrl_perSourceAndNetwork() throws {
+        XCTAssertEqual(try connectConfig().effectiveHorizonUrl(), StellarSDK.testNetUrl)
+        XCTAssertEqual(try connectConfig(networkPassphrase: Network.public.passphrase).effectiveHorizonUrl(), StellarSDK.publicNetUrl)
+        XCTAssertNil(try connectConfig(networkPassphrase: Network.futurenet.passphrase).effectiveHorizonUrl())
+        XCTAssertNil(try connectConfig(horizonUrl: .disabled).effectiveHorizonUrl())
+        XCTAssertEqual(try connectConfig(horizonUrl: .custom("https://history.example.com")).effectiveHorizonUrl(),
+                       "https://history.example.com")
+        XCTAssertEqual(try connectConfig(networkPassphrase: Network.futurenet.passphrase,
+                                         horizonUrl: .custom("http://localhost:8000")).effectiveHorizonUrl(),
+                       "http://localhost:8000")
+        let trailingSlash = try connectConfig(horizonUrl: .custom(" https://history.example.com/ "))
+        XCTAssertEqual(trailingSlash.horizonUrl, .custom("https://history.example.com"))
+        XCTAssertEqual(trailingSlash.effectiveHorizonUrl(), "https://history.example.com")
+    }
+
+    func test_indexerAndHorizonUrls_areCheckedAtConstruction() {
+        assertInvalidConfigDetail({ try self.connectConfig(indexerUrl: "http://indexer.example.com") },
+            detail: "Indexer URL must use HTTPS (or http://localhost for development): http://indexer.example.com")
+        assertInvalidConfigDetail({ try self.connectConfig(horizonUrl: .custom("http://horizon.example.com")) },
+            detail: "Horizon URL must use HTTPS (or http://localhost for development): http://horizon.example.com")
+        assertInvalidConfigDetail({ try self.connectConfig(horizonUrl: .custom("https://")) },
+            detail: "Horizon URL must include a host: https://")
+        XCTAssertNoThrow(try connectConfig(indexerUrl: "http://localhost:3000", horizonUrl: .custom("https://horizon.example.com")))
+    }
+
+    func test_acceptedDeployers_mustBeAccountAddresses() throws {
+        let deployer = try KeyPair.generateRandomKeyPair()
+        XCTAssertEqual(try connectConfig(acceptedDeployers: [deployer.accountId]).acceptedDeployers, [deployer.accountId])
+        assertInvalidConfigDetail({ try self.connectConfig(acceptedDeployers: [deployer.accountId, self.validVerifier]) },
+            detail: "acceptedDeployers entry must be an account (G...) address, got: \(validVerifier)")
+        let seed = try XCTUnwrap(deployer.secretSeed)
+        assertInvalidConfigDetail({ try self.connectConfig(acceptedDeployers: [seed]) },
+            detail: "acceptedDeployers entry must be an account (G...) address, got: a secret seed (S...)")
+    }
+
+    func test_acceptedBirthWasmHashes_validationAndNormalization() throws {
+        // A birth build needs no digest scheme: this hash is in neither scheme table.
+        let unknownBuild = String(repeating: "c", count: 64)
+        let config = try connectConfig(acceptedBirthWasmHashes: [unknownBuild.uppercased(), validWasmHash, unknownBuild])
+        XCTAssertEqual(config.acceptedBirthWasmHashes, [unknownBuild, validWasmHash])
+        XCTAssertEqual(config.acceptedWasmHashes, [validWasmHash])
+
+        assertInvalidConfigDetail({ try self.connectConfig(acceptedBirthWasmHashes: []) },
+            detail: "acceptedBirthWasmHashes must not be empty; omit it to accept only accountWasmHash")
+        assertInvalidConfigDetail({ try self.connectConfig(acceptedBirthWasmHashes: [self.validWasmHash, "abc"]) },
+            detail: "acceptedBirthWasmHashes entry must be a 64-character hex string (SHA-256 of WASM), got: abc")
+        assertInvalidConfigDetail({ try self.connectConfig(acceptedBirthWasmHashes: [unknownBuild]) },
+            detail: "acceptedBirthWasmHashes must contain accountWasmHash (\(validWasmHash))")
+    }
+
+    func test_policyMaps_areValidatedAndEncodedAtConstruction() throws {
+        let tooMany = Dictionary(uniqueKeysWithValues: (0...OZConstants.maxPolicies).map { index in
+            (try! String(repeating: String(format: "%02x", index), count: 32).encodeContractIdHex(), SCValXDR.void)
+        })
+        assertInvalidConfigDetail({ try self.connectConfig(defaultPolicies: tooMany) },
+            detail: "defaultPolicies: Invalid input for policies: Cannot install more than \(OZConstants.maxPolicies) policies, got: \(OZConstants.maxPolicies + 1)")
+        assertInvalidConfigDetail({ try self.connectConfig(acceptedPolicySets: [[:], ["GBAD": .void]]) },
+            detail: "acceptedPolicySets[1]: policyAddress must be a valid contract address (C...), got: GBAD")
+
+        let config = try connectConfig(defaultPolicies: [otherPolicy: .u32(1)],
+                                       acceptedPolicySets: [[validVerifier: .u32(2), otherPolicy: .void]])
+        XCTAssertEqual(config.acceptedBirthPolicyMaps, [
+            OZPolicyManager.scValToXdrBytes(try OZPolicyManager.policiesToScVal([otherPolicy: .u32(1)])),
+            OZPolicyManager.scValToXdrBytes(try OZPolicyManager.policiesToScVal([validVerifier: .u32(2), otherPolicy: .void])),
+        ])
+    }
+
+    func test_connectFields_enterEqualityAndHash() throws {
+        let base = try connectConfig()
+        let variants = [
+            try connectConfig(acceptedDeployers: [try KeyPair.generateRandomKeyPair().accountId]),
+            try connectConfig(acceptedBirthWasmHashes: [validWasmHash, String(repeating: "c", count: 64)]),
+            try connectConfig(acceptedPolicySets: [[otherPolicy: .void]]),
+            try connectConfig(horizonUrl: .disabled),
+            try connectConfig(horizonUrl: .custom("https://history.example.com")),
+        ]
+        for variant in variants {
+            XCTAssertNotEqual(base, variant)
+        }
+        XCTAssertEqual(Set(variants + [base]).count, variants.count + 1)
+        let same = try connectConfig(acceptedPolicySets: [[otherPolicy: .void]])
+        XCTAssertEqual(same, variants[2])
+        XCTAssertEqual(same.hashValue, variants[2].hashValue)
+    }
+
+    func test_builder_setsConnectFields() throws {
+        let deployer = try KeyPair.generateRandomKeyPair().accountId
+        let birthHash = String(repeating: "c", count: 64)
+        let config = try OZSmartAccountConfig.builder(
+            rpcUrl: validRpcUrl,
+            networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash,
+            webauthnVerifierAddress: validVerifier
+        )
+            .acceptedDeployers([deployer])
+            .acceptedBirthWasmHashes([validWasmHash, birthHash])
+            .acceptedPolicySets([[otherPolicy: .void]])
+            .horizonUrl(.disabled)
+            .build()
+        XCTAssertEqual(config, try connectConfig(acceptedDeployers: [deployer],
+                                                 acceptedBirthWasmHashes: [validWasmHash, birthHash],
+                                                 acceptedPolicySets: [[otherPolicy: .void]],
+                                                 horizonUrl: .disabled))
+    }
 }
 
 // MARK: - _TestExternalWalletAdapter

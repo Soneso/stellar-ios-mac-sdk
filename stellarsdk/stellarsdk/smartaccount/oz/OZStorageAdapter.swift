@@ -11,13 +11,18 @@ import Foundation
 /// The deployment status of a smart account credential.
 public enum OZCredentialDeploymentStatus: String, Sendable, CaseIterable {
 
+    /// The wallet creation or the signer addition is not confirmed yet.
     case pending = "PENDING"
 
+    /// The wallet creation or the signer addition failed; `deploymentError` holds the reason.
     case failed = "FAILED"
 
-    // why: there is no `success` arm because a credential is deleted from storage on
-    // successful deployment, so the only persistent post-creation states a stored
-    // credential can occupy are PENDING and FAILED.
+    /// This device verified the credential's wallet; the record also holds `birthWasmHash`.
+    case deployed = "DEPLOYED"
+
+    /// The credential's derived address holds a wallet whose creation contradicts the
+    /// accepted birth profile; `deploymentError` holds the reason.
+    case occupied = "OCCUPIED"
 }
 
 
@@ -58,6 +63,14 @@ public struct OZStoredCredential: Sendable {
 
     /// Error message when deployment failed or confirmation remains unresolved.
     public let deploymentError: String?
+
+    /// The context rule that holds this credential's signer, for a passkey added to or
+    /// confirmed on an existing wallet; `nil` for the passkey that created the wallet.
+    public let contextRuleId: UInt32?
+
+    /// The WASM hash (lowercase hex) the wallet was created with, stored once this device
+    /// verified the wallet's creation.
+    public let birthWasmHash: String?
 
     /// Timestamp of when this credential was created (milliseconds since epoch).
     public let createdAt: Int64
@@ -108,6 +121,8 @@ public struct OZStoredCredential: Sendable {
         deploymentStatus: OZCredentialDeploymentStatus = .pending,
         deploymentError: String? = nil,
         deploymentTransactionHash: String? = nil,
+        contextRuleId: UInt32? = nil,
+        birthWasmHash: String? = nil,
         createdAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         lastUsedAt: Int64? = nil,
         nickname: String? = nil,
@@ -122,6 +137,8 @@ public struct OZStoredCredential: Sendable {
         self.deploymentStatus = deploymentStatus
         self.deploymentError = deploymentError
         self.deploymentTransactionHash = deploymentTransactionHash
+        self.contextRuleId = contextRuleId
+        self.birthWasmHash = birthWasmHash
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
         self.nickname = nickname
@@ -144,6 +161,8 @@ public struct OZStoredCredential: Sendable {
             deploymentStatus: updates.deploymentStatus ?? deploymentStatus,
             deploymentError: updates.deploymentError ?? deploymentError,
             deploymentTransactionHash: updates.deploymentTransactionHash ?? deploymentTransactionHash,
+            contextRuleId: contextRuleId,
+            birthWasmHash: birthWasmHash,
             createdAt: createdAt,
             lastUsedAt: updates.lastUsedAt ?? lastUsedAt,
             nickname: updates.nickname ?? nickname,
@@ -169,6 +188,8 @@ extension OZStoredCredential: Equatable {
         guard lhs.deploymentStatus == rhs.deploymentStatus else { return false }
         guard lhs.deploymentError == rhs.deploymentError else { return false }
         guard lhs.deploymentTransactionHash == rhs.deploymentTransactionHash else { return false }
+        guard lhs.contextRuleId == rhs.contextRuleId else { return false }
+        guard lhs.birthWasmHash == rhs.birthWasmHash else { return false }
         guard lhs.createdAt == rhs.createdAt else { return false }
         guard lhs.lastUsedAt == rhs.lastUsedAt else { return false }
         guard lhs.nickname == rhs.nickname else { return false }
@@ -177,6 +198,15 @@ extension OZStoredCredential: Equatable {
         guard lhs.deviceType == rhs.deviceType else { return false }
         guard lhs.backedUp == rhs.backedUp else { return false }
         return true
+    }
+}
+
+extension OZStoredCredential {
+
+    /// Whether the record holds this device's approval of its wallet: status `.deployed`
+    /// together with the verified `birthWasmHash`.
+    internal var holdsApproval: Bool {
+        return deploymentStatus == .deployed && birthWasmHash != nil
     }
 }
 
@@ -189,6 +219,8 @@ extension OZStoredCredential: Hashable {
         hasher.combine(deploymentStatus)
         hasher.combine(deploymentError)
         hasher.combine(deploymentTransactionHash)
+        hasher.combine(contextRuleId)
+        hasher.combine(birthWasmHash)
         hasher.combine(createdAt)
         hasher.combine(lastUsedAt)
         hasher.combine(nickname)
@@ -253,7 +285,7 @@ public struct OZStoredSession: Sendable, Equatable, Hashable {
 /// "no change" — it does **not** clear the field to nil. This is a deliberate design
 /// choice: there is no way to set a previously non-nil field back to nil via
 /// `OZStorageAdapter.update`. To reset a field, call `OZStorageAdapter.save` with a full
-/// `OZStoredCredential` replacement.
+/// `OZStoredCredential` replacement. An update keeps `contextRuleId` and `birthWasmHash`.
 ///
 /// Example:
 /// ```swift
@@ -309,6 +341,11 @@ public struct OZStoredCredentialUpdate: Sendable, Equatable, Hashable {
 /// Storage adapters provide a pluggable persistence layer for credentials and sessions.
 /// Implementations must be thread-safe and support concurrent access.
 ///
+/// An implementation persists every field of ``OZStoredCredential``, `contextRuleId`,
+/// `birthWasmHash` and every ``OZCredentialDeploymentStatus`` value included: the kit
+/// decides from them whether this device verified a wallet. A read that fails, or finds
+/// data it cannot decode, throws; returning `nil` would read as "no record".
+///
 /// The default implementation is `OZInMemoryStorageAdapter`, which stores data in memory
 /// only. Platform-specific implementations can provide persistent storage.
 public protocol OZStorageAdapter: AnyObject, Sendable {
@@ -358,9 +395,11 @@ public protocol OZStorageAdapter: AnyObject, Sendable {
     func update(credentialId: String, updates: OZStoredCredentialUpdate) async throws
 
     /// Clears all credentials AND the stored session from storage. Equivalent
-    /// to a hard reset of the adapter's contents.
+    /// to a hard reset of the adapter's contents. Works on stored data the adapter cannot
+    /// decode.
     ///
-    /// - Throws: `SmartAccountStorageException.WriteFailed` if clearing fails.
+    /// - Throws: `SmartAccountStorageException.ReadFailed` if listing the stored entries
+    ///   fails; `SmartAccountStorageException.WriteFailed` if removing them fails.
     func clear() async throws
 
     /// Saves a session to storage. Overwrites any previously stored session.
@@ -369,10 +408,13 @@ public protocol OZStorageAdapter: AnyObject, Sendable {
     /// - Throws: `SmartAccountStorageException.WriteFailed` if saving fails.
     func saveSession(_ session: OZStoredSession) async throws
 
-    /// Retrieves the current session, returning `nil` when no session exists or when
-    /// the stored session has expired. Expired sessions are auto-cleared on read.
+    /// Retrieves the stored session, an expired one included.
     ///
-    /// - Returns: The session, or `nil` if no session exists or the session is expired.
+    /// A session restore clears an expired session and then emits
+    /// ``OZSmartAccountEvent/sessionExpired(contractId:credentialId:)``. An adapter that
+    /// returns `nil` for an expired session works too, without that event.
+    ///
+    /// - Returns: The session, or `nil` if no session exists.
     /// - Throws: `SmartAccountStorageException.ReadFailed` if reading fails.
     func getSession() async throws -> OZStoredSession?
 
@@ -448,6 +490,7 @@ public final actor OZInMemoryStorageAdapter: OZStorageAdapter {
 
     public func clear() async throws {
         credentials.removeAll()
+        session = nil
     }
 
     public func saveSession(_ session: OZStoredSession) async throws {
@@ -455,14 +498,6 @@ public final actor OZInMemoryStorageAdapter: OZStorageAdapter {
     }
 
     public func getSession() async throws -> OZStoredSession? {
-        // why: an expired session is treated as if no session exists; it is also
-        // dropped from storage on read so a subsequent read does not need to
-        // re-evaluate expiry against the same stale entry. Callers receive the
-        // simple "valid session OR nil" contract.
-        if let current = session, current.isExpired {
-            session = nil
-            return nil
-        }
         return session
     }
 

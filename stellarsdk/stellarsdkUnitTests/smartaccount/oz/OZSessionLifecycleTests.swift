@@ -162,24 +162,31 @@ final class OZSessionLifecycleTests: XCTestCase {
         XCTAssertNil(result)
     }
 
-    // MARK: - Session Expiry Auto-Clear via Storage
+    // MARK: - Expired session restore
 
-    func testExpiredSession_autoClearedOnGet() async throws {
-        let storage = newAdapter()
-
-        let expiredSession = OZStoredSession(
+    func testRestore_expiredSessionFromBuiltInAdapter_emitsSessionExpiredAndClears() async throws {
+        let (kit, storage) = try makeKit()
+        let expired = OZStoredSession(
             credentialId: "expired-cred",
             contractId: testContractId,
             connectedAt: 1000,
             expiresAt: 2000
         )
-        try await storage.saveSession(expiredSession)
+        try await storage.saveSession(expired)
+        let recorder = SessionDisconnectEventRecorder()
+        kit.events.on(.sessionExpired) { event in recorder.record(event) }
 
-        let result = try await storage.getSession()
-        XCTAssertNil(result, "Expired session should return nil")
+        let result = try await kit.walletOperations.connectWallet()
 
-        let secondResult = try await storage.getSession()
-        XCTAssertNil(secondResult, "Expired session should remain cleared")
+        XCTAssertNil(result)
+        guard case let .sessionExpired(contractId, credentialId)? = recorder.events.first else {
+            return XCTFail("expected one sessionExpired event, got \(recorder.events)")
+        }
+        XCTAssertEqual(recorder.count, 1)
+        XCTAssertEqual(contractId, testContractId)
+        XCTAssertEqual(credentialId, "expired-cred")
+        let remaining = try await storage.getSession()
+        XCTAssertNil(remaining)
     }
 
     // MARK: - Config SessionExpiryMs

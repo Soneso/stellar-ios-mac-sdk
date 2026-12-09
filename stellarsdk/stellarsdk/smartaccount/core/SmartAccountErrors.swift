@@ -36,6 +36,15 @@ public enum SmartAccountErrorCode: Int, Sendable, CaseIterable {
     /// The smart account runs code the config does not accept.
     case walletCodeNotAccepted = 2005
 
+    /// The smart account's creation could not be verified against the accepted birth profile.
+    case walletProvenanceUnverified = 2006
+
+    /// The passkey could not prove that it controls a signer of the smart account.
+    case walletOwnershipUnverified = 2007
+
+    /// The indexer has not yet indexed the ledger that holds the smart account's creation.
+    case walletIndexerBehind = 2008
+
     // 3xxx: Credential errors
 
     case credentialNotFound = 3001
@@ -186,6 +195,12 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
             return SmartAccountWalletException.NotFound(message: message, cause: err)
         case .walletCodeNotAccepted:
             return SmartAccountWalletException.CodeNotAccepted(message: message, cause: err)
+        case .walletProvenanceUnverified:
+            return SmartAccountWalletException.ProvenanceUnverified(message: message, cause: err)
+        case .walletOwnershipUnverified:
+            return SmartAccountWalletException.OwnershipUnverified(message: message, cause: err)
+        case .walletIndexerBehind:
+            return SmartAccountWalletException.IndexerBehind(message: message, cause: err)
         case .credentialNotFound:
             return SmartAccountCredentialException.NotFound(message: message, cause: err)
         case .credentialAlreadyExists:
@@ -342,6 +357,97 @@ public class SmartAccountWalletException: SmartAccountException, @unchecked Send
         }
     }
 
+    /// The creation of a smart account could not be verified against the accepted birth
+    /// profile: the configured deployers, `acceptedBirthWasmHashes`, the constructor and the
+    /// creation transaction. An instance made by `wrapError` carries no contract ID and no
+    /// reason.
+    public final class ProvenanceUnverified: SmartAccountWalletException, @unchecked Sendable {
+
+        /// The smart account whose creation was checked; `nil` for an instance made by
+        /// `wrapError`.
+        public let contractId: String?
+
+        /// Why the creation could not be verified; `nil` for an instance made by `wrapError`.
+        public let reason: SmartAccountWalletProvenanceReason?
+
+        /// Creates the error without a contract ID and a reason; `wrapError` uses it.
+        public init(message: String, cause: Error? = nil) {
+            self.contractId = nil
+            self.reason = nil
+            super.init(code: .walletProvenanceUnverified, message: message, cause: cause)
+        }
+
+        fileprivate init(
+            message: String,
+            contractId: String,
+            reason: SmartAccountWalletProvenanceReason,
+            cause: Error?
+        ) {
+            self.contractId = contractId
+            self.reason = reason
+            super.init(code: .walletProvenanceUnverified, message: message, cause: cause)
+        }
+    }
+
+    /// A passkey could not prove that it controls a signer of a smart account. An instance
+    /// made by `wrapError` carries no contract ID and no credential ID.
+    public final class OwnershipUnverified: SmartAccountWalletException, @unchecked Sendable {
+
+        /// The smart account; `nil` for an instance made by `wrapError`.
+        public let contractId: String?
+
+        /// The credential ID of the passkey; `nil` for an instance made by `wrapError`.
+        public let credentialId: String?
+
+        /// Creates the error without a contract ID and a credential ID; `wrapError` uses it.
+        public init(message: String, cause: Error? = nil) {
+            self.contractId = nil
+            self.credentialId = nil
+            super.init(code: .walletOwnershipUnverified, message: message, cause: cause)
+        }
+
+        fileprivate init(message: String, contractId: String, credentialId: String, cause: Error?) {
+            self.contractId = contractId
+            self.credentialId = credentialId
+            super.init(code: .walletOwnershipUnverified, message: message, cause: cause)
+        }
+    }
+
+    /// The indexer answer does not list the smart account yet and has not indexed the
+    /// latest ledger. An instance made by `wrapError` carries no contract ID and no ledgers.
+    public final class IndexerBehind: SmartAccountWalletException, @unchecked Sendable {
+
+        /// The smart account; `nil` for an instance made by `wrapError`.
+        public let contractId: String?
+
+        /// The last ledger the indexer has indexed; `nil` for an instance made by `wrapError`.
+        public let indexedThroughLedger: Int?
+
+        /// The latest ledger the RPC reported; `nil` for an instance made by `wrapError`.
+        public let latestLedger: Int?
+
+        /// Creates the error without a contract ID and ledgers; `wrapError` uses it.
+        public init(message: String, cause: Error? = nil) {
+            self.contractId = nil
+            self.indexedThroughLedger = nil
+            self.latestLedger = nil
+            super.init(code: .walletIndexerBehind, message: message, cause: cause)
+        }
+
+        fileprivate init(
+            message: String,
+            contractId: String,
+            indexedThroughLedger: Int,
+            latestLedger: Int,
+            cause: Error?
+        ) {
+            self.contractId = contractId
+            self.indexedThroughLedger = indexedThroughLedger
+            self.latestLedger = latestLedger
+            super.init(code: .walletIndexerBehind, message: message, cause: cause)
+        }
+    }
+
     public static func notConnected(details: String? = nil, cause: Error? = nil) -> NotConnected {
         return NotConnected(message: details ?? "Wallet is not connected", cause: cause)
     }
@@ -384,6 +490,136 @@ public class SmartAccountWalletException: SmartAccountException, @unchecked Send
             acceptedWasmHashes: normalizedAccepted,
             cause: cause
         )
+    }
+
+    /// Creates the provenance error for a smart account whose creation could not be verified.
+    ///
+    /// - Parameters:
+    ///   - contractId: The smart account whose creation was checked.
+    ///   - reason: Why the creation could not be verified.
+    ///   - details: What the check found and what to configure, appended to the message.
+    ///   - cause: Optional underlying error that triggered this exception.
+    /// - Returns: The provenance error.
+    public static func provenanceUnverified(
+        contractId: String,
+        reason: SmartAccountWalletProvenanceReason,
+        details: String,
+        cause: Error? = nil
+    ) -> ProvenanceUnverified {
+        return ProvenanceUnverified(
+            message: "Smart account \(contractId) has unverified birth provenance: \(details)",
+            contractId: contractId,
+            reason: reason,
+            cause: cause
+        )
+    }
+
+    /// Creates the ownership error for a passkey that could not prove control of a signer of
+    /// a smart account.
+    ///
+    /// - Parameters:
+    ///   - contractId: The smart account.
+    ///   - credentialId: The credential ID of the passkey.
+    ///   - details: What the check found and how to proceed, appended to the message.
+    ///   - cause: Optional underlying error that triggered this exception.
+    /// - Returns: The ownership error.
+    public static func ownershipUnverified(
+        contractId: String,
+        credentialId: String,
+        details: String,
+        cause: Error? = nil
+    ) -> OwnershipUnverified {
+        return OwnershipUnverified(
+            message: "Passkey \(credentialId) does not prove control of smart account \(contractId): \(details)",
+            contractId: contractId,
+            credentialId: credentialId,
+            cause: cause
+        )
+    }
+
+    /// Creates the error for an indexer answer that does not list the smart account and has
+    /// not indexed the latest ledger.
+    ///
+    /// - Parameters:
+    ///   - contractId: The smart account.
+    ///   - indexedThroughLedger: The last ledger the indexer has indexed.
+    ///   - latestLedger: The latest ledger the RPC reported.
+    ///   - cause: Optional underlying error that triggered this exception.
+    /// - Returns: The indexer-behind error.
+    public static func indexerBehind(
+        contractId: String,
+        indexedThroughLedger: Int,
+        latestLedger: Int,
+        cause: Error? = nil
+    ) -> IndexerBehind {
+        return IndexerBehind(
+            message: "The indexer has indexed through ledger \(indexedThroughLedger), behind the latest ledger \(latestLedger), and does not list smart account \(contractId) yet; retry once it has caught up",
+            contractId: contractId,
+            indexedThroughLedger: indexedThroughLedger,
+            latestLedger: latestLedger,
+            cause: cause
+        )
+    }
+}
+
+/// Why the creation of a smart account could not be verified
+/// (``SmartAccountWalletException/ProvenanceUnverified``).
+public enum SmartAccountWalletProvenanceReason: Sendable, CaseIterable {
+
+    /// The named contract is neither at an address derived from the passkey and an accepted
+    /// deployer nor the contract of the passkey's stored record.
+    case notDerivedAddress
+
+    /// The wallet was created with a WASM hash outside `acceptedBirthWasmHashes`.
+    case birthBuildNotAccepted
+
+    /// The creation does not fit the birth profile: deployer, salt, constructor signer or
+    /// policies, or a creation with the CreateContract (v1) operation.
+    case birthProfileMismatch
+
+    /// The creation claimed by the local record or the indexer does not match the fetched
+    /// transaction: hash, success, ledger, WASM or a single creation of the wallet.
+    case claimMismatch
+
+    /// The claimed transaction succeeded but creates the wallet only inside a contract call,
+    /// which the transaction envelope cannot prove.
+    case notTopLevelCreation
+
+    /// The history source returned a transaction that does not decode.
+    case historyUndecodable
+
+    /// No creation hash is known: no usable local hash and no indexer configured.
+    case creationHashUnknown
+
+    /// Neither the RPC nor the configured Horizon source holds the creation transaction.
+    case creationHistoryUnavailable
+
+    /// The indexer answer is not a well-formed schema-2 answer.
+    case indexerMalformed
+
+    /// The indexer answer reports reducer errors.
+    case indexerReducerErrors
+
+    /// The indexer lists the wallet as incomplete.
+    case indexerTargetIncomplete
+
+    /// The indexer lists the wallet more than once.
+    case indexerTargetDuplicate
+
+    /// The indexer answer is current and does not list the wallet.
+    case indexerTargetMissing
+
+    /// Whether retrying the same check cannot verify the creation, because the transaction,
+    /// the history or the indexer configuration it depends on will not change.
+    public var isPermanent: Bool {
+        switch self {
+        case .notTopLevelCreation, .creationHashUnknown, .creationHistoryUnavailable, .indexerTargetMissing:
+            return true
+        case .notDerivedAddress, .birthBuildNotAccepted, .birthProfileMismatch, .claimMismatch,
+             .historyUndecodable, .indexerMalformed, .indexerReducerErrors, .indexerTargetIncomplete,
+             .indexerTargetDuplicate:
+            return false
+        }
     }
 }
 
