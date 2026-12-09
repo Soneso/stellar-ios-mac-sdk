@@ -104,11 +104,12 @@ Public types live under two source areas: a protocol-agnostic `core` layer (sign
 
 | Field | Type | Default | Notes |
 |-------|------|---------|-------|
-| `deployerKeypair` | `KeyPair?` | `nil` | `nil` means use the default deterministic deployer |
+| `deployerKeypair` | `KeyPair?` | `nil` | `nil` together with a `nil` `deployerSigner` means use the default deterministic deployer |
+| `deployerSigner` | `OZDeployerSigner?` | `nil` | Signs the deployment authorization of your own deployer account whose secret key stays on your backend. Excludes `deployerKeypair`. See [Deployer signer](#deployer-signer) |
 | `sessionExpiryMs` | `Int64` | `604_800_000` (7 days) | Session duration for silent reconnect |
 | `signatureExpirationLedgers` | `Int` | `StellarProtocolConstants.ledgersPerHour` (~1 h) | Auth-entry expiration in ledgers. Replay-protection window — consider shortening for high-value transfers. Must be `>= 1`. No client-side upper bound; the host enforces the network `maxEntryTTL` (CAP-0046-11) at submission. |
 | `timeoutInSeconds` | `Int` | `30` | Transaction TimeBounds window in seconds (`max_time = now + N`; `0` = no expiry). Must be `>= 0` |
-| `relayerUrl` | `String?` | `nil` | Enables a fee-sponsoring relayer. Required to submit with the default deployer |
+| `relayerUrl` | `String?` | `nil` | Enables a fee-sponsoring relayer. Required to submit with the default deployer or a `deployerSigner` |
 | `indexerUrl` | `String?` | `nil` | Enables credential-to-contract discovery |
 | `webauthnProvider` | `WebAuthnProvider?` | `nil` | Platform passkey implementation |
 | `storage` | `OZStorageAdapter` | `OZInMemoryStorageAdapter()` | Credential/session persistence. The default is tests-only — see warning below |
@@ -186,7 +187,7 @@ let defaultDeployer: KeyPair = try await OZSmartAccountConfig.createDefaultDeplo
 print(defaultDeployer.accountId)   // always the same G-address
 ```
 
-When `deployerKeypair` is `nil`, this default is used automatically. See [Deployer Details](#deployer-details).
+When `deployerKeypair` and `deployerSigner` are `nil`, this default is used automatically. See [Deployer Details](#deployer-details).
 
 ### Accepted account code
 
@@ -311,15 +312,15 @@ public struct OZCreateWalletResult {
     public let credentialId: String         // Base64URL, no padding
     public let contractId: String           // deterministic C-address
     public let publicKey: Data              // 65 bytes, uncompressed secp256r1
-    public let signedTransactionXdr: String?               // custom deployer only
-    public let relayerPayload: OZRelayerDeploymentPayload? // shared default deployer only
+    public let signedTransactionXdr: String?               // custom deployerKeypair only
+    public let relayerPayload: OZRelayerDeploymentPayload? // shared default deployer or deployerSigner only
     public let fundResult: OZFundWalletResult?             // set when autoFund ran
     public let transactionHash: String?     // nil unless autoSubmit succeeded
     public let nickname: String?
 }
 ```
 
-A custom `deployerKeypair` signs the deploy transaction (`signedTransactionXdr`). The shared default deployer signs only the authorization entry of the wallet creation: `relayerPayload` holds the host function (`func`) and that entry (`auth`) as base64 XDR. To submit yourself, pass the `forceMethod` of your route to the call (a custom deployer's fee depends on it). Wrap `signedTransactionXdr` in `Transaction(envelopeXdr:)` for `SorobanServer.sendTransaction`, or decode it to `TransactionEnvelopeXDR` for `sendXdr`. For `send(hostFunction:authEntries:)`, decode `func` and each `auth` value to `HostFunctionXDR` and `SorobanAuthorizationEntryXDR`. `fundResult` (`OZFundWalletResult`) holds `success`, the funded `amount`, the funding `transactionHash`, and the `error`.
+A custom `deployerKeypair` signs the deploy transaction (`signedTransactionXdr`). The shared default deployer, or a `deployerSigner` for your deployer, signs only the authorization entry of the wallet creation: `relayerPayload` holds the host function (`func`) and that entry (`auth`) as base64 XDR. To submit yourself, pass the `forceMethod` of your route to the call (a custom deployer's fee depends on it). Wrap `signedTransactionXdr` in `Transaction(envelopeXdr:)` for `SorobanServer.sendTransaction`, or decode it to `TransactionEnvelopeXDR` for `sendXdr`. For `send(hostFunction:authEntries:)`, decode `func` and each `auth` value to `HostFunctionXDR` and `SorobanAuthorizationEntryXDR`. `fundResult` (`OZFundWalletResult`) holds `success`, the funded `amount`, the funding `transactionHash`, and the `error`.
 
 ```swift
 // WRONG: wallet.transactionHash is always set — it is nil when autoSubmit == false
@@ -332,7 +333,7 @@ A custom `deployerKeypair` signs the deploy transaction (`signedTransactionXdr`)
 
 | Flag | Meaning |
 |------|---------|
-| `autoSubmit` | Submit the deployment immediately and connect the kit to the new wallet once the network confirms it. With the shared default deployer it needs a relayer: without one, or with `forceMethod: .rpc`, it throws `SubmissionFailed` (5003) before the passkey prompt. When `false`, `transactionHash` and `fundResult` are `nil`, and the kit keeps its previous connection: submit later with `deployPendingCredential(...)`, or submit the deployment yourself and connect by credential ID (see [Create-then-deploy-later](#create-then-deploy-later)). |
+| `autoSubmit` | Submit the deployment immediately and connect the kit to the new wallet once the network confirms it. With the shared default deployer or a `deployerSigner` it needs a relayer: without one, or with `forceMethod: .rpc`, it throws `SubmissionFailed` (5003) before the passkey prompt. When `false`, `transactionHash` and `fundResult` are `nil`, and the kit keeps its previous connection: submit later with `deployPendingCredential(...)`, or submit the deployment yourself and connect by credential ID (see [Create-then-deploy-later](#create-then-deploy-later)). |
 | `autoFund` | After deploy, fund the new smart account via Friendbot (**testnet only**). Whenever `autoFund == true` you must pass a non-`nil` `nativeTokenContract` or the call throws `SmartAccountValidationException.InvalidInput`; once `webauthnProvider` is set this is the first validation, thrown before the WebAuthn ceremony or any network call. Funding only runs when `autoSubmit == true`; with `autoSubmit: false` the funding step is skipped (nothing is deployed yet). A funding failure does not throw: the call returns the wallet with the error in `fundResult`, connected; fund again with `fundWallet`. |
 
 Production coupling rule: drive `autoFund` from `autoSubmit` (you can only fund what you deploy), and pass `nativeTokenContract` ONLY when funding — `nil` otherwise:
@@ -424,7 +425,7 @@ _ = try await kit.walletOperations.connectWallet(
 
 ### Create, deploy, and fund on testnet
 
-With the default deployer, `createWallet(autoSubmit: true)` needs a configured `relayerUrl` and no deployer account. Without a relayer, set your own `deployerKeypair`; its account must exist before the deployment, so on a fresh testnet fund it via Friendbot first.
+With the default deployer, `createWallet(autoSubmit: true)` needs a configured `relayerUrl`. Without a relayer, set your own `deployerKeypair` and fund its account with Friendbot first on a fresh testnet. Every deployer must exist as an account before the deployment; the default deployer's account exists on testnet and mainnet.
 
 ```swift
 // deployer: the KeyPair set as deployerKeypair in config
@@ -1051,7 +1052,7 @@ Use this after `createWallet(autoSubmit: true, autoFund: false)` to defer fundin
 
 ### OZSubmissionMethod
 
-The kit auto-selects: relayer if `relayerUrl` is configured, otherwise direct Soroban RPC. Override with `forceMethod`. The relayer pays the fees of what it submits. The RPC route uses the deployer account as source and fee payer; a signed envelope to the relayer, sent when an auth entry has source-account credentials, uses it as source. Both need your own `deployerKeypair` with an existing account; with the shared default deployer they throw `SmartAccountTransactionException.SubmissionFailed` (5003) before any signer is asked.
+The kit auto-selects: relayer if `relayerUrl` is configured, otherwise direct Soroban RPC. Override with `forceMethod`. The relayer pays the fees of what it submits. The RPC route uses the deployer account as source and fee payer; a signed envelope to the relayer, sent when an auth entry has source-account credentials, uses it as source. Both need your own `deployerKeypair` with its secret key and an existing account. With the shared default deployer, a `deployerSigner`, or a `deployerKeypair` without a secret key, they throw `SmartAccountTransactionException.SubmissionFailed` (5003) before any signer is asked.
 
 ```swift
 public enum OZSubmissionMethod {
@@ -1076,7 +1077,7 @@ When a relayer is configured, the SDK auto-selects the submission mode from the 
 
 **Trust model.** The relayer receives the signed envelope (or host function + auth entries) and submits on the user's behalf. It cannot steal funds (signatures are bound to the auth payload), but it can drop, delay, or observe submissions. For high-value mainnet transfers, prefer direct RPC (`forceMethod: .rpc`) with your own funded `deployerKeypair`, which then pays the fee, and require HTTPS for the relayer endpoint.
 
-**Wallet deployments.** `createWallet` and `deployPendingCredential` send the signed deploy envelope of a custom deployer with `sendXdr`, and the host function with the signed authorization entry of the shared default deployer with `send`. A relayer must return the hash of the transaction it submits: for a fee bump, the hash of the fee-bump transaction. An inner hash fails the check in [Failures](#failures).
+**Wallet deployments.** `createWallet` and `deployPendingCredential` send the signed deploy envelope of a custom deployer with `sendXdr`, and the host function with the signed authorization entry of the shared default deployer or a `deployerSigner` with `send`. A relayer must return the hash of the transaction it submits: for a fee bump, the hash of the fee-bump transaction. An inner hash fails the check in [Failures](#failures).
 
 ---
 
@@ -1748,6 +1749,8 @@ public static func extractPublicKeyFromRegistration(
 
 The deployer is the Stellar keypair whose `G…` address authorizes the deployment. Its public key participates in contract-address derivation, so the address is deterministic per deployer + credential.
 
+Every deployer, the shared default included, must exist as an account on the network, and the deployer key's weight must meet the account's medium threshold, which the network checks when it verifies the deployer's authorization. The shared default deployer's account exists on testnet and mainnet.
+
 ### Default deployer
 
 ```swift
@@ -1755,7 +1758,7 @@ The deployer is the Stellar keypair whose `G…` address authorizes the deployme
 let defaultDeployer = try await OZSmartAccountConfig.createDefaultDeployer()
 ```
 
-When `deployerKeypair` is `nil`, this default is used. The default deployer's seed is **publicly derivable** — anyone who knows the SDK can reconstruct the keypair. This is safe by design: the deployer has no post-deploy authority. After deployment only the configured signers can authorize operations; the deployer is not a signer, not an admin, and cannot move funds.
+When `deployerKeypair` and `deployerSigner` are `nil`, this default is used. The default deployer's seed is **publicly derivable**: anyone who knows the SDK can reconstruct the keypair. This is safe by design: the deployer has no post-deploy authority. After deployment only the configured signers can authorize operations; the deployer is not a signer, not an admin, and cannot move funds.
 
 Because anyone can derive its key, the kit never uses it as a transaction source or fee payer, so it needs a relayer (see [OZSubmissionMethod](#ozsubmissionmethod)). It also has no attribution.
 
@@ -1779,6 +1782,124 @@ let config = try OZSmartAccountConfig(
 ```
 
 Tradeoff: clients that do not know the deployer's public key cannot derive addresses locally; run an indexer for discovery.
+
+### Deployer signer
+
+`deployerSigner` (`OZDeployerSigner`) deploys from your own deployer account while its secret key stays on your backend. `address` must be the deployer's `G…` address; setting `deployerKeypair` too, or another address kind, throws `SmartAccountConfigurationException.InvalidConfig`. `getDeployer()` then returns the keypair of `address` without a secret key.
+
+- The kit builds the deployment as for the shared default deployer. `signAuthEntry` receives the base64 `HashIDPreimage` XDR of the deployer's authorization entry, and options with the network passphrase and the deployer address.
+- It returns `OZSignAuthEntryResult`: `signedAuthEntry` is the base64 64-byte Ed25519 signature over SHA-256 of the decoded preimage, `signerAddress` is `nil` or the deployer address. The kit verifies the signature against the deployer. A thrown error or a failed check throws `SmartAccountTransactionException.SigningFailed` (5002) and marks the stored credential failed; `deployPendingCredential` retries.
+- `autoSubmit: true` needs a relayer: the kit sends the host function with the signed entry. Without `relayerUrl`, or with `forceMethod: .rpc`, it throws `SubmissionFailed` (5003): `createWallet` before the passkey prompt, `deployPendingCredential` before the build. `autoSubmit: false` returns `relayerPayload` and needs no relayer.
+- A relayer that filters deployments must allow the deployer address and the account WASM hash.
+- Wallet addresses derive from the deployer address, the credential ID, and the network, so a `deployerSigner` for the same account as a former `deployerKeypair` keeps every address.
+- Wallet transactions go only through the relayer, as host function and auth entries; envelope routes throw `SubmissionFailed` (5003). See [OZSubmissionMethod](#ozsubmissionmethod).
+
+```swift
+import Foundation
+import stellarsdk
+
+final class BackendDeployerSigner: OZDeployerSigner {
+    let address: String
+    private let signingUrl: URL
+    private let sessionToken: String
+
+    init(address: String, signingUrl: URL, sessionToken: String) {
+        self.address = address
+        self.signingUrl = signingUrl
+        self.sessionToken = sessionToken
+    }
+
+    func signAuthEntry(preimageXdr: String, options: OZSignAuthEntryOptions) async throws -> OZSignAuthEntryResult {
+        var request = URLRequest(url: signingUrl)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // The backend signs only for users it has authenticated.
+        request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(["preimageXdr": preimageXdr])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        // The backend answers {"signature": "<base64 64-byte Ed25519 signature>"}.
+        guard let signature = try JSONDecoder().decode([String: String].self, from: data)["signature"] else {
+            throw URLError(.cannotParseResponse)
+        }
+        return OZSignAuthEntryResult(signedAuthEntry: signature, signerAddress: address)
+    }
+}
+
+// deployerAccountId: your deployer's G... address; its secret key stays on the backend
+// sessionToken: the signed-in user's token for your backend
+let config = try OZSmartAccountConfig(
+    // ...required fields...
+    deployerSigner: BackendDeployerSigner(
+        address: deployerAccountId,
+        signingUrl: URL(string: "https://api.example.com/deployer/sign")!,
+        sessionToken: sessionToken
+    ),
+    relayerUrl: "https://relayer.example.com"
+)
+```
+
+The backend checks that the preimage creates one of your wallets before it signs. A signature over anything else lets a caller deploy other code, or other wallets, with your deployer. `signDeployerPreimage` signs only a Soroban authorization for your network that creates your account WASM from your deployer address, with no sub-invocations, your constructor policies, and exactly one External signer that names your WebAuthn verifier. Its key data holds a 65-byte public key followed by a credential ID, and the salt must equal the SHA-256 of that credential ID.
+
+```swift
+import Foundation
+import stellarsdk
+
+struct DeployerPreimageRefused: Error {
+    let reason: String
+}
+
+// deployer: the deployer KeyPair with its secret key, from the backend's key store
+// accountWasmHash: the 64-character hex hash of your account WASM
+// webauthnVerifierAddress: the C... address of your WebAuthn verifier
+// expectedPolicies: your constructor policies as the kit sends them, .map([]) for none
+func signDeployerPreimage(
+    _ preimageXdr: String,
+    deployer: KeyPair,
+    network: Network,
+    accountWasmHash: String,
+    webauthnVerifierAddress: String,
+    expectedPolicies: SCValXDR
+) throws -> String {
+    guard let preimage = Data(base64Encoded: preimageXdr) else {
+        throw DeployerPreimageRefused(reason: "not base64")
+    }
+    let decoded = try XDRDecoder.decode(HashIDPreimageXDR.self, data: preimage)
+    // The decoder ignores bytes after the preimage; re-encoding refuses them.
+    guard try XDREncoder.encode(decoded) == [UInt8](preimage),
+          case .sorobanAuthorization(let authorization) = decoded,
+          authorization.networkID.wrapped == network.networkId else {
+        throw DeployerPreimageRefused(reason: "not a Soroban authorization for this network")
+    }
+    guard case .createContractV2HostFn(let create) = authorization.invocation.function,
+          authorization.invocation.subInvocations.isEmpty,
+          case .fromAddress(let contractIdPreimage) = create.contractIDPreimage,
+          case .account(let deployerKey) = contractIdPreimage.address,
+          deployerKey.accountId == deployer.accountId,
+          case .wasm(let wasmHash) = create.executable,
+          wasmHash.wrapped == accountWasmHash.data(using: .hexadecimal) else {
+        throw DeployerPreimageRefused(reason: "not a wallet creation with this deployer and account WASM")
+    }
+    guard create.constructorArgs.count == 2,
+          case .vec(let signers?) = create.constructorArgs[0], signers.count == 1,
+          case .vec(let signer?) = signers[0], signer.count == 3,
+          case .symbol("External") = signer[0],
+          case .address(let verifier) = signer[1],
+          try XDREncoder.encode(verifier) == XDREncoder.encode(SCAddressXDR(contractId: webauthnVerifierAddress)),
+          case .bytes(let keyData) = signer[2], keyData.count > 65,
+          try XDREncoder.encode(create.constructorArgs[1]) == XDREncoder.encode(expectedPolicies) else {
+        throw DeployerPreimageRefused(reason: "unexpected constructor arguments")
+    }
+    // Key data is the 65-byte public key followed by the credential ID.
+    let credentialId = Data(keyData.dropFirst(65))
+    guard contractIdPreimage.salt.wrapped == credentialId.sha256Hash else {
+        throw DeployerPreimageRefused(reason: "salt does not match the credential ID")
+    }
+    return Data(deployer.sign([UInt8](preimage.sha256Hash))).base64EncodedString()
+}
+```
 
 ### Going to mainnet
 

@@ -380,11 +380,12 @@ do {
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `deployerKeypair` | `KeyPair?` | `nil` (uses default) | Keypair used for contract deployment. If `nil`, derived from `SHA-256("openzeppelin-smart-account-kit")`. See [How wallet deployment works](#how-wallet-deployment-works). |
+| `deployerKeypair` | `KeyPair?` | `nil` (uses default) | Keypair used for contract deployment. If it and `deployerSigner` are `nil`, derived from `SHA-256("openzeppelin-smart-account-kit")`. See [How wallet deployment works](#how-wallet-deployment-works). |
+| `deployerSigner` | `OZDeployerSigner?` | `nil` | Signs the deployment authorization of your own deployer account while its secret key stays on your backend. Excludes `deployerKeypair`. See [Deployer signer](onboarding.md#deployer-signer). |
 | `sessionExpiryMs` | `Int64` | `604_800_000` (7 days) | Session duration in milliseconds. Sessions enable reconnection without re-authentication. |
 | `signatureExpirationLedgers` | `Int` | `720` (~1 hour) | Auth entry expiration in ledgers (~5 seconds per ledger). Prevents replay attacks. Must be `>= 1`. |
 | `timeoutInSeconds` | `Int` | `30` | Sets each transaction's TimeBounds (`max_time = now + timeoutInSeconds`; `0` = no expiry), bounding how long a signed transaction stays valid for submission. Must be `>= 0`. |
-| `relayerUrl` | `String?` | `nil` | Relayer endpoint for fee-sponsored transactions. When set, users do not pay gas fees. Required to submit deployments and wallet transactions when `deployerKeypair` is `nil`. |
+| `relayerUrl` | `String?` | `nil` | Relayer endpoint for fee-sponsored transactions. When set, users do not pay gas fees. Required to submit deployments and wallet transactions with the default deployer or a `deployerSigner`. |
 | `indexerUrl` | `String?` | `nil` | Indexer endpoint for credential-to-contract discovery. When `nil`, falls back to the built-in per-network default (testnet/mainnet). |
 | `webauthnProvider` | `WebAuthnProvider?` | `nil` | Platform-specific WebAuthn implementation. Required for `createWallet`, `connectWallet(prompt: true)`, `authenticatePasskey`, and any passkey-signing flow. |
 | `storage` | `OZStorageAdapter` | `OZInMemoryStorageAdapter()` | Credential and session persistence. Use `OZKeychainStorageAdapter` in production. Per-platform adapters and trade-offs are documented in the [iOS](webauthn-ios.md#storage-adapters) and [macOS](webauthn-macos.md#storage-adapters) setup pages. |
@@ -533,6 +534,8 @@ let config = try OZSmartAccountConfig(
     deployerKeypair: myFundedKeypair
 )
 ```
+
+To keep the deployer's secret key on your backend, set `deployerSigner` instead, as [Deployer signer](onboarding.md#deployer-signer) shows.
 
 ### Deterministic Contract Addresses
 
