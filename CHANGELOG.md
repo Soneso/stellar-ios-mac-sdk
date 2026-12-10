@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.18.0] - 2026-12-10
+
+Migration guide: [docs/migration/3.18.0.md](docs/migration/3.18.0.md)
+
 ### Added
 - A security policy (`SECURITY.md`): vulnerabilities are reported through GitHub's private vulnerability reporting, and only the latest stable release receives security fixes.
 - `TransactionResponse.successful`, also on `SubmitTransactionResponse`, tells whether the transaction succeeded.
@@ -36,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TransactionResponse` decoding throws `HorizonRequestError.parsingResponseFailed` for a non-null `max_fee` or `fee_charged` that is neither a string nor an integer. It throws the same error for a `memo` string that the SDK cannot read as an `id`, `hash`, or `return` memo, such as an `id` memo that is not a number. In 3.17.0, `maxFee` or `feeCharged` was nil for such a fee, and `memo` was nil for an `id` memo that is not a number or a `hash` or `return` memo that is not base64.
 - The JSON value type of the smart account clients is named `StellarJSONValue` and also holds the object form of `ErrorResponseExtras.error`. `OZJSONValue` remains as its alias, so code that uses it compiles unchanged.
 - Unit tests run in CI on Xcode 16.0, 26.6, and 27.2.
+- The documentation and agent skill 1.14.0 show the Horizon response members with their optionality in 3.18.0. The skill's API reference lists the public API of 3.18.0.
 
 ### Deprecated
 - `AccountFlagsUpdatedEffectResponse.authImmutable`, because Horizon's account flags effect response does not expose the flag.

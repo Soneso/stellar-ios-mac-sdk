@@ -2,8 +2,8 @@
 
 **RPC Version:** v30.0.1 (released 2026-11-12)  
 **RPC Source:** [v30.0.1](https://github.com/stellar/stellar-rpc/releases/tag/v30.0.1)  
-**SDK Version:** 3.17.0  
-**Generated:** 2026-11-26 14:40:59
+**SDK Version:** 3.18.0  
+**Generated:** 2026-12-10 16:12:42
 
 ## Overall Coverage
 
