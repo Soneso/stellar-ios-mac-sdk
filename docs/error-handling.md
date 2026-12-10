@@ -59,7 +59,7 @@ case .failure(let error):
 
         if let extras = errorResponse?.extras,
            let resultCodes = extras.resultCodes {
-            print("Transaction result: \(resultCodes.transaction ?? "unknown")")
+            print("Transaction result: \(resultCodes.transaction)")
             if let opCodes = resultCodes.operations {
                 for (i, code) in opCodes.enumerated() {
                     print("  Operation \(i): \(code)")

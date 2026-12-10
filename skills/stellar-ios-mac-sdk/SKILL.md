@@ -4,9 +4,9 @@ description: Guides Stellar blockchain development in Swift using stellar-ios-ma
 license: Apache 2.0
 compatibility: Requires Xcode 16+ (Swift 6 toolchain), iOS 15+, macOS 12+. Zero external dependencies.
 metadata:
-  version: "1.13.0"
-  sdk_version: "3.17.0"
-  last_updated: "2026-11-26"
+  version: "1.14.0"
+  sdk_version: "3.18.0"
+  last_updated: "2026-12-10"
 ---
 
 # Stellar SDK for iOS & Mac
@@ -22,7 +22,7 @@ The Stellar iOS/Mac SDK (`stellarsdk`) is a native Swift library for building St
 Add the SDK with Swift Package Manager:
 
 ```swift
-.package(name: "stellarsdk", url: "git@github.com:Soneso/stellar-ios-mac-sdk.git", from: "3.17.0")
+.package(name: "stellarsdk", url: "git@github.com:Soneso/stellar-ios-mac-sdk.git", from: "3.18.0")
 ```
 
 > All code examples below assume `import stellarsdk`.
@@ -376,7 +376,7 @@ case .success(let response):
 case .failure(let error):
     if case .badRequest(_, let errorResponse) = error {
         if let resultCodes = errorResponse?.extras?.resultCodes {
-            print("TX code: \(resultCodes.transaction ?? "unknown")")
+            print("TX code: \(resultCodes.transaction)")
             print("Op codes: \(resultCodes.operations ?? [])")
         }
     }

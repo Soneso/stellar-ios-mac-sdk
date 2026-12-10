@@ -2822,18 +2822,20 @@ Response from the indexer health endpoint. `isHealthy()` compares `status` again
 #### OZJSONValue
 
 ```swift
-public enum OZJSONValue {
+public typealias OZJSONValue = StellarJSONValue
+
+public enum StellarJSONValue: Decodable, Equatable, Hashable, Sendable {
     case string(String)
     case integer(Int64)
     case double(Double)
     case bool(Bool)
-    case array([OZJSONValue])
-    case object([String: OZJSONValue])
+    case array([StellarJSONValue])
+    case object([String: StellarJSONValue])
     case null
 }
 ```
 
-Generic JSON value used to preserve arbitrary structures inside policy install parameters (and the relayer response `details` field). `Decodable`, `Equatable`, `Hashable`, and `Sendable`.
+`OZJSONValue` is an alias for `StellarJSONValue`, the generic JSON value that preserves arbitrary structures inside policy install parameters (and the relayer response `details` field).
 
 ---
 

@@ -173,23 +173,19 @@ Transaction responses include a `memoType` string and a `memo` enum. Extract mem
 let txResponse = await sdk.transactions.getTransactionDetails(transactionHash: "hash...")
 guard case .success(let tx) = txResponse else { return }
 
-// WRONG: tx.memo as String? (it's a Memo? enum, not a String)
+// WRONG: tx.memo as String? (it's a Memo enum, not a String)
 // CORRECT: Switch on the Memo enum to extract associated values
-if let memo = tx.memo {
-    switch memo {
-    case .none:
-        print("No memo")
-    case .text(let text):
-        print("Memo (text): \(text)")
-    case .id(let id):
-        print("Memo (id): \(id)")
-    case .hash(let data):
-        print("Memo (hash): \(data.base64EncodedString())")
-    case .returnHash(let data):
-        print("Memo (return): \(data.base64EncodedString())")
-    }
-} else {
+switch tx.memo {
+case .none:
     print("No memo")
+case .text(let text):
+    print("Memo (text): \(text)")
+case .id(let id):
+    print("Memo (id): \(id)")
+case .hash(let data):
+    print("Memo (hash): \(data.base64EncodedString())")
+case .returnHash(let data):
+    print("Memo (return): \(data.base64EncodedString())")
 }
 
 // Alternative: check memoType string first
@@ -197,9 +193,8 @@ switch tx.memoType {
 case "none":
     print("No memo")
 case "text", "id", "hash", "return":
-    if let memo = tx.memo {
-        // switch on memo as shown above
-    }
+    // switch on tx.memo as shown above
+    break
 default:
     print("Unknown memo type: \(tx.memoType)")
 }
@@ -207,7 +202,7 @@ default:
 
 **Property reference:**
 - `tx.memoType` (String) — "none", "text", "id", "hash", or "return"
-- `tx.memo` (Memo?) — Memo enum with associated values (.text(String), .id(UInt64), .hash(Data), .returnHash(Data))
+- `tx.memo` (Memo) — Memo enum with associated values (.text(String), .id(UInt64), .hash(Data), .returnHash(Data)), or .none for a transaction without a memo
 
 ### Submitting Transactions
 
@@ -343,12 +338,13 @@ let ledgers = await sdk.ledgers.getLedgers(
 )
 
 // Single ledger by sequence number
-let ledger = await sdk.ledgers.getLedger(sequenceNumber: "12345")
+let ledgerResponse = await sdk.ledgers.getLedger(sequenceNumber: "12345")
+guard case .success(let ledger) = ledgerResponse else { return }
 
 // WRONG: ledger.sequence — JSON key is "sequence" but Swift property is sequenceNumber
 // CORRECT: ledger.sequenceNumber (Int64)
 // Other key properties: closedAt (Date), successfulTransactionCount (Int),
-//   failedTransactionCount (Int), operationCount (Int), baseFeeInStroops (Int)
+//   failedTransactionCount (Int?), operationCount (Int), baseFeeInStroops (Int)
 ```
 
 ## Effects

@@ -1,8 +1,8 @@
 # SEP-0011 (Txrep: human-readable low-level representation of Stellar transactions) Compatibility Matrix
 
-**Generated:** 2026-11-26
+**Generated:** 2026-12-10
 
-**SDK Version:** 3.17.0
+**SDK Version:** 3.18.0
 
 **SEP Version:** 1.1.0
 

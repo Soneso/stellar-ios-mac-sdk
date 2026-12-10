@@ -29,7 +29,7 @@ Or add it to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Soneso/stellar-ios-mac-sdk.git", from: "3.17.0")
+    .package(url: "https://github.com/Soneso/stellar-ios-mac-sdk.git", from: "3.18.0")
 ]
 ```
 
@@ -539,7 +539,7 @@ case .failure(let error):
     case .badRequest(_, let errorResponse):
         if let extras = errorResponse?.extras,
            let resultCodes = extras.resultCodes {
-            print("Transaction: \(resultCodes.transaction ?? "unknown")")
+            print("Transaction: \(resultCodes.transaction)")
             if let opCodes = resultCodes.operations {
                 for (i, code) in opCodes.enumerated() {
                     print("Operation \(i): \(code)")
