@@ -20,8 +20,8 @@ internal struct OZHistoryTransaction {
     let ledger: Int
 }
 
-/// Reads a wallet's creation transaction by hash: from the RPC, whose window is short, then
-/// from the Horizon source the configuration names.
+/// Reads a transaction of a wallet by hash, its creation or a signer addition: from the RPC,
+/// whose window is short, then from the Horizon source the configuration names.
 internal enum OZCreationHistory {
 
     /// Reads the transaction `hash`, found by its outer or inner hash.
@@ -53,7 +53,7 @@ internal enum OZCreationHistory {
             break
         case .failure(let error):
             throw SmartAccountTransactionException.submissionFailed(
-                reason: "Reading the creation transaction \(hash) from the RPC failed: \(error)",
+                reason: "Reading the transaction \(hash) from the RPC failed: \(error)",
                 cause: error
             )
         }
@@ -74,7 +74,7 @@ internal enum OZCreationHistory {
             throw undecodable(hash: hash, contractId: contractId, source: "Horizon")
         case .failure(let error):
             throw SmartAccountTransactionException.submissionFailed(
-                reason: "Reading the creation transaction \(hash) from Horizon failed: \(error)",
+                reason: "Reading the transaction \(hash) from Horizon failed: \(error)",
                 cause: error
             )
         }
@@ -84,7 +84,7 @@ internal enum OZCreationHistory {
         return SmartAccountWalletException.provenanceUnverified(
             contractId: contractId,
             reason: .historyUndecodable,
-            details: "the creation transaction \(hash) from \(source) does not decode"
+            details: "the transaction \(hash) from \(source) does not decode"
         )
     }
 }

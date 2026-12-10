@@ -133,33 +133,35 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// Registers a new WebAuthn passkey and adds it as a signer to a context
     /// rule.
     ///
-    /// Performs the full end-to-end flow of creating a new passkey via the
-    /// platform's WebAuthn API, persisting the credential locally as
-    /// `pending`, emitting an ``OZSmartAccountEvent/credentialCreated(credential:)``
-    /// event, and adding the resulting public key as a signer on the
-    /// smart-account contract. Use ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)``
-    /// directly when the credential identifier and public key are already in
-    /// hand.
+    /// Needs a connection made with a passkey whose stored record holds this device's
+    /// approval of the connected wallet, and checks it, the WebAuthn provider and the
+    /// existence of the context rule before the registration ceremony. On a connection made
+    /// with ``OZWalletOperations/connectToContract(contractId:)``, use
+    /// ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     ///
-    /// Flow:
-    /// 1. Validates that a wallet is connected and a ``WebAuthnProvider`` is
-    ///    configured (either through the kit or the manager override).
-    /// 2. Generates cryptographically secure random challenge and user-id
-    ///    buffers (32 bytes each) using ``OZWalletOperations/secureRandomData(count:)``.
-    /// 3. Triggers the platform WebAuthn registration ceremony (biometric
-    ///    prompt). Failures from the provider are wrapped in
-    ///    ``WebAuthnException/RegistrationFailed``.
-    /// 4. Base64URL-encodes the credential id for local storage.
-    /// 5. Persists the completed registration as a pending credential, even if the task is cancelled.
-    /// 6. Emits ``OZSmartAccountEvent/credentialCreated(credential:)``.
-    /// 7. Adds the passkey signer on-chain by delegating to
-    ///    ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)``.
+    /// After the ceremony the manager validates the new public key, stores the passkey's
+    /// record as `.pending` with the context rule ID and the wallet's birth WASM, which marks
+    /// an addition, emits ``OZSmartAccountEvent/credentialCreated(credential:)``, and submits
+    /// `add_signer`. The record keeps the addition's transaction hash once the transaction is
+    /// sent. The outcome decides the record:
+    /// - The transaction did not leave the device, or the relayer or the RPC refused it: the
+    ///   record becomes `.failed`.
+    /// - The outcome is unknown, a polling timeout included: the record stays `.pending` with
+    ///   the hash, and the result is failed with that hash and the reason; when every poll
+    ///   failed with a request error, the call throws that failure instead. A later connect or
+    ///   ``OZCredentialManager/sync(credentialId:)`` approves the passkey once its signer is on
+    ///   chain.
+    /// - The network included the transaction: the stored rule is read. When it holds the new
+    ///   signer exactly once, the record becomes this device's approval of the wallet; otherwise
+    ///   it stays `.pending` after a successful transaction and becomes `.failed` after a failed one.
+    ///   A failed rule read leaves it `.pending` and is thrown.
     ///
-    /// The on-chain addition step requires authorization from an existing
-    /// signer on the supplied context rule. The user is therefore prompted for
-    /// biometric authentication twice in single-signer mode: once for the new
-    /// passkey registration and once for the existing signer to authorize the
-    /// signer-addition transaction.
+    /// Retry a `.failed` addition with
+    /// ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)``
+    /// and the record's key; sync then approves it.
+    ///
+    /// The on-chain addition requires authorization from an existing signer on the supplied
+    /// context rule, so the user is prompted twice in single-signer mode.
     ///
     /// - Parameters:
     ///   - contextRuleId: Context-rule identifier the new signer is being
@@ -174,11 +176,15 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Returns: An ``OZAddPasskeySignerResult`` carrying the credential id,
     ///   the public key, and the on-chain transaction outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected`` when no wallet is connected;
-    ///   ``WebAuthnException/NotSupported`` when no WebAuthn provider is
-    ///   configured; ``WebAuthnException`` when the registration ceremony
-    ///   fails or the user cancels; ``SmartAccountCredentialException`` when credential
-    ///   storage fails; ``SmartAccountTransactionException`` when the on-chain signer
-    ///   addition fails.
+    ///   ``SmartAccountValidationException/InvalidInput`` on a connection without a passkey,
+    ///   for a context rule that does not exist and for a registered key that is not a P-256
+    ///   point; ``SmartAccountWalletException/OwnershipUnverified`` without this device's
+    ///   approval of the connected wallet; ``WebAuthnException/NotSupported`` when no WebAuthn
+    ///   provider is configured; ``WebAuthnException`` when the registration ceremony fails or
+    ///   the user cancels; ``SmartAccountCredentialException/AlreadyExists`` when the registered
+    ///   credential already approves a wallet; ``SmartAccountStorageException`` when credential
+    ///   storage fails; ``SmartAccountTransactionException`` when a request of the addition
+    ///   fails, every poll after the send included.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` when the shared default deployer
     ///   or a deployer without a secret key would source the transaction: on the RPC route before the registration; as a signed
     ///   envelope to the relayer before the signing pass, after the registration.
@@ -201,7 +207,10 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod?,
         resolveContextRuleIds: OZResolveContextRuleIds?
     ) async throws -> OZAddPasskeySignerResult {
-        let connected = try kit.requireConnected()
+        let wallet = try await approvedPasskeyConnection(
+            operation: "addNewPasskeySigner",
+            headlessRemedy: " Use addPasskey to add a signer on this connection.",
+            approvalRemedy: "; connect with the passkey's prompt, or confirm the passkey with confirmPasskeySigner")
 
         guard let webauthnProvider = webauthnProviderOverride ?? kit.config.webauthnProvider else {
             throw WebAuthnException.notSupported(
@@ -209,6 +218,12 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             )
         }
         try await requireNotSignOnlyDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
+        guard try await kit.transactionOperations.readContextRule(contractId: wallet.contractId, ruleId: contextRuleId) != nil else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "contextRuleId",
+                reason: "Context rule \(contextRuleId) does not exist on the connected wallet"
+            )
+        }
 
         // why: drawing both the WebAuthn challenge and the user-id from the
         // system CSPRNG with strict error propagation prevents a hardware
@@ -234,53 +249,273 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
+        let publicKey = registrationResult.publicKey
+        try SmartAccountUtils.requireValidPublicKey(publicKey)
+        try OZBirthProfile.requireCreatableKeyData(publicKey + registrationResult.credentialId)
         let credentialIdBase64url = registrationResult.credentialId.base64URLEncodedString()
-
-        // why: the signer-addition flow requires the canonical uncompressed
-        // 65-byte public key (the on-chain verifier rejects any other shape),
-        // so the raw `publicKey` bytes pass through unchanged here.
-        // The pending credential save rejects a key that is not an uncompressed
-        // point on the curve before persisting.
         let credentialManager = credentialManagerOverride ?? kit.credentialManagerProtocol
-        let credential: OZStoredCredential
+
+        // The marker names the rule and the wallet's birth build, so a later connect or sync
+        // approves the passkey once its signer is on chain.
+        let marker = OZStoredCredential(
+            credentialId: credentialIdBase64url,
+            publicKey: publicKey,
+            contractId: wallet.contractId,
+            contextRuleId: contextRuleId,
+            birthWasmHash: wallet.birthWasmHash,
+            transports: registrationResult.transports,
+            deviceType: registrationResult.deviceType,
+            backedUp: registrationResult.backedUp
+        )
+        try await credentialManager.saveAdditionMarker(marker)
+        kit.events.emit(.credentialCreated(credential: marker))
+
+        let recorder = OZSubmissionRecorder { [self] hash in
+            await recordAddition(of: credentialIdBase64url, OZStoredCredentialUpdate(deploymentTransactionHash: hash))
+        }
+        let transactionResult: OZTransactionResult
         do {
-            credential = try await credentialManager.createPendingCredentialUnchecked(
-                credentialId: credentialIdBase64url,
-                publicKey: registrationResult.publicKey,
-                contractId: connected.contractId,
-                nickname: nil,
-                transports: registrationResult.transports,
-                deviceType: registrationResult.deviceType,
-                backedUp: registrationResult.backedUp,
-                isPrimary: false
-            )
-        } catch let error as SmartAccountCredentialException {
-            throw error
-        } catch let error as SmartAccountStorageException {
-            throw error
+            transactionResult = try await OZSubmissionRecorder.$current.withValue(recorder) {
+                try await addPasskey(
+                    contextRuleId: contextRuleId,
+                    publicKey: publicKey,
+                    credentialId: registrationResult.credentialId,
+                    selectedSigners: selectedSigners,
+                    forceMethod: forceMethod,
+                    resolveContextRuleIds: resolveContextRuleIds
+                )
+            }
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            throw SmartAccountStorageException.writeFailed(
-                key: credentialIdBase64url,
-                cause: error
+            // The thrown error wins over the unknown outcome it may leave.
+            try? await settleAddition(
+                marker, credentialId: registrationResult.credentialId, wallet: wallet, ruleId: contextRuleId,
+                outcome: recorder.outcome ?? .notSent(reason: SmartAccountException.messageOf(error) ?? "The addition failed"))
+            throw error
+        }
+        let outcome = recorder.outcome ?? .notSent(reason: transactionResult.error ?? "The addition failed")
+        try await settleAddition(
+            marker, credentialId: registrationResult.credentialId, wallet: wallet, ruleId: contextRuleId, outcome: outcome)
+        if let pollingFailure = recorder.pollingFailure {
+            // Polls that all failed are thrown, as in the kit; a later connect or sync approves
+            // the passkey once its signer is on chain.
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: transactionResult.error ?? "Polling failed", cause: pollingFailure)
+        }
+
+        // An unknown outcome returns the hash that finds the addition, also one the relayer did not name.
+        let result: OZTransactionResult
+        if case .uncertain(let hash, let reason) = outcome {
+            result = OZTransactionResult(success: false, hash: hash, error: transactionResult.error ?? reason)
+        } else {
+            result = transactionResult
+        }
+        return OZAddPasskeySignerResult(
+            credentialId: credentialIdBase64url,
+            publicKey: publicKey,
+            transactionResult: result
+        )
+    }
+
+    /// Records the outcome of the addition of `marker`'s passkey to `wallet`.
+    ///
+    /// - Throws: The error of a failed rule read after a known outcome.
+    private func settleAddition(
+        _ marker: OZStoredCredential, credentialId: Data, wallet: PasskeyWallet, ruleId: UInt32,
+        outcome: OZSubmissionOutcome
+    ) async throws {
+        let failed: Bool
+        let hash: String?
+        switch outcome {
+        case .notSent(let reason):
+            await recordAddition(of: marker.credentialId, OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: reason))
+            return
+        case .uncertain(let uncertainHash, _):
+            if let uncertainHash {
+                await recordAddition(of: marker.credentialId, OZStoredCredentialUpdate(deploymentTransactionHash: uncertainHash))
+            }
+            return
+        case .known(let knownHash, let response):
+            failed = response.status != GetTransactionResponse.STATUS_SUCCESS
+            hash = knownHash
+        case .failedOnChain(let knownHash, _):
+            failed = true
+            hash = knownHash
+        }
+        // A repeated addition fails on chain while the signer is present, so the rule decides.
+        let signer = try OZExternalSigner(verifierAddress: kit.config.webauthnVerifierAddress, keyData: marker.publicKey + credentialId)
+        if let read = try await kit.transactionOperations.readContextRule(contractId: wallet.contractId, ruleId: ruleId),
+           read.rule.holdsExactly(signer, latestLedger: read.latestLedger) {
+            try Task.checkCancellation()
+            try await (credentialManagerOverride ?? kit.credentialManagerProtocol).saveRecord(marker.approving(
+                contractId: wallet.contractId, birthWasmHash: wallet.birthWasmHash, publicKey: marker.publicKey,
+                contextRuleId: ruleId, isPrimary: false, deploymentTransactionHash: hash))
+        } else if failed {
+            await recordAddition(of: marker.credentialId, OZStoredCredentialUpdate(
+                deploymentStatus: .failed, deploymentError: "The addition transaction\(hash.map { " \($0)" } ?? "") failed"))
+        }
+    }
+
+    /// Writes an addition's record change; a failed write leaves the record as it is.
+    private func recordAddition(of credentialId: String, _ updates: OZStoredCredentialUpdate) async {
+        let credentialManager = credentialManagerOverride ?? kit.credentialManagerProtocol
+        try? await credentialManager.updateCredential(credentialId: credentialId, updates: updates)
+    }
+
+    /// The connection of an addition or a confirmation: made with a passkey whose record
+    /// holds this device's approval of the connected wallet.
+    ///
+    /// - Throws: ``SmartAccountValidationException/InvalidInput`` on a connection without a
+    ///   passkey; ``SmartAccountWalletException/OwnershipUnverified`` without the approval.
+    private func approvedPasskeyConnection(
+        operation: String, headlessRemedy: String, approvalRemedy: String
+    ) async throws -> PasskeyWallet {
+        let connected = try kit.requireConnected()
+        guard let credentialId = connected.credentialId else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "connection",
+                reason: "\(operation) needs a connection made with a passkey; this kit is connected with connectToContract.\(headlessRemedy)"
+            )
+        }
+        let credentialManager = credentialManagerOverride ?? kit.credentialManagerProtocol
+        guard let record = try await credentialManager.getCredential(credentialId: credentialId),
+              record.isApproved(for: connected.contractId), let birthWasmHash = record.birthWasmHash else {
+            throw SmartAccountWalletException.ownershipUnverified(
+                contractId: connected.contractId, credentialId: credentialId,
+                details: "this device holds no approval of the connected wallet for the connected passkey\(approvalRemedy)")
+        }
+        return PasskeyWallet(contractId: connected.contractId, birthWasmHash: birthWasmHash)
+    }
+
+    /// A wallet this device approves for the connected passkey.
+    private struct PasskeyWallet {
+        let contractId: String
+        /// The WASM the wallet was created with, lowercase hex.
+        let birthWasmHash: String
+    }
+
+    // MARK: - Confirm Signers
+
+    /// Confirms on this device a passkey that is already a signer of the connected wallet,
+    /// for example one added on another device, and stores this device's approval of the
+    /// wallet for it. No transaction is sent.
+    ///
+    /// Needs a connection made with a passkey whose record approves the connected wallet.
+    /// With `contextRuleId` the manager reads only that rule, otherwise every rule from ID 0
+    /// below ``OZSmartAccountConfig/maxContextRuleScanId``. The External signers of the rules
+    /// read whose key data ends with the credential ID must be one signer, of the configured
+    /// WebAuthn verifier. The lowest rule that is unexpired and holds it exactly once is
+    /// stored. Then a passkey prompt for that credential runs, and the configured WebAuthn
+    /// verifier must accept its assertion against the signer's key. The saved record replaces
+    /// a record of the passkey, also one for another wallet.
+    ///
+    /// - Parameters:
+    ///   - credentialId: The passkey's credential ID, in any base64url spelling.
+    ///   - contextRuleId: The rule that holds the passkey, when known.
+    /// - Returns: The saved record.
+    /// - Throws:
+    ///   - ``SmartAccountWalletException/NotConnected`` when no wallet is connected.
+    ///   - ``SmartAccountValidationException/InvalidInput`` on a connection without a passkey,
+    ///     for the wallet's creating passkey, for several signers of the credential, for a
+    ///     signer of another verifier or with a key that is not a P-256 point, and when the
+    ///     prompt returns another credential.
+    ///   - ``SmartAccountWalletException/OwnershipUnverified`` without this device's approval of
+    ///     the connected wallet, when no rule read holds the signer unexpired and exactly once,
+    ///     and when the verifier refuses the assertion.
+    ///   - ``SmartAccountSignerException/NotFound`` when no rule read holds the passkey; the
+    ///     message names ``OZSmartAccountConfig/maxContextRuleScanId`` when rules beyond it
+    ///     were not read.
+    ///   - ``WebAuthnException`` when the prompt fails; ``SmartAccountTransactionException``
+    ///     when a read fails; ``SmartAccountStorageException`` when storage fails.
+    public func confirmPasskeySigner(credentialId: String, contextRuleId: UInt32? = nil) async throws -> OZStoredCredential {
+        return try await endingCancelledCallAsCancellation {
+            try await performConfirmPasskeySigner(credentialId: credentialId, contextRuleId: contextRuleId)
+        }
+    }
+
+    private func performConfirmPasskeySigner(credentialId rawCredentialId: String, contextRuleId: UInt32?) async throws -> OZStoredCredential {
+        let wallet = try await approvedPasskeyConnection(operation: "confirmPasskeySigner", headlessRemedy: "", approvalRemedy: "")
+        let credentialId = try OZCredentialId.canonical(rawCredentialId)
+        let credentialIdBytes = try Data(base64URLEncoded: credentialId)
+        if try await kit.config.derivedAddresses(credentialId: credentialIdBytes).contains(wallet.contractId) {
+            throw SmartAccountValidationException.invalidInput(
+                field: "credentialId",
+                reason: "The passkey created the connected wallet; connect with it instead of confirming it"
             )
         }
 
-        kit.events.emit(.credentialCreated(credential: credential))
+        let (rules, latestLedger, unreadRules) = try await confirmationRules(
+            contractId: wallet.contractId, contextRuleId: contextRuleId, credentialId: credentialId)
+        let boundNote = unreadRules
+            ? "; the wallet stores rules with IDs from maxContextRuleScanId \(kit.config.maxContextRuleScanId) upward, which were not read; pass contextRuleId"
+            : ""
 
-        let transactionResult = try await addPasskey(
-            contextRuleId: contextRuleId,
-            publicKey: registrationResult.publicKey,
-            credentialId: registrationResult.credentialId,
-            selectedSigners: selectedSigners,
-            forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
-        )
+        let signers = Set(rules.flatMap { $0.signers.compactMap { $0 as? OZExternalSigner } }.filter {
+            $0.keyData.count > SmartAccountConstants.secp256r1PublicKeySize
+                && $0.keyData.dropFirst(SmartAccountConstants.secp256r1PublicKeySize) == credentialIdBytes
+        })
+        guard signers.count <= 1 else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "credentialId",
+                reason: "The wallet's context rules hold \(signers.count) different signers for this credential"
+            )
+        }
+        guard let signer = signers.first else {
+            throw SmartAccountSignerException.notFound(signerId: credentialId + boundNote)
+        }
+        let publicKey = Data(signer.keyData.prefix(SmartAccountConstants.secp256r1PublicKeySize))
+        try SmartAccountUtils.requireValidPublicKey(publicKey)
+        guard signer.verifierAddress == kit.config.webauthnVerifierAddress else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "credentialId",
+                reason: "The passkey's signer uses the verifier \(signer.verifierAddress), not the configured webauthnVerifierAddress"
+            )
+        }
+        guard let ruleId = rules.filter({ $0.holdsExactly(signer, latestLedger: latestLedger) }).map(\.id).min() else {
+            if unreadRules {
+                throw SmartAccountSignerException.notFound(signerId: credentialId + boundNote)
+            }
+            throw SmartAccountWalletException.ownershipUnverified(
+                contractId: wallet.contractId, credentialId: credentialId,
+                details: "no unexpired context rule holds the passkey exactly once")
+        }
 
-        return OZAddPasskeySignerResult(
-            credentialId: credentialIdBase64url,
-            publicKey: registrationResult.publicKey,
-            transactionResult: transactionResult
-        )
+        let credentialManager = credentialManagerOverride ?? kit.credentialManagerProtocol
+        let existing = try await credentialManager.getCredential(credentialId: credentialId)
+        let assertions = OZAssertionVerification(kit: kit)
+        let assertion = try await assertions.obtain(credentialId: credentialIdBytes, transports: existing?.transports)
+        try await assertions.verify(assertion, keyData: signer.keyData, contractId: wallet.contractId)
+
+        let confirmed = (existing ?? OZStoredCredential(credentialId: credentialId, publicKey: publicKey))
+            .withCredentialId(credentialId)
+            .approving(contractId: wallet.contractId, birthWasmHash: wallet.birthWasmHash, publicKey: publicKey,
+                       contextRuleId: ruleId, isPrimary: false, deploymentTransactionHash: nil)
+        try Task.checkCancellation()
+        try await credentialManager.saveRecord(confirmed)
+        return confirmed
+    }
+
+    /// The context rules a confirmation reads: rule `contextRuleId` alone, or every rule below
+    /// ``OZSmartAccountConfig/maxContextRuleScanId``, with the latest ledger of the read and
+    /// whether the wallet stores rules that were not read.
+    ///
+    /// - Throws: ``SmartAccountSignerException/NotFound`` when rule `contextRuleId` does not
+    ///   exist; ``SmartAccountTransactionException`` when a read fails.
+    private func confirmationRules(
+        contractId: String, contextRuleId: UInt32?, credentialId: String
+    ) async throws -> (rules: [OZParsedContextRule], latestLedger: Int, unreadRules: Bool) {
+        if let contextRuleId {
+            guard let read = try await kit.transactionOperations.readContextRule(contractId: contractId, ruleId: contextRuleId) else {
+                throw SmartAccountSignerException.notFound(signerId: "\(credentialId) (context rule \(contextRuleId) does not exist)")
+            }
+            return ([read.rule], read.latestLedger, false)
+        }
+        let scan = try await kit.transactionOperations.readContextRules(
+            contractId: contractId, maxScanId: kit.config.maxContextRuleScanId)
+        // A rule that does not decode cannot hold the passkey, as for a connect.
+        let rules = scan.rules.compactMap { try? kit.contextRuleManagerProtocol.parseContextRule($0) }
+        return (rules, scan.latestLedger, scan.count > UInt32(scan.rules.count))
     }
 
     /// Adds a WebAuthn passkey signer to a context rule.

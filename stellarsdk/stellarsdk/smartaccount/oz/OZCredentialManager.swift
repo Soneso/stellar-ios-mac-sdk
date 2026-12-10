@@ -8,33 +8,104 @@
 import Foundation
 
 
+/// The outcome of one credential in ``OZCredentialManager/syncAll()``.
+public enum OZCredentialSyncOutcome: String, Sendable, Equatable, Hashable {
+
+    /// ``OZCredentialManager/sync(credentialId:)`` returned `true`.
+    case deployed
+
+    /// The record is `.pending` after the sync.
+    case pending
+
+    /// The record is `.failed` after the sync.
+    case failed
+
+    /// The record is `.occupied` after the sync: the wallet at its address contradicts the
+    /// accepted birth profile.
+    case occupied
+
+    /// The record approves its wallet, whose context rule no longer holds the passkey.
+    case signerAbsent
+
+    /// The record names a wallet off the passkey's derived addresses without a context rule.
+    case notApplicable
+
+    /// The sync threw; ``OZSyncResult/errors`` holds the error.
+    case error
+}
+
 /// Result of synchronising every stored credential against on-chain contract state.
 ///
-/// Returned by ``OZCredentialManager/syncAll()`` to summarise how many stored
-/// credentials are confirmed deployed (and were therefore removed from local
-/// storage), how many remain pending, and how many failed deployment.
+/// Returned by ``OZCredentialManager/syncAll()``. Every stored credential has an outcome,
+/// and the counts mirror the outcomes.
 public struct OZSyncResult: Sendable, Equatable, Hashable {
 
-    /// Number of credentials confirmed as deployed on-chain (and removed from
-    /// storage as part of the sync).
+    /// Number of credentials whose sync returned `true`.
     public let deployed: Int
 
-    /// Number of credentials still pending deployment.
+    /// Number of credentials still pending.
     public let pending: Int
 
     /// Number of credentials whose deployment status is `.failed`.
     public let failed: Int
 
+    /// Number of credentials whose wallet contradicts the accepted birth profile.
+    public let occupied: Int
+
+    /// Number of approving credentials whose signer the wallet's context rule no longer holds.
+    public let signerAbsent: Int
+
+    /// Number of credentials of neither kind, which sync does not check.
+    public let notApplicable: Int
+
+    /// The outcome of each credential, keyed by credential ID.
+    public let outcomes: [String: OZCredentialSyncOutcome]
+
+    /// The error of each credential whose sync threw, keyed by credential ID.
+    public let errors: [String: Error]
+
     /// Initialises a new ``OZSyncResult``.
-    ///
-    /// - Parameters:
-    ///   - deployed: Credentials confirmed deployed on-chain (removed from storage).
-    ///   - pending: Credentials still pending deployment.
-    ///   - failed: Credentials with `.failed` deployment status.
-    public init(deployed: Int, pending: Int, failed: Int) {
+    public init(
+        deployed: Int,
+        pending: Int,
+        failed: Int,
+        occupied: Int = 0,
+        signerAbsent: Int = 0,
+        notApplicable: Int = 0,
+        outcomes: [String: OZCredentialSyncOutcome] = [:],
+        errors: [String: Error] = [:]
+    ) {
         self.deployed = deployed
         self.pending = pending
         self.failed = failed
+        self.occupied = occupied
+        self.signerAbsent = signerAbsent
+        self.notApplicable = notApplicable
+        self.outcomes = outcomes
+        self.errors = errors
+    }
+
+    /// Compares the errors by credential ID and description, since `Error` is not `Equatable`.
+    public static func == (lhs: OZSyncResult, rhs: OZSyncResult) -> Bool {
+        return lhs.deployed == rhs.deployed && lhs.pending == rhs.pending && lhs.failed == rhs.failed
+            && lhs.occupied == rhs.occupied && lhs.signerAbsent == rhs.signerAbsent
+            && lhs.notApplicable == rhs.notApplicable && lhs.outcomes == rhs.outcomes
+            && lhs.errorDescriptions == rhs.errorDescriptions
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(deployed)
+        hasher.combine(pending)
+        hasher.combine(failed)
+        hasher.combine(occupied)
+        hasher.combine(signerAbsent)
+        hasher.combine(notApplicable)
+        hasher.combine(outcomes)
+        hasher.combine(errorDescriptions)
+    }
+
+    private var errorDescriptions: [String: String] {
+        return errors.mapValues { String(describing: $0) }
     }
 }
 
@@ -53,8 +124,10 @@ public struct OZSyncResult: Sendable, Equatable, Hashable {
 /// pending --[confirmed deployment]------------> deployed (birthWasmHash set)
 /// pending --[verified passkey connect]--------> deployed (birthWasmHash set)
 /// pending --[deploy failure]------------------> failed (deploymentError set)
-/// pending --[sync discovers contract on-chain]-> credential DELETED from storage
-/// failed  --[deleteCredential]-----------------> credential DELETED from storage
+/// pending --[addition finds its signer on chain]-> deployed (context rule ID set)
+/// pending --[sync finds a contradicting wallet]-> occupied (deploymentError set)
+/// occupied/failed --[sync verifies the wallet]--> pending
+/// any     --[deleteCredential, wallet without the passkey]--> credential DELETED from storage
 /// ```
 ///
 /// A `.deployed` record is this device's approval of its wallet: later connects with
@@ -72,8 +145,8 @@ public struct OZSyncResult: Sendable, Equatable, Hashable {
 /// // Get pending and failed credentials.
 /// let pending = try await manager.getPendingCredentials()
 ///
-/// // Sync a credential with on-chain state (deletes if deployed).
-/// let isDeployed = try await manager.sync(credentialId: "base64url-id")
+/// // Check a credential against its wallet on chain.
+/// let walletHoldsPasskey = try await manager.sync(credentialId: "base64url-id")
 ///
 /// // Delete a pending credential.
 /// try await manager.deleteCredential(credentialId: "base64url-id")
@@ -271,88 +344,174 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
 
     // MARK: - Public API: Sync
 
-    /// Synchronises a single credential with on-chain contract state.
+    /// Checks a credential against its wallet on chain and returns whether the wallet
+    /// holds the passkey.
     ///
-    /// Queries the contract instance for the credential's `contractId` via
-    /// Soroban RPC. When the contract instance exists the credential is
-    /// removed from local storage (deployment is confirmed) and the method
-    /// returns `true`. When the contract instance does not exist, when the
-    /// credential has no associated `contractId`, or when the on-chain check
-    /// fails for any reason (transport error, parse error, RPC error), the
-    /// method returns `false` without throwing.
+    /// The check depends on the kind of the record:
+    /// - A record of the wallet's creating passkey, at an address derived from the passkey and
+    ///   an accepted deployer, or without a wallet, which is checked at the configured
+    ///   deployer's derived address. Without a wallet there the result is `false`. A record that
+    ///   holds this device's approval of the wallet reads context rule 0, which must be
+    ///   unexpired and hold the passkey exactly once. Any other record verifies the wallet's
+    ///   creation, as a connect does: a verified creation gives `true` and returns an
+    ///   `.occupied` or `.failed` record to `.pending`; a creation that contradicts the accepted
+    ///   deployers, builds, policy sets or the record's passkey makes the record `.occupied` with
+    ///   the reason in `deploymentError` and gives `false`.
+    /// - A record with a context rule ID: the wallet's stored rule must be unexpired and hold the
+    ///   passkey exactly once. Then a record of a passkey added on this device becomes this
+    ///   device's approval of the wallet. Otherwise such a record becomes `.failed` when its
+    ///   addition transaction failed.
+    /// - Any other record names a wallet off the passkey's derived addresses: `false`.
     ///
-    /// The on-chain check intentionally swallows errors: a pending-credentials
-    /// sweep needs a binary answer, not a failure mode. The credential remains
-    /// in storage in any non-deployed outcome.
+    /// Sync never removes a record.
     ///
     /// - Parameter credentialId: Identifier of the credential to sync, in any base64url
     ///   spelling.
-    /// - Returns: `true` when the contract is deployed and the credential was
-    ///   removed from local storage, otherwise `false`.
+    /// - Returns: Whether the wallet holds the passkey.
     /// - Throws:
     ///   - ``SmartAccountValidationException/InvalidInput`` when `credentialId` is empty or
     ///     not base64url.
     ///   - ``SmartAccountCredentialException/NotFound`` when no credential with the supplied
     ///     identifier exists in storage.
-    ///   - ``SmartAccountStorageException/ReadFailed`` when reading the credential fails.
+    ///   - ``SmartAccountStorageException`` when reading or writing the credential fails.
+    ///   - ``SmartAccountWalletException/ProvenanceUnverified`` and
+    ///     ``SmartAccountWalletException/IndexerBehind`` when the creation cannot be checked;
+    ///     ``SmartAccountTransactionException`` when a request fails. Before these errors the
+    ///     manager emits ``OZSmartAccountEvent/credentialSyncFailed(credentialId:error:)``, and
+    ///     the record stays unchanged.
     @discardableResult
     public func sync(credentialId: String) async throws -> Bool {
         return try await endingCancelledCallAsCancellation {
-            try await performSync(credentialId: credentialId)
+            try await performSync(credentialId: credentialId) == .deployed
         }
     }
 
-    private func performSync(credentialId: String) async throws -> Bool {
+    /// Syncs a credential and returns its outcome; ``OZCredentialSyncOutcome/deployed`` when
+    /// the wallet holds the passkey.
+    private func performSync(credentialId: String) async throws -> OZCredentialSyncOutcome {
         let id = try OZCredentialId.canonical(credentialId)
-        let found = try await findRecord(id)
-        guard let credential = found.record else {
+        guard let record = try await findRecord(id).record else {
             throw SmartAccountCredentialException.notFound(credentialId: id)
         }
-
-        guard let contractAddress = credential.contractId, !contractAddress.isEmpty else {
-            return false
-        }
-
-        try Task.checkCancellation()
-
-        let response = await kit.sorobanServer.getContractData(
-            contractId: contractAddress,
-            key: .ledgerKeyContractInstance,
-            durability: .persistent
-        )
-
-        switch response {
-        case .success:
-            // A completed lookup can cancel before local cleanup begins.
-            try Task.checkCancellation()
-            do {
-                try await removeRecord(found)
-            } catch {
-                // why: storage failures during the post-confirmation cleanup
-                // are surfaced as "not deployed" so the credential stays in
-                // storage and a later sync attempt can retry the cleanup. The
-                // on-chain state is already authoritative; treating the
-                // cleanup failure as success would orphan the local entry.
-                return false
+        let credentialIdBytes = try Data(base64URLEncoded: id)
+        let derived = try await kit.config.derivedAddresses(credentialId: credentialIdBytes)
+        do {
+            switch record.kind(derivedAddresses: derived) {
+            case .birthSigner:
+                return try await syncBirthSigner(record, credentialId: credentialIdBytes, target: record.contractOrNil ?? derived[0])
+            case .secondary:
+                return try await syncSecondary(record, credentialId: credentialIdBytes)
+            case .neither:
+                return .notApplicable
             }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            kit.events.emit(.credentialSyncFailed(credentialId: id, error: error))
+            throw error
+        }
+    }
+
+    /// Syncs the record of the wallet's creating passkey against the wallet at `target`.
+    private func syncBirthSigner(
+        _ record: OZStoredCredential, credentialId: Data, target: String
+    ) async throws -> OZCredentialSyncOutcome {
+        guard let instance = try await kit.transactionOperations.readWalletInstance(contractId: target) else {
+            return OZCredentialManager.outcome(of: record)
+        }
+        if record.isApproved(for: target) {
+            let holds = try await walletHoldsSigner(of: record, credentialId: credentialId, contractId: target, ruleId: 0)
+            return holds ? .deployed : OZCredentialManager.outcome(of: record)
+        }
+        do {
+            _ = try await OZBirthVerification(kit: kit).verify(
+                contractId: target, credentialId: credentialId, recordKey: record.publicKey,
+                localHash: record.deploymentTransactionHash, latestLedger: instance.latestLedger)
+        } catch let error as SmartAccountWalletException where OZCredentialManager.contradictsBirthProfile(error) {
+            try await saveSynced(record.withStatus(.occupied, error: error.message))
+            return .occupied
+        }
+        if record.deploymentStatus == .occupied || record.deploymentStatus == .failed {
+            try await saveSynced(record.withStatus(.pending, error: nil))
+        }
+        return .deployed
+    }
+
+    /// The outcome of a record that the sync leaves as it is and whose wallet does not hold
+    /// the passkey.
+    private static func outcome(of record: OZStoredCredential) -> OZCredentialSyncOutcome {
+        switch record.deploymentStatus {
+        case .pending: return .pending
+        case .failed: return .failed
+        case .occupied: return .occupied
+        case .deployed: return .signerAbsent
+        }
+    }
+
+    /// Whether `error` is a contradiction the wallet's own creation proves: another birth
+    /// signer than the record's passkey, or a creation outside the accepted builds and profile.
+    private static func contradictsBirthProfile(_ error: SmartAccountWalletException) -> Bool {
+        switch error {
+        case is SmartAccountWalletException.OwnershipUnverified:
             return true
-        case .failure(let rpcError):
-            // why: the on-chain check is non-fatal — any RPC failure maps to
-            // "not yet deployed" so a sweep continues across every credential.
-            // Emit credentialSyncFailed so listeners can react without catching.
-            kit.events.emit(.credentialSyncFailed(credentialId: id, error: rpcError))
+        case let error as SmartAccountWalletException.ProvenanceUnverified:
+            return error.reason == .birthProfileMismatch || error.reason == .birthBuildNotAccepted
+        default:
             return false
         }
     }
 
-    /// Synchronises every stored credential with on-chain contract state.
+    /// Syncs the record of a passkey added to or confirmed on its wallet.
+    private func syncSecondary(_ record: OZStoredCredential, credentialId: Data) async throws -> OZCredentialSyncOutcome {
+        guard let contract = record.contractOrNil, let ruleId = record.contextRuleId,
+              try await kit.transactionOperations.readWalletInstance(contractId: contract) != nil else {
+            return OZCredentialManager.outcome(of: record)
+        }
+        if try await walletHoldsSigner(of: record, credentialId: credentialId, contractId: contract, ruleId: ruleId) {
+            if record.isAdditionMarker, let birthWasmHash = record.birthWasmHash {
+                try await saveSynced(record.approving(
+                    contractId: contract, birthWasmHash: birthWasmHash, publicKey: record.publicKey,
+                    contextRuleId: ruleId, isPrimary: record.isPrimary,
+                    deploymentTransactionHash: record.deploymentTransactionHash))
+            }
+            return .deployed
+        }
+        // The history decides a failed addition; an addition it does not hold stays unknown.
+        if record.isAdditionMarker, record.deploymentStatus != .failed, let hash = record.deploymentTransactionHash,
+           let addition = try await OZCreationHistory.transaction(
+               hash: hash, contractId: contract, sorobanServer: kit.sorobanServer, horizon: kit.horizonTransactions),
+           !addition.successful {
+            try await saveSynced(record.withStatus(.failed, error: "The addition transaction \(hash) failed"))
+            return .failed
+        }
+        return OZCredentialManager.outcome(of: record)
+    }
+
+    /// Whether context rule `ruleId` of `contractId` is unexpired and holds the record's
+    /// passkey exactly once.
+    private func walletHoldsSigner(
+        of record: OZStoredCredential, credentialId: Data, contractId: String, ruleId: UInt32
+    ) async throws -> Bool {
+        let signer = try OZExternalSigner(
+            verifierAddress: kit.config.webauthnVerifierAddress, keyData: record.publicKey + credentialId)
+        guard let read = try await kit.transactionOperations.readContextRule(contractId: contractId, ruleId: ruleId) else {
+            return false
+        }
+        return read.rule.holdsExactly(signer, latestLedger: read.latestLedger)
+    }
+
+    /// Saves the record a sync changed.
+    private func saveSynced(_ record: OZStoredCredential) async throws {
+        // A cancelled sync leaves the record unchanged.
+        try Task.checkCancellation()
+        try await saveRecord(record)
+    }
+
+    /// Syncs every stored credential and reports each one; a sync that throws does not end
+    /// the others.
     ///
-    /// Iterates the full credential set, invoking ``sync(credentialId:)`` for
-    /// each entry. Deployed credentials are removed from storage (and counted
-    /// as `deployed`); failed credentials are counted as `failed`; everything
-    /// else is counted as `pending`.
-    ///
-    /// - Returns: An ``OZSyncResult`` summarising the deployment status counts.
+    /// - Returns: An ``OZSyncResult`` with the outcome of every credential and the error of
+    ///   each sync that threw.
     /// - Throws: ``SmartAccountStorageException/ReadFailed`` when reading the credential
     ///   set fails.
     public func syncAll() async throws -> OZSyncResult {
@@ -363,45 +522,40 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
 
     private func performSyncAll() async throws -> OZSyncResult {
         let all = try await reading("all") { try await storage.getAll() }
-
-        var deployed = 0
-        var pending = 0
-        var failed = 0
-
+        var outcomes: [String: OZCredentialSyncOutcome] = [:]
+        var errors: [String: Error] = [:]
         for credential in all {
             try Task.checkCancellation()
-            let exists: Bool
+            let id = (try? OZCredentialId.canonical(credential.credentialId)) ?? credential.credentialId
             do {
-                exists = try await sync(credentialId: credential.credentialId)
-            } catch is SmartAccountCredentialException {
-                // why: the credential may have been removed by an earlier
-                // iteration of this loop (or by a concurrent caller). Treat a
-                // missing-credential error as "not deployed" so the loop
-                // proceeds across the remaining entries.
-                exists = false
-            }
-
-            if exists {
-                deployed += 1
-            } else if credential.deploymentStatus == .failed {
-                failed += 1
-            } else {
-                pending += 1
+                outcomes[id] = try await performSync(credentialId: id)
+            } catch is SmartAccountCredentialException.NotFound {
+                // A concurrent caller removed the record.
+                continue
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                outcomes[id] = .error
+                errors[id] = error
             }
         }
-
-        return OZSyncResult(deployed: deployed, pending: pending, failed: failed)
+        let count = { (outcome: OZCredentialSyncOutcome) in outcomes.values.filter { $0 == outcome }.count }
+        return OZSyncResult(
+            deployed: count(.deployed), pending: count(.pending), failed: count(.failed),
+            occupied: count(.occupied), signerAbsent: count(.signerAbsent),
+            notApplicable: count(.notApplicable), outcomes: outcomes, errors: errors)
     }
+
 
     // MARK: - Public API: Delete
 
-    /// Deletes a pending credential from storage.
+    /// Deletes a credential from storage when its wallet does not hold the passkey.
     ///
-    /// Before deletion the manager runs ``sync(credentialId:)`` to confirm the
-    /// contract has not been deployed on-chain. When the contract is already
-    /// deployed the sync removes the credential and the deletion is rejected
-    /// with ``SmartAccountCredentialException/Invalid`` because the wallet exists on-chain
-    /// and the local entry is no longer authoritative.
+    /// Before deletion the manager runs ``sync(credentialId:)``. A sync that returns `true`
+    /// refuses the deletion, and so does a sync that throws, unless the wallet's creation can
+    /// never be verified: the creation history is unavailable, the indexer does not list the
+    /// wallet, no creation hash is known without an indexer, or the creation transaction holds
+    /// no top-level creation of the wallet.
     ///
     /// On successful deletion the manager emits a
     /// ``OZSmartAccountEvent/credentialDeleted(credentialId:)`` event.
@@ -413,9 +567,10 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///     not base64url.
     ///   - ``SmartAccountCredentialException/NotFound`` when no credential with the supplied
     ///     identifier exists in storage.
-    ///   - ``SmartAccountCredentialException/Invalid`` when the credential is already
-    ///     deployed on-chain.
-    ///   - ``SmartAccountStorageException/ReadFailed`` when reading the credential fails.
+    ///   - ``SmartAccountCredentialException/Invalid`` when the wallet holds the passkey.
+    ///   - The error of the sync that refuses the deletion.
+    ///   - ``SmartAccountStorageException/ReadFailed`` when reading the credential fails; for a
+    ///     record the adapter cannot read, ``clearAll()`` removes it.
     ///   - ``SmartAccountStorageException/WriteFailed`` when deletion fails.
     public func deleteCredential(credentialId: String) async throws {
         return try await endingCancelledCallAsCancellation {
@@ -425,19 +580,31 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
 
     private func performDeleteCredential(credentialId: String) async throws {
         let id = try OZCredentialId.canonical(credentialId)
-        let found = try await findRecord(id)
-        guard found.record != nil else {
-            throw SmartAccountCredentialException.notFound(credentialId: id)
+        do {
+            guard try await findRecord(id).record != nil else {
+                throw SmartAccountCredentialException.notFound(credentialId: id)
+            }
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            throw SmartAccountStorageException.ReadFailed(
+                message: "\(error.message); clearAll() removes records the storage adapter cannot read", cause: error)
         }
 
-        let isDeployed = try await sync(credentialId: id)
-        if isDeployed {
+        let walletHoldsPasskey: Bool
+        do {
+            walletHoldsPasskey = try await performSync(credentialId: id) == .deployed
+        } catch let error as SmartAccountWalletException.ProvenanceUnverified where error.reason?.isPermanent == true {
+            // A creation that no later check can verify does not keep the record.
+            walletHoldsPasskey = false
+        }
+        if walletHoldsPasskey {
             throw SmartAccountCredentialException.invalid(
                 reason: "Cannot delete a deployed credential. The wallet exists on-chain."
             )
         }
 
-        try await removeRecord(found)
+        // A cancelled call keeps the record; the sync may have saved it under its canonical ID.
+        try Task.checkCancellation()
+        try await removeRecord(findRecord(id))
         kit.events.emit(.credentialDeleted(credentialId: id))
     }
 
@@ -570,11 +737,15 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         try await updateCredential(credentialId: credentialId, updates: update)
     }
 
-    /// Clears every credential from storage.
+    /// Clears every credential and the stored session, without checks, and ends the kit's
+    /// connection. When it ends a connection it emits
+    /// ``OZSmartAccountEvent/walletDisconnected(contractId:)``.
     ///
     /// This operation is irreversible. Use with caution.
     ///
-    /// - Throws: ``SmartAccountStorageException/WriteFailed`` when clearing fails.
+    /// - Throws: ``SmartAccountStorageException/WriteFailed`` when clearing the credentials or
+    ///   the session fails, the first failure; the session is cleared and the connection ends
+    ///   also when clearing the credentials fails.
     public func clearAll() async throws {
         return try await endingCancelledCallAsCancellation {
             try await performClearAll()
@@ -582,12 +753,22 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     }
 
     private func performClearAll() async throws {
+        var failure: Error?
         do {
-            try await storage.clear()
-        } catch let error as SmartAccountStorageException {
-            throw error
+            try await writing("all") { try await storage.clear() }
         } catch {
-            throw SmartAccountStorageException.writeFailed(key: "all", cause: error)
+            failure = error
+        }
+        do {
+            try await writing("session") { try await storage.clearSession() }
+        } catch {
+            failure = failure ?? error
+        }
+        if let contractId = kit.clearConnection() {
+            kit.events.emit(.walletDisconnected(contractId: contractId))
+        }
+        if let failure {
+            throw failure
         }
     }
 
@@ -638,6 +819,14 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///     ``SmartAccountStorageException/WriteFailed`` when storage fails.
     internal func saveRecord(_ record: OZStoredCredential) async throws {
         let found = try await findRecord(OZCredentialId.canonical(record.credentialId))
+        try await saveRecord(record.withCredentialId(found.id), replacing: found)
+    }
+
+    internal func saveAdditionMarker(_ record: OZStoredCredential) async throws {
+        let found = try await findRecord(OZCredentialId.canonical(record.credentialId))
+        if found.record?.holdsApproval == true {
+            throw SmartAccountCredentialException.alreadyExists(credentialId: found.id)
+        }
         try await saveRecord(record.withCredentialId(found.id), replacing: found)
     }
 
@@ -723,29 +912,5 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
         } catch {
             throw SmartAccountStorageException.writeFailed(key: key, cause: error)
         }
-    }
-}
-
-private extension OZStoredCredential {
-
-    /// The same record under `credentialId`.
-    func withCredentialId(_ credentialId: String) -> OZStoredCredential {
-        return OZStoredCredential(
-            credentialId: credentialId,
-            publicKey: publicKey,
-            contractId: contractId,
-            deploymentStatus: deploymentStatus,
-            deploymentError: deploymentError,
-            deploymentTransactionHash: deploymentTransactionHash,
-            contextRuleId: contextRuleId,
-            birthWasmHash: birthWasmHash,
-            createdAt: createdAt,
-            lastUsedAt: lastUsedAt,
-            nickname: nickname,
-            isPrimary: isPrimary,
-            transports: transports,
-            deviceType: deviceType,
-            backedUp: backedUp
-        )
     }
 }

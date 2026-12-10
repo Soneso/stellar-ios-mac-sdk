@@ -145,7 +145,8 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         useUpgradedAuth: Bool = true,
         authDigestSchemes: [String: OZAuthDigestScheme] = [:],
         acceptedWasmHashes: [String]? = nil,
-        network: Network = .testnet
+        network: Network = .testnet,
+        sorobanServer: SorobanServer? = nil
     ) async throws -> PipelineHarness {
         let provider = RecordingWebAuthnProvider()
         let deployer = try deployerSigner.map { try KeyPair(accountId: $0.address) } ?? deployerOverride ?? deterministicDeployer()
@@ -163,7 +164,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
             authDigestSchemes: authDigestSchemes,
             acceptedWasmHashes: acceptedWasmHashes
         )
-        let liveServer = MockSorobanServer.makeMockedSorobanServer()
+        let liveServer = sorobanServer ?? MockSorobanServer.makeMockedSorobanServer()
         let kit = MockOZSmartAccountKit(
             config: config,
             sorobanServer: liveServer,
@@ -2882,16 +2883,219 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
                       "expected the unexpected-status message, got: \(result.error ?? "nil")")
     }
 
-    /// The polling transport-failure arm and the NOT_FOUND timeout arm of
-    /// `pollForConfirmation` both require exhausting the hard-coded 30-attempt /
-    /// 3-second retry budget (90 seconds wall clock). Both are skipped because
-    /// they would block the suite for the full budget; covering them needs the
-    /// polling cadence to be injectable via configuration.
-    func test_submit_pollTransportFailureAndNotFound_areTimeoutGated() throws {
-        try XCTSkipIf(
-            true,
-            "pollForConfirmation hardcodes a 30x3s retry budget; the transport-failure and NOT_FOUND arms would block the suite ~90s. Covering them needs an injectable polling cadence."
-        )
+    /// Polling that ends with NOT_FOUND or fails returns a failed result with the hash and
+    /// the reason.
+    func test_submit_pollNotFoundOrFailure_returnsAFailedResultWithTheHash() async throws {
+        let notFound = try JSONDecoder().decode(GetTransactionResponse.self, from: Data(
+            #"{"status": "NOT_FOUND", "latestLedger": 1000, "latestLedgerCloseTime": "0", "oldestLedger": 900, "oldestLedgerCloseTime": "0"}"#.utf8))
+        let cases: [(GetTransactionResponseEnum, String)] = [
+            (.success(response: notFound), "Transaction not confirmed after 30 polling attempts"),
+            (.failure(error: .requestFailed(message: "polling failed")), "Polling failed: ")
+        ]
+        for (answer, reason) in cases {
+            let h = try await buildPipelineHarness(sorobanServer: PolledSorobanServer(answer: answer))
+            enqueueDeployerAccount(deployer: h.deployer)
+            script.enqueueSimulate(authEntries: [])
+            script.enqueueSimulate(authEntries: [])
+            script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "polled")
+
+            let result = try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
+
+            XCTAssertFalse(result.success)
+            XCTAssertEqual(result.hash, "polled")
+            XCTAssertTrue(result.error?.hasPrefix(reason) == true, result.error ?? "")
+        }
+    }
+
+    // ========================================================================
+    // submitOrRelay: outcome reported to a bound recorder
+    // ========================================================================
+
+    /// The pipeline reports to the recorder bound to the task the hash once the transaction
+    /// is sent, before polling, and the outcome it reaches.
+    func test_submit_reportsTheSendAndTheOutcomeToABoundRecorder() async throws {
+        enum Route { case rpc(sendStatus: String), rpcPollFailure, rpcTransportFailure, relayer(body: String), relayerTransportFailure }
+        let cases: [(name: String, route: Route, pollStatus: String?, expected: String, sent: Bool)] = [
+            ("rpc included", .rpc(sendStatus: SendTransactionResponse.STATUS_PENDING), GetTransactionResponse.STATUS_SUCCESS,
+             "known h SUCCESS", true),
+            ("rpc unexpected poll status", .rpc(sendStatus: SendTransactionResponse.STATUS_PENDING), "BIZARRE_STATUS",
+             "uncertain h", true),
+            ("rpc polling failure", .rpcPollFailure, nil, "uncertain h", true),
+            ("rpc refused", .rpc(sendStatus: SendTransactionResponse.STATUS_ERROR), nil, "notSent", false),
+            ("rpc try again later", .rpc(sendStatus: SendTransactionResponse.STATUS_TRY_AGAIN_LATER), nil, "notSent", false),
+            ("rpc transport failure", .rpcTransportFailure, nil, "uncertain envelope", false),
+            ("relayer included", .relayer(body: #"{"success":true,"hash":"h"}"#), GetTransactionResponse.STATUS_FAILED,
+             "known h FAILED", true),
+            ("relayer success without hash", .relayer(body: #"{"success":true}"#), nil, "uncertain nil", false),
+            ("relayer timeout", .relayer(body: #"{"success":false,"hash":"h","code":"TIMEOUT","error":"timed out"}"#), nil,
+             "uncertain h", false),
+            ("relayer transport failure", .relayerTransportFailure, nil, "uncertain nil", false),
+            ("relayer on-chain failure", .relayer(body: #"{"success":false,"hash":"h","code":"ONCHAIN_FAILED","error":"reverted"}"#),
+             nil, "failedOnChain h", true),
+            ("relayer refusal", .relayer(body: #"{"success":false,"hash":"h","code":"INVALID_PARAMS","error":"bad"}"#), nil,
+             "notSent", false)
+        ]
+        let session = makeMockedURLSession()
+        defer { session.invalidateAndCancel() }
+        for testCase in cases {
+            script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            var useRelayer = false
+            var failSend = false
+            var server: SorobanServer?
+            var relayerReply: MockURLProtocol.HandlerResult?
+            switch testCase.route {
+            case .rpc(let status):
+                script.setSendSuccess(status: status, hash: "h")
+            case .rpcPollFailure:
+                script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "h")
+                server = PolledSorobanServer(answer: .failure(error: .requestFailed(message: "polling failed")))
+            case .rpcTransportFailure:
+                failSend = true
+            case .relayer(let body):
+                useRelayer = true
+                relayerReply = .success((MockSorobanServer.makeHttpResponse(url: URL(string: "https://relayer.example.com")),
+                                         Data(body.utf8)))
+            case .relayerTransportFailure:
+                useRelayer = true
+                relayerReply = .failure(MockURLProtocol.timeoutError)
+            }
+            let relayer = useRelayer ? try OZRelayerClient(relayerUrl: "https://relayer.example.com", urlSession: session) : nil
+            defer { relayer?.close() }
+            let h = try await buildPipelineHarness(relayer: relayer, sorobanServer: server)
+            enqueueDeployerAccount(deployer: h.deployer)
+            script.enqueueSimulate(authEntries: [])
+            script.enqueueSimulate(authEntries: [])
+            if let pollStatus = testCase.pollStatus {
+                script.enqueueGetTransactionResponse(status: pollStatus, ledger: 1001)
+            }
+            let activeScript = script!
+            let polls = LockedBox(0)
+            let sentEnvelope = LockedBox<String?>(nil)
+            MockURLProtocol.requestHandler = { request in
+                if request.url?.host == "relayer.example.com", let relayerReply {
+                    return relayerReply
+                }
+                let body = MockSorobanServer.extractBody(from: request)
+                let json = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                switch json?["method"] as? String {
+                case "getTransaction":
+                    polls.modify { $0 += 1 }
+                case "sendTransaction" where failSend:
+                    sentEnvelope.set((json?["params"] as? [String: Any])?["transaction"] as? String)
+                    return .failure(MockURLProtocol.timeoutError)
+                default:
+                    break
+                }
+                return MockSorobanServer.handle(request: request, script: activeScript)
+            }
+            let pollsAtSend = LockedBox<[Int]>([])
+            let recorder = OZSubmissionRecorder { _ in pollsAtSend.modify { $0.append(polls.get()) } }
+
+            _ = try? await OZSubmissionRecorder.$current.withValue(recorder) {
+                try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
+            }
+
+            var expected = testCase.expected
+            if expected == "uncertain envelope" {
+                let envelope = try XCTUnwrap(sentEnvelope.get(), testCase.name)
+                expected = "uncertain " + (try MockSorobanServerScript.envelopeHashHex(envelopeXdr: envelope))
+            }
+            XCTAssertEqual(describe(recorder.outcome), expected, testCase.name)
+            XCTAssertEqual(recorder.pollingFailure != nil, testCase.name == "rpc polling failure", testCase.name)
+            XCTAssertEqual(pollsAtSend.get(), testCase.sent ? [0] : [], testCase.name)
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+    }
+
+    /// An empty hash names no transaction: nothing is polled or announced, and a bound
+    /// recorder gets an uncertain outcome with the hash of the signed envelope where the call
+    /// sends one. An RPC answer without a hash throws.
+    func test_submit_emptyHash_isNeitherPolledNorAnnounced() async throws {
+        let routes: [(name: String, relayer: Bool, envelope: Bool, rpcStatus: String?)] = [
+            ("relayer host function", true, false, nil),
+            ("relayer envelope", true, true, nil),
+            ("rpc pending", false, true, SendTransactionResponse.STATUS_PENDING),
+            ("rpc duplicate", false, true, SendTransactionResponse.STATUS_DUPLICATE)
+        ]
+        let session = makeMockedURLSession()
+        defer { session.invalidateAndCancel() }
+        for route in routes {
+            script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            let relayer = route.relayer ? try OZRelayerClient(relayerUrl: "https://relayer.example.com", urlSession: session) : nil
+            defer { relayer?.close() }
+            let h = try await buildPipelineHarness(relayer: relayer)
+            enqueueDeployerAccount(deployer: h.deployer)
+            if route.relayer && route.envelope {
+                script.enqueueSimulate(authEntries: [try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB)])
+                script.setGetLatestLedger(sequence: 1000)
+            } else {
+                script.enqueueSimulate(authEntries: [])
+            }
+            script.enqueueSimulate(authEntries: [])
+            if let status = route.rpcStatus {
+                script.setSendSuccess(status: status, hash: "")
+            }
+            let activeScript = script!
+            let polls = LockedBox(0)
+            let envelope = LockedBox<String?>(nil)
+            MockURLProtocol.requestHandler = { request in
+                let json = MockSorobanServer.extractBody(from: request)
+                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                if request.url?.host == "relayer.example.com" {
+                    envelope.set(json?["xdr"] as? String)
+                    return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data(#"{"success":true,"hash":""}"#.utf8)))
+                }
+                switch json?["method"] as? String {
+                case "getTransaction":
+                    polls.modify { $0 += 1 }
+                case "sendTransaction":
+                    envelope.set((json?["params"] as? [String: Any])?["transaction"] as? String)
+                default:
+                    break
+                }
+                return MockSorobanServer.handle(request: request, script: activeScript)
+            }
+            let events = WalletEventRecorder(emitter: h.kit.events)
+            let sent = LockedBox<[String]>([])
+            let recorder = OZSubmissionRecorder { hash in sent.modify { $0.append(hash) } }
+
+            var thrown: Error?
+            do {
+                _ = try await OZSubmissionRecorder.$current.withValue(recorder) {
+                    try await h.txOps.submit(hostFunction: try noopHostFunction(), auth: [])
+                }
+            } catch {
+                thrown = error
+            }
+
+            let builtHash = try envelope.get().map { try MockSorobanServerScript.envelopeHashHex(envelopeXdr: $0) }
+            XCTAssertEqual(route.envelope, builtHash != nil, route.name)
+            XCTAssertEqual(describe(recorder.outcome), "uncertain \(builtHash ?? "nil")", route.name)
+            XCTAssertEqual(polls.get(), 0, route.name)
+            XCTAssertEqual(sent.get(), [], route.name)
+            XCTAssertFalse(events.allEvents.contains { if case .transactionSubmitted = $0 { return true }; return false }, route.name)
+            if route.rpcStatus != nil {
+                let failure = try XCTUnwrap(thrown as? SmartAccountTransactionException.SubmissionFailed, route.name)
+                XCTAssertTrue(failure.message.contains("No transaction hash returned from submission"), failure.message)
+            } else {
+                XCTAssertNil(thrown, route.name)
+            }
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+    }
+
+    private func describe(_ outcome: OZSubmissionOutcome?) -> String {
+        switch outcome {
+        case .none: return "none"
+        case .notSent: return "notSent"
+        case .uncertain(let hash, _): return "uncertain \(hash ?? "nil")"
+        case .known(let hash, let response): return "known \(hash) \(response.status)"
+        case .failedOnChain(let hash, _): return "failedOnChain \(hash ?? "nil")"
+        }
     }
 
     // ========================================================================
@@ -5197,6 +5401,16 @@ extension OZTransactionOperationsPipelineTests {
                 let capture = try OZSubmissionCapture(route: .relayerEnvelope, script: script)
                 let h = try await buildPipelineHarness(relayer: capture.relayer, deployerOverride: row.keypair, deployerSigner: row.signer)
                 let accountKey = try scriptMissingAccount(h.deployer)
+                if registers {
+                    // Adding needs the approval of the connected wallet and reads its rule first.
+                    try await h.kit.storage.save(credential: OZStoredCredential(
+                        credentialId: credentialIdB64Url, publicKey: validPublicKey(), contractId: contractA,
+                        deploymentStatus: .deployed, birthWasmHash: h.kit.config.accountWasmHash))
+                    (h.kit.contextRuleManagerProtocol as? StubContextRuleManager)?.parseContextRuleResult = OZParsedContextRule(
+                        id: 0, contextType: .defaultRule, name: "", signers: [], signerIds: [], policies: [],
+                        policyIds: [], validUntil: nil)
+                    script.enqueueSimulate(resultXdr: SCValXDR.void.xdrEncoded)
+                }
                 script.enqueueSimulate(authEntries: [
                     try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: contractB),
                     try benignWalletEntry(nonce: 7)
@@ -5219,7 +5433,7 @@ extension OZTransactionOperationsPipelineTests {
                 }
                 XCTAssertEqual(h.provider.registerCalls.count, registers ? 1 : 0, label)
                 XCTAssertEqual(h.provider.authenticateCalls.count, 0, label)
-                XCTAssertEqual(script.simulateCallCount, 1, label)
+                XCTAssertEqual(script.simulateCallCount, registers ? 2 : 1, "\(label): the rule read and the simulation")
                 XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0, label)
                 XCTAssertEqual(script.sendCallCount, 0, label)
                 XCTAssertEqual(row.signer?.calls.count ?? 0, 0, label)
@@ -5389,5 +5603,24 @@ extension OZTransactionOperationsPipelineTests {
         }
         XCTAssertEqual(h.provider.authenticateCalls.count, 0)
         XCTAssertEqual(script.sendCallCount, 0)
+    }
+}
+
+/// A mocked RPC whose polling for a transaction ends at once with `answer`, without the
+/// polling cadence.
+private final class PolledSorobanServer: SorobanServer, @unchecked Sendable {
+    private let answer: GetTransactionResponseEnum
+
+    init(answer: GetTransactionResponseEnum) {
+        self.answer = answer
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        super.init(endpoint: "https://mock-rpc.invalid/rpc", urlSession: URLSession(configuration: configuration))
+    }
+
+    override func pollTransaction(
+        hash: String, maxAttempts: Int = 30, sleepStrategy: @Sendable (Int) -> TimeInterval = { _ in 1.0 }
+    ) async -> GetTransactionResponseEnum {
+        return answer
     }
 }

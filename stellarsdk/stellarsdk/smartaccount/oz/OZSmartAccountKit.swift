@@ -430,7 +430,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
 
     private func performDisconnect() async throws {
         // NSLock cannot span an await; sync helper does the clear-and-snapshot transition.
-        let contractIdToEmit = clearConnectedStateSnapshot()
+        let contractIdToEmit = clearConnection()
 
         try await storage.clearSession()
 
@@ -445,7 +445,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// Returns the previously connected contract id (or `nil` when no
     /// wallet was connected) so the caller can decide whether to emit a
     /// disconnect event outside the lock.
-    private func clearConnectedStateSnapshot() -> String? {
+    internal func clearConnection() -> String? {
         stateLock.lock()
         defer { stateLock.unlock() }
         let previousContractId = _contractId

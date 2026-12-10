@@ -97,6 +97,14 @@ internal protocol OZCredentialManagerProtocol: AnyObject, Sendable {
     ///   base64url; ``SmartAccountStorageException``.
     func saveRecord(_ record: OZStoredCredential) async throws
 
+    /// Saves `record`, the marker of a passkey addition, unless the stored record of its
+    /// credential holds an approval. A completed registration is saved also in a cancelled
+    /// task.
+    ///
+    /// - Throws: ``SmartAccountCredentialException/AlreadyExists`` when the stored record holds
+    ///   an approval; ``SmartAccountStorageException`` when storage fails.
+    func saveAdditionMarker(_ record: OZStoredCredential) async throws
+
     /// Updates the credential's last-used timestamp to the current wall-clock time.
     ///
     /// - Parameter credentialId: Base64URL-encoded credential identifier.
@@ -260,6 +268,11 @@ internal protocol OZSmartAccountKitProtocol: AnyObject, Sendable {
     /// A failure to remove the stored session is dropped, so the error that led here reaches
     /// the caller.
     func dropRefusedWallet(contractId: String) async
+
+    /// Ends the connection without touching storage.
+    ///
+    /// - Returns: The contract of the connection that ended, `nil` without a connection.
+    func clearConnection() -> String?
 
     /// Removes the stored session when it names this contract.
     func removeSessionIfFor(contractId: String) async throws

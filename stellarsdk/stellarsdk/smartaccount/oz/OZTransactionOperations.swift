@@ -1399,22 +1399,89 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   and sync refuse alike.
     /// - Throws: ``SmartAccountTransactionException`` for every other failed simulation.
     internal func readContextRule(contractId: String, ruleId: UInt32) async throws -> (rule: OZParsedContextRule, latestLedger: Int)? {
+        guard let read = try await readRawContextRule(contractId: contractId, ruleId: ruleId),
+              let rule = try? kit.contextRuleManagerProtocol.parseContextRule(read.value) else {
+            return nil
+        }
+        return (rule, read.latestLedger)
+    }
+
+    /// Reads the raw context rule `ruleId` of `contractId`; `nil` when it does not exist
+    /// (contract error #3000).
+    private func readRawContextRule(contractId: String, ruleId: UInt32) async throws -> (value: SCValXDR, latestLedger: Int)? {
         let hostFunction = HostFunctionXDR.invokeContract(InvokeContractArgsXDR(
             contractAddress: try SCAddressXDR(contractId: contractId),
             functionName: ContextRuleMethod.getContextRule,
             args: [.u32(ruleId)]
         ))
-        let read: (value: SCValXDR, latestLedger: Int)
         do {
-            read = try await simulateRead(hostFunction: hostFunction)
+            return try await simulateRead(hostFunction: hostFunction)
         } catch let error as SmartAccountTransactionException.SimulationFailed
                     where error.reportedContractError?.code == UInt32(OZContractErrorCodes.contextRuleNotFound) {
             return nil
         }
-        guard let rule = try? kit.contextRuleManagerProtocol.parseContextRule(read.value) else {
-            return nil
+    }
+
+    /// Reads the number of context rules stored on `contractId`, expired rules included.
+    ///
+    /// - Returns: The count and the latest ledger of the read.
+    /// - Throws: ``SmartAccountTransactionException`` when the simulation fails;
+    ///   ``SmartAccountValidationException/InvalidInput`` when the result is not a `U32`.
+    internal func readContextRuleCount(contractId: String) async throws -> (count: UInt32, latestLedger: Int) {
+        let read = try await simulateRead(hostFunction: .invokeContract(InvokeContractArgsXDR(
+            contractAddress: try SCAddressXDR(contractId: contractId),
+            functionName: ContextRuleMethod.getContextRulesCount,
+            args: []
+        )))
+        guard case .u32(let count) = read.value else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "result",
+                reason: "Expected U32 result from \(ContextRuleMethod.getContextRulesCount), got: \(read.value.messageText)"
+            )
         }
-        return (rule, read.latestLedger)
+        return (count, read.latestLedger)
+    }
+
+    /// Reads the stored context rules of `contractId` from rule ID 0 upward, below
+    /// `maxScanId`, until the stored rule count is collected. A removed rule leaves its ID
+    /// empty (contract error #3000), which is skipped; every other failure throws.
+    ///
+    /// - Returns: The raw rules in ascending ID order, the stored rule count, and the latest
+    ///   ledger of the count read.
+    internal func readContextRules(
+        contractId: String, maxScanId: UInt32
+    ) async throws -> (rules: [SCValXDR], count: UInt32, latestLedger: Int) {
+        let stored = try await readContextRuleCount(contractId: contractId)
+        var rules: [SCValXDR] = []
+        var id: UInt32 = 0
+        while id < maxScanId && UInt32(rules.count) < stored.count {
+            try Task.checkCancellation()
+            if let rule = try await readRawContextRule(contractId: contractId, ruleId: id) {
+                rules.append(rule.value)
+            }
+            id += 1
+        }
+        return (rules, stored.count, stored.latestLedger)
+    }
+
+    /// Reads the instance entry of the wallet `contractId`.
+    ///
+    /// - Returns: The entry and the latest ledger of the read; `nil` when no contract lives
+    ///   at the address.
+    /// - Throws: ``SmartAccountValidationException/InvalidAddress`` for an address that is
+    ///   no contract address; ``SmartAccountTransactionException/SubmissionFailed`` with the
+    ///   RPC error as cause when the read fails.
+    internal func readWalletInstance(contractId: String) async throws -> (entry: LedgerEntry, latestLedger: Int)? {
+        let instanceKey = try OZTransactionOperations.contractInstanceLedgerKey(contractId: contractId)
+        switch await kit.sorobanServer.getLedgerEntries(base64EncodedKeys: [instanceKey]) {
+        case .success(let response):
+            return response.entries.first.map { ($0, response.latestLedger) }
+        case .failure(let error):
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: "Contract lookup failed for \(contractId): \(rpcErrorMessage(error))",
+                cause: error
+            )
+        }
     }
 
     // MARK: - Private helpers
@@ -1641,12 +1708,17 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             }
         }
 
+        let recorder = OZSubmissionRecorder.current
+        // The signed envelope's hash finds a transaction whose send has no known outcome.
+        let builtHash = { try? transaction.getTransactionHash(network: .custom(passphrase: self.kit.config.networkPassphrase)) }
         if useRelayer {
             guard let relayer = kit.relayerClient else {
                 throw SmartAccountTransactionException.submissionFailed(
                     reason: "Relayer is not configured"
                 )
             }
+            // A recorder reads the hash of a refused transaction too.
+            let keepRejectedHash = retainRejectedRelayerHash || recorder != nil
             let relayerResponse: OZRelayerResponse
             if hasSourceAuth {
                 let envelope: TransactionEnvelopeXDR
@@ -1658,8 +1730,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                         cause: error
                     )
                 }
-                relayerResponse = await relayer.sendXdr(transactionEnvelope: envelope)
-            } else if retainRejectedRelayerHash {
+                relayerResponse = keepRejectedHash
+                    ? await relayer.sendXdrKeepingRejectedHash(transactionEnvelope: envelope)
+                    : await relayer.sendXdr(transactionEnvelope: envelope)
+            } else if keepRejectedHash {
                 relayerResponse = await relayer.sendKeepingRejectedHash(
                     hostFunction: hostFunction, authEntries: signedAuthEntries)
             } else {
@@ -1669,7 +1743,9 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
 
-            if emitEvents, let hash = relayerResponse.hash {
+            // An empty hash names no transaction.
+            let relayerHash = relayerResponse.hash.flatMap { $0.isEmpty ? nil : $0 }
+            if emitEvents, let hash = relayerHash {
                 kit.events.emit(
                     .transactionSubmitted(
                         hash: hash,
@@ -1678,13 +1754,27 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
 
-            if relayerResponse.success, let hash = relayerResponse.hash {
+            let error = relayerResponse.error ?? "Relayer submission failed"
+            if relayerResponse.success, let hash = relayerHash {
+                await recorder?.sent(hash)
                 return try await pollForConfirmation(hash: hash)
+            }
+            if relayerResponse.success || relayerResponse.outcomeUnknown {
+                // The relayer builds the transaction of a host function call, so only an
+                // envelope has a hash of its own.
+                recorder?.record(.uncertain(hash: relayerHash ?? (hasSourceAuth ? builtHash() : nil), reason: error))
+            } else if relayerResponse.errorCode == OZRelayerErrorCodes.ONCHAIN_FAILED {
+                if let hash = relayerHash {
+                    await recorder?.sent(hash)
+                }
+                recorder?.record(.failedOnChain(hash: relayerHash, reason: error))
+            } else {
+                recorder?.record(.notSent(reason: error))
             }
             return OZTransactionResult(
                 success: false,
-                hash: retainRejectedRelayerHash ? relayerResponse.hash : nil,
-                error: relayerResponse.error ?? "Relayer submission failed"
+                hash: retainRejectedRelayerHash ? relayerHash : nil,
+                error: error
             )
         }
 
@@ -1694,6 +1784,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
         switch sendResponse {
         case .success(let sendResult):
+            if sendResult.status != SendTransactionResponse.STATUS_PENDING
+                && sendResult.status != SendTransactionResponse.STATUS_DUPLICATE {
+                recorder?.record(.notSent(reason: "Transaction submission returned status \(sendResult.status)"))
+            }
             switch sendResult.status {
             case SendTransactionResponse.STATUS_ERROR:
                 return OZTransactionResult(
@@ -1709,6 +1803,12 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             case SendTransactionResponse.STATUS_PENDING,
                  SendTransactionResponse.STATUS_DUPLICATE:
+                guard !sendResult.transactionId.isEmpty else {
+                    // A queued answer without a hash names nothing to poll.
+                    let reason = "No transaction hash returned from submission"
+                    recorder?.record(.uncertain(hash: builtHash(), reason: reason))
+                    throw SmartAccountTransactionException.submissionFailed(reason: reason)
+                }
                 if emitEvents {
                     kit.events.emit(
                         .transactionSubmitted(
@@ -1717,6 +1817,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                         )
                     )
                 }
+                await recorder?.sent(sendResult.transactionId)
                 return try await pollForConfirmation(hash: sendResult.transactionId)
             default:
                 // A status other than PENDING or DUPLICATE reports a
@@ -1729,10 +1830,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
         case .failure(let error):
-            throw SmartAccountTransactionException.submissionFailed(
-                reason: "Failed to send transaction: \(rpcErrorMessage(error))",
-                cause: error
-            )
+            // The network may have received the transaction; its hash finds it.
+            let reason = "Failed to send transaction: \(rpcErrorMessage(error))"
+            recorder?.record(.uncertain(hash: builtHash(), reason: reason))
+            throw SmartAccountTransactionException.submissionFailed(reason: reason, cause: error)
         }
     }
 
@@ -1745,8 +1846,15 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             maxAttempts: 30,
             sleepStrategy: { _ in 3.0 }
         )
+        let recorder = OZSubmissionRecorder.current
         switch response {
         case .success(let txResponse):
+            if txResponse.status == GetTransactionResponse.STATUS_SUCCESS
+                || txResponse.status == GetTransactionResponse.STATUS_FAILED {
+                recorder?.record(.known(hash: hash, response: txResponse))
+            } else {
+                recorder?.record(.uncertain(hash: hash, reason: "Transaction status \(txResponse.status) after polling"))
+            }
             switch txResponse.status {
             case GetTransactionResponse.STATUS_SUCCESS:
                 let ledger: UInt32? = txResponse.ledger.map { UInt32($0) }
@@ -1773,6 +1881,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
         case .failure(let error):
+            recorder?.record(.uncertain(hash: hash, reason: "Polling failed: \(rpcErrorMessage(error))"), pollingFailure: error)
             return OZTransactionResult(
                 success: false,
                 hash: hash,
@@ -2135,6 +2244,46 @@ internal enum OZSubmissionOutcome {
     /// `FAILED`.
     case known(hash: String, response: GetTransactionResponse)
 
-    /// The relayer reports that the network included the transaction and it failed.
-    case failedOnChain(hash: String, reason: String)
+    /// The relayer reports that the network included the transaction and it failed; the
+    /// hash when the relayer names it.
+    case failedOnChain(hash: String?, reason: String)
+}
+
+/// Receives the outcome the submission pipeline reaches for the task it is bound to. A
+/// passkey addition records its signer from that outcome, which the public
+/// ``OZTransactionResult`` does not tell apart: a refused send and an unknown outcome both
+/// read as a failed result.
+internal final class OZSubmissionRecorder: @unchecked Sendable {
+
+    /// The recorder bound to the current task, if any.
+    @TaskLocal static var current: OZSubmissionRecorder?
+
+    /// Called with the transaction hash once the transaction is sent, before polling.
+    let sent: @Sendable (String) async -> Void
+
+    private let lock = NSLock()
+    private var recorded: OZSubmissionOutcome?
+    private var failure: Error?
+
+    init(sent: @escaping @Sendable (String) async -> Void) {
+        self.sent = sent
+    }
+
+    /// The outcome the pipeline reached; `nil` when it ended before the send.
+    var outcome: OZSubmissionOutcome? {
+        lock.lock(); defer { lock.unlock() }
+        return recorded
+    }
+
+    /// The request error of the last poll when every poll after the send failed.
+    var pollingFailure: Error? {
+        lock.lock(); defer { lock.unlock() }
+        return failure
+    }
+
+    func record(_ outcome: OZSubmissionOutcome, pollingFailure: Error? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        recorded = outcome
+        failure = pollingFailure
+    }
 }

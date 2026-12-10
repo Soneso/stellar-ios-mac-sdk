@@ -49,10 +49,11 @@ public enum OZSmartAccountEvent: Sendable, Equatable, Hashable {
     /// - Parameter contractId: The smart account contract address (`C…` strkey).
     case walletConnectedHeadless(contractId: String)
 
-    /// Emitted when a wallet is disconnected.
+    /// Emitted when the kit's connection to a wallet ends.
     ///
-    /// This event is fired when `disconnect()` is called. The session is cleared,
-    /// but stored credentials remain for future reconnection.
+    /// Fired by `disconnect()`, which clears the session and keeps the stored credentials;
+    /// by ``OZCredentialManager/clearAll()``, which also removes the credentials; and when a
+    /// connect refuses the wallet the kit is connected to.
     ///
     /// - Parameter contractId: The smart account contract address that was disconnected.
     case walletDisconnected(contractId: String)
@@ -108,18 +109,13 @@ public enum OZSmartAccountEvent: Sendable, Equatable, Hashable {
     ///   - success: `true` if submitted successfully, `false` if submission failed.
     case transactionSubmitted(hash: String, success: Bool)
 
-    /// Emitted when ``OZCredentialManager/sync(credentialId:)`` cannot reach
-    /// the RPC endpoint and the credential could not be reconciled with
-    /// on-chain state.
-    ///
-    /// The credential is retained in local storage so a subsequent sync
-    /// attempt can retry the on-chain check. The payload identifies which
-    /// credential was being synced and the underlying error that prevented
-    /// the check.
+    /// Emitted when ``OZCredentialManager/sync(credentialId:)`` fails: a request fails or the
+    /// wallet's creation cannot be checked. The sync then throws the same error and leaves the
+    /// record unchanged, so a later sync can check again.
     ///
     /// - Parameters:
     ///   - credentialId: Base64URL-encoded credential identifier being synced.
-    ///   - error: The underlying RPC error that prevented the on-chain check.
+    ///   - error: The error the sync throws.
     case credentialSyncFailed(credentialId: String, error: Error)
 
     // MARK: - Type tag

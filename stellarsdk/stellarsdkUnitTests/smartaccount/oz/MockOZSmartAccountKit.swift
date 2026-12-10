@@ -235,6 +235,15 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
         }
     }
 
+    func clearConnection() -> String? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        let previous = connectedContractId
+        connectedCredentialId = nil
+        connectedContractId = nil
+        return previous
+    }
+
     private func clearConnectedStateIfMatching(contractId: String) -> Bool {
         stateLock.lock()
         defer { stateLock.unlock() }
@@ -264,10 +273,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
 
     /// Clears the connected state. Used by tests to model `disconnect`.
     func clearConnectedState() {
-        stateLock.lock()
-        connectedCredentialId = nil
-        connectedContractId = nil
-        stateLock.unlock()
+        _ = clearConnection()
     }
 }
 
@@ -386,6 +392,13 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
 
     func saveRecord(_ record: OZStoredCredential) async throws {
         stateQueue.sync { _savedRecords.append(record) }
+        try await storage.save(credential: record)
+    }
+
+    func saveAdditionMarker(_ record: OZStoredCredential) async throws {
+        if try await storage.get(credentialId: record.credentialId)?.holdsApproval == true {
+            throw SmartAccountCredentialException.alreadyExists(credentialId: record.credentialId)
+        }
         try await storage.save(credential: record)
     }
 

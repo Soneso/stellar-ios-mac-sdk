@@ -1499,15 +1499,13 @@ final class OZContextRuleManagerTests: XCTestCase {
     }
 
     // ========================================================================
-    // getAllContextRules — gap-skip on SimulationFailed (line 322)
+    // getAllContextRules: a removed rule's gap is skipped
     // ========================================================================
 
-    /// `getAllContextRules` skips identifiers whose per-rule simulation reports
-    /// a ``SmartAccountTransactionException/SimulationFailed`` (a removed-rule
-    /// gap) and continues scanning. The script reports a count of 1, fails the
-    /// simulate for id=0 (the gap), and returns a payload for id=1, so the scan
-    /// must traverse the catch branch at id=0 and collect the rule at id=1.
-    func test_getAllContextRules_simulationFailedGap_isSkippedAndScanContinues() async throws {
+    /// `getAllContextRules` skips an identifier whose rule read fails with contract error
+    /// #3000, a removed rule's gap, and continues scanning. The script reports a count of 1,
+    /// answers id=0 with #3000 and id=1 with a rule, so the scan collects the rule at id=1.
+    func test_getAllContextRules_removedRuleGap_isSkippedAndScanContinues() async throws {
         let script = MockSorobanServerScript()
         MockSorobanServer.activate(script: script)
         defer {
@@ -1522,9 +1520,9 @@ final class OZContextRuleManagerTests: XCTestCase {
         script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
         script.enqueueSimulate(resultXdr: SCValXDR.u32(1).xdrEncoded ?? "")
 
-        // getContextRule(id: 0) — simulation error models a removed-rule gap.
+        // getContextRule(id: 0): the contract reports a removed rule as #3000.
         script.setGetAccountResponse(accountId: deployer.accountId, sequence: 2)
-        script.enqueueSimulateError("rule 0 has been removed")
+        script.enqueueSimulateError("HostError: Error(Contract, #3000)")
 
         // getContextRule(id: 1) — the single surviving rule payload.
         script.setGetAccountResponse(accountId: deployer.accountId, sequence: 3)
@@ -1542,9 +1540,7 @@ final class OZContextRuleManagerTests: XCTestCase {
 
     /// The stored rule count comes from the RPC simulation. A count of
     /// `UInt32.max` with a scan bound of 3 must visit ids 0 to 2 only and
-    /// collect the rules found there: the scan bound caps both the loop and
-    /// the storage reserved for the result, which the returned array's
-    /// capacity shows.
+    /// collect the rules found there.
     func test_getAllContextRules_hugeActiveCount_isBoundedByScanId() async throws {
         let script = MockSorobanServerScript()
         MockSorobanServer.activate(script: script)
@@ -1566,7 +1562,7 @@ final class OZContextRuleManagerTests: XCTestCase {
 
         // getContextRule(id: 1): a removed-rule gap.
         script.setGetAccountResponse(accountId: deployer.accountId, sequence: 3)
-        script.enqueueSimulateError("rule 1 has been removed")
+        script.enqueueSimulateError("HostError: Error(Contract, #3000)")
 
         // getContextRule(id: 2): a rule payload.
         script.setGetAccountResponse(accountId: deployer.accountId, sequence: 4)
@@ -1582,9 +1578,25 @@ final class OZContextRuleManagerTests: XCTestCase {
         }
         XCTAssertEqual(first, 0xA0)
         XCTAssertEqual(second, 0xA2)
-        // The returned array keeps the storage reserved during the scan; the reservation
-        // is bounded by the scan bound, not by the RPC count.
-        XCTAssertLessThanOrEqual(result.capacity, 64, "Reserved \(result.capacity) slots for a scan bound of 3")
+    }
+
+    func test_getAllContextRules_simulationFailureOtherThanAGap_isThrown() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let (_, manager) = try connectedKitWithScriptedServer()
+        script.enqueueSimulate(resultXdr: SCValXDR.u32(1).xdrEncoded ?? "")
+        script.enqueueSimulateError("HostError: Error(Storage, MissingValue)")
+
+        do {
+            _ = try await manager.getAllContextRules(maxScanId: 10)
+            XCTFail("expected SimulationFailed")
+        } catch let error as SmartAccountTransactionException.SimulationFailed {
+            XCTAssertTrue(error.message.contains("Error(Storage, MissingValue)"), error.message)
+        }
     }
 
     // ========================================================================

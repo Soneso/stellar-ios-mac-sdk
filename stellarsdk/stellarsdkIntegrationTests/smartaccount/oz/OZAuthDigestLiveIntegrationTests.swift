@@ -418,6 +418,87 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
     }
 
     // ========================================================================
+    // MARK: - Sync, adding and confirming passkeys
+    // ========================================================================
+
+    /// On one created wallet, since the indexer needs minutes per wallet: an added passkey's
+    /// record becomes approved and connects on the same storage without a prompt; sync
+    /// answers for the approved and for an unapproved record of the creating passkey; a device
+    /// with empty storage connects by prompt, confirms the added passkey and connects with it
+    /// without a prompt.
+    func testAddedPasskey_isApprovedAndConfirmedOnASecondDevice_andSyncChecksBothRecordKinds() async throws {
+        let deployer = try await fundedAccount()
+        let provider = SoftwareP256WebAuthnProvider()
+        let storage = OZInMemoryStorageAdapter()
+        let (created, added) = try await withKit(v080, deployer, webauthnProvider: provider, storage: storage) { kit in
+            let created = try await kit.walletOperations.createWallet(userName: "Adding device", autoSubmit: true)
+            let added = try await kit.signerManager.addNewPasskeySigner(contextRuleId: 0, userName: "Added passkey")
+            return (created, added)
+        }
+        result("add-passkey", v080, created.contractId, hash: added.transactionResult.hash,
+               error: added.transactionResult.success ? nil : added.transactionResult.error)
+        let addedRecord = try await storage.get(credentialId: added.credentialId)
+        XCTAssertEqual(addedRecord?.deploymentStatus, .deployed)
+        XCTAssertEqual(addedRecord?.contractId, created.contractId)
+        XCTAssertEqual(addedRecord?.contextRuleId, 0)
+        XCTAssertEqual(addedRecord?.birthWasmHash, v080.wasmHash)
+        XCTAssertEqual(addedRecord?.deploymentTransactionHash, added.transactionResult.hash)
+
+        let prompts = provider.authentications
+        let addedConnect = try await withKit(v080, deployer, webauthnProvider: provider, storage: storage) { kit in
+            try await kit.walletOperations.connectWallet(options: OZConnectWalletOptions(credentialId: added.credentialId))
+        }
+        XCTAssertEqual(addedConnect, .connected(credentialId: added.credentialId, contractId: created.contractId,
+                                                restoredFromSession: false))
+        XCTAssertEqual(provider.authentications, prompts, "an approved added passkey connects without a prompt")
+
+        let confirmed = try await confirmedTransaction(try XCTUnwrap(created.transactionHash), server: SorobanServer(endpoint: rpcUrl))
+        try await awaitCandidate(credentialId: created.credentialId, contractId: created.contractId,
+                                 ledger: try XCTUnwrap(confirmed.ledger))
+
+        let storedCreator = try await storage.get(credentialId: created.credentialId)
+        let creatorRecord = try XCTUnwrap(storedCreator)
+        let unapproved = OZInMemoryStorageAdapter()
+        try await unapproved.save(credential: OZStoredCredential(
+            credentialId: created.credentialId, publicKey: creatorRecord.publicKey, contractId: created.contractId,
+            deploymentStatus: .failed, deploymentError: "an earlier failure"))
+        let verified = try await withKit(v080, deployer, webauthnProvider: provider, storage: unapproved) { kit in
+            try await kit.credentialManager.sync(credentialId: created.credentialId)
+        }
+        XCTAssertTrue(verified, "the verified creation of an unapproved record")
+        let reset = try await unapproved.get(credentialId: created.credentialId)
+        XCTAssertEqual(reset?.deploymentStatus, .pending, "a verified failed record returns to pending")
+        XCTAssertNil(reset?.deploymentError)
+        XCTAssertNil(reset?.birthWasmHash, "sync writes no approval")
+        let approvedSyncs = try await withKit(v080, deployer, webauthnProvider: provider, storage: storage) { kit in
+            (try await kit.credentialManager.sync(credentialId: created.credentialId),
+             try await kit.credentialManager.sync(credentialId: added.credentialId))
+        }
+        XCTAssertTrue(approvedSyncs.0, "rule 0 holds the creating passkey")
+        XCTAssertTrue(approvedSyncs.1, "rule 0 holds the added passkey")
+
+        let secondDevice = OZInMemoryStorageAdapter()
+        let confirmation = try await withKit(v080, deployer, webauthnProvider: provider, storage: secondDevice) { kit in
+            _ = try await kit.walletOperations.connectWallet(options: OZConnectWalletOptions(prompt: true))
+            return try await kit.signerManager.confirmPasskeySigner(credentialId: added.credentialId)
+        }
+        XCTAssertEqual(confirmation.deploymentStatus, .deployed)
+        XCTAssertEqual(confirmation.contractId, created.contractId)
+        XCTAssertEqual(confirmation.contextRuleId, 0)
+        XCTAssertEqual(confirmation.publicKey, addedRecord?.publicKey)
+        let stored = try await secondDevice.get(credentialId: added.credentialId)
+        XCTAssertEqual(stored, confirmation)
+        let confirmedPrompts = provider.authentications
+        let secondConnect = try await withKit(v080, deployer, webauthnProvider: provider, storage: secondDevice) { kit in
+            try await kit.walletOperations.connectWallet(options: OZConnectWalletOptions(credentialId: added.credentialId))
+        }
+        XCTAssertEqual(secondConnect, .connected(credentialId: added.credentialId, contractId: created.contractId,
+                                                 restoredFromSession: false))
+        XCTAssertEqual(provider.authentications, confirmedPrompts, "a confirmed passkey connects without a prompt")
+        result("confirm-added-passkey", v080, created.contractId)
+    }
+
+    // ========================================================================
     // MARK: - Cases
     // ========================================================================
 
@@ -1042,12 +1123,12 @@ private struct LiveGateFailure: Error, CustomStringConvertible {
 
 /// A WebAuthn authenticator in software: a CryptoKit P-256 key generated per registration,
 /// assertions with the user present and user verified flags over client data that carries the
-/// challenge as given.
+/// challenge as given. A prompt without allowed credentials is answered by the first
+/// registered passkey.
 private final class SoftwareP256WebAuthnProvider: WebAuthnProvider, @unchecked Sendable {
 
     private let lock = NSLock()
-    private var credentialId: Data?
-    private var privateKey: P256.Signing.PrivateKey?
+    private var passkeys: [(credentialId: Data, privateKey: P256.Signing.PrivateKey)] = []
     private var authenticateCount = 0
 
     /// The number of assertions this authenticator produced.
@@ -1076,11 +1157,8 @@ private final class SoftwareP256WebAuthnProvider: WebAuthnProvider, @unchecked S
 
     func authenticate(challenge: Data, allowCredentials: [WebAuthnAllowCredential]?) async throws -> WebAuthnAuthenticationResult {
         countAuthentication()
-        guard let (id, key) = registered() else {
-            throw WebAuthnException.AuthenticationFailed(message: "authenticate called before register")
-        }
-        if let allowed = allowCredentials, !allowed.contains(where: { $0.id == id }) {
-            throw WebAuthnException.AuthenticationFailed(message: "the allowed credentials do not include the registered one")
+        guard let (id, key) = registered(allowing: allowCredentials) else {
+            throw WebAuthnException.AuthenticationFailed(message: "no registered passkey is allowed")
         }
         let clientDataJSON = Data(
             ("{\"type\":\"webauthn.get\",\"challenge\":\"\(challenge.base64URLEncodedString())\"," +
@@ -1104,14 +1182,13 @@ private final class SoftwareP256WebAuthnProvider: WebAuthnProvider, @unchecked S
 
     private func store(credentialId: Data, privateKey: P256.Signing.PrivateKey) {
         lock.lock(); defer { lock.unlock() }
-        self.credentialId = credentialId
-        self.privateKey = privateKey
+        passkeys.append((credentialId, privateKey))
     }
 
-    private func registered() -> (Data, P256.Signing.PrivateKey)? {
+    private func registered(allowing allowed: [WebAuthnAllowCredential]?) -> (Data, P256.Signing.PrivateKey)? {
         lock.lock(); defer { lock.unlock() }
-        guard let id = credentialId, let key = privateKey else { return nil }
-        return (id, key)
+        guard let allowed else { return passkeys.first }
+        return passkeys.first { passkey in allowed.contains { $0.id == passkey.credentialId } }
     }
 }
 

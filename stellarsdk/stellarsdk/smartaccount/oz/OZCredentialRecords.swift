@@ -54,6 +54,48 @@ extension OZStoredCredential {
         return derivedAddresses.contains(contract) ? .birthSigner : .neither
     }
 
+    /// The same record under `credentialId`.
+    internal func withCredentialId(_ credentialId: String) -> OZStoredCredential {
+        return OZStoredCredential(
+            credentialId: credentialId,
+            publicKey: publicKey,
+            contractId: contractId,
+            deploymentStatus: deploymentStatus,
+            deploymentError: deploymentError,
+            deploymentTransactionHash: deploymentTransactionHash,
+            contextRuleId: contextRuleId,
+            birthWasmHash: birthWasmHash,
+            createdAt: createdAt,
+            lastUsedAt: lastUsedAt,
+            nickname: nickname,
+            isPrimary: isPrimary,
+            transports: transports,
+            deviceType: deviceType,
+            backedUp: backedUp
+        )
+    }
+
+    /// The record with the status `status` and the error `error`, everything else kept.
+    internal func withStatus(_ status: OZCredentialDeploymentStatus, error: String?) -> OZStoredCredential {
+        return OZStoredCredential(
+            credentialId: credentialId,
+            publicKey: publicKey,
+            contractId: contractId,
+            deploymentStatus: status,
+            deploymentError: error,
+            deploymentTransactionHash: deploymentTransactionHash,
+            contextRuleId: contextRuleId,
+            birthWasmHash: birthWasmHash,
+            createdAt: createdAt,
+            lastUsedAt: lastUsedAt,
+            nickname: nickname,
+            isPrimary: isPrimary,
+            transports: transports,
+            deviceType: deviceType,
+            backedUp: backedUp
+        )
+    }
+
     /// The record as this device's approval of `contractId`: status `.deployed` with
     /// `birthWasmHash`, no error, and the app's metadata kept.
     internal func approving(

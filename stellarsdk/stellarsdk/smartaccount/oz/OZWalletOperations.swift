@@ -1037,7 +1037,12 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// managers with an explicit non-empty `selectedSigners` list.
     ///
     /// The contract address is validated. Its on-chain existence and its code are
-    /// verified before the connected state is set.
+    /// verified before the connected state is set. Nothing else is verified: not the
+    /// wallet's creation and not who controls it. Do not show such a wallet as a verified
+    /// deposit address. A passkey that signs through this connection with
+    /// `selectedSigners` passed no connect check. This connection is the only access to a
+    /// wallet that a passkey connect refuses. ``OZSignerManager/addNewPasskeySigner(contextRuleId:userName:selectedSigners:forceMethod:resolveContextRuleIds:)``
+    /// and ``OZSignerManager/confirmPasskeySigner(credentialId:contextRuleId:)`` refuse it.
     ///
     /// - Parameter contractId: Smart account contract address (`C…` strkey).
     /// - Returns: ``OZConnectToContractResult`` carrying the verified `contractId`.
@@ -1341,27 +1346,18 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///
     /// - Returns: The instance entry and the latest ledger of the read.
     private func readInstance(contractId: String) async throws -> (entry: LedgerEntry, latestLedger: Int) {
-        let instanceKey: String
+        let instance: (entry: LedgerEntry, latestLedger: Int)?
         do {
-            instanceKey = try OZTransactionOperations.contractInstanceLedgerKey(contractId: contractId)
-        } catch {
+            instance = try await kit.transactionOperations.readWalletInstance(contractId: contractId)
+        } catch is SmartAccountValidationException.InvalidAddress {
             throw SmartAccountWalletException.notFound(
                 identifier: SecretSeedRedaction.keyPositionText(contractId)
             )
         }
-        let response = await kit.sorobanServer.getLedgerEntries(base64EncodedKeys: [instanceKey])
-        switch response {
-        case .success(let response):
-            guard let entry = response.entries.first else {
-                throw SmartAccountWalletException.notFound(identifier: contractId)
-            }
-            return (entry, response.latestLedger)
-        case .failure(let error):
-            throw SmartAccountTransactionException.submissionFailed(
-                reason: "Contract lookup failed for \(contractId): \(rpcErrorMessage(error))",
-                cause: error
-            )
+        guard let instance else {
+            throw SmartAccountWalletException.notFound(identifier: contractId)
         }
+        return instance
     }
 
     /// Checks the code of the instance entry. On a refusal it disconnects the

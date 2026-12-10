@@ -1051,7 +1051,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
         let publicKey = passkeyPublicKey
         let passkeyCredId = Data(count: 16)
         let ed25519Key = Data(repeating: 0x22, count: 32)
-        let registration = MockWebAuthnProvider.defaultRegistrationResult()
+        let registration = registrationResult(credentialId: Data("added".utf8))
         let walletAddr = try SCAddressXDR(contractId: validContractId)
 
         let simpleParams = try OZPolicyInstallParams.simpleThreshold(threshold: 1).toScVal()
@@ -1206,6 +1206,11 @@ final class OZManagerSelectedSignersTests: XCTestCase {
 
         let connectedCredId = "aGVsbG8tc21hcnQtYWNjb3VudA"
         let connectedCredBytes = try Data(base64URLEncoded: connectedCredId)
+        // Adding needs the approval of the connected wallet; it reads its rule before the
+        // registration and after the outcome.
+        let approval = OZStoredCredential(
+            credentialId: connectedCredId, publicKey: publicKey, contractId: validContractId,
+            deploymentStatus: .deployed, birthWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a")
 
         for testCase in cases {
             let rootEntry = try matchingRootEntry(for: testCase.expectedHostFn)
@@ -1221,7 +1226,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
                 let deployer = try KeyPair.generateRandomKeyPair()
                 let provider = RecordingWebAuthnProvider()
                 let storage = OZInMemoryStorageAdapter()
-                try await storage.save(credential: OZStoredCredential(credentialId: connectedCredId, publicKey: publicKey, contractId: validContractId))
+                try await storage.save(credential: approval)
                 let config = try OZSmartAccountConfig(
                     rpcUrl: "https://mock-rpc.invalid/rpc",
                     networkPassphrase: Network.testnet.passphrase,
@@ -1237,14 +1242,18 @@ final class OZManagerSelectedSignersTests: XCTestCase {
                 kit.signerManagerOverride = OZSignerManager(kit: kit, contextRuleParser: parser)
                 kit.policyManagerOverride = OZPolicyManager(kit: kit, contextRuleParser: parser)
 
-                if testCase.name == "addNewPasskeySigner" {
+                let adds = testCase.name == "addNewPasskeySigner"
+                if adds {
                     provider.enqueueRegister(registration)
+                    (kit.contextRuleManagerProtocol as? StubContextRuleManager)?.parseContextRuleResult = rule
+                    script.enqueueSimulate(resultXdr: SCValXDR.void.xdrEncoded)
                 }
                 provider.enqueueAuthenticate(RecordingWebAuthnFixtures.authenticationResult(credentialId: connectedCredBytes))
                 script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
                 script.enqueueSimulate(authEntries: [rootEntry])
                 try script.setWalletInstanceResponse(contractId: validContractId, latestLedger: 1000)
                 script.enqueueSimulate(authEntries: [], minResourceFee: 200)
+                if adds { script.enqueueSimulate(resultXdr: SCValXDR.void.xdrEncoded) }
                 script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "single-\(testCase.name)")
                 script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1001)
 
@@ -1266,6 +1275,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
                 let provider = RecordingWebAuthnProvider()
                 let ed25519Adapter = try OZRecordingEd25519Adapter()
                 let storage = OZInMemoryStorageAdapter()
+                try await storage.save(credential: approval)
                 let config = try OZSmartAccountConfig(
                     rpcUrl: "https://mock-rpc.invalid/rpc",
                     networkPassphrase: Network.testnet.passphrase,
@@ -1285,13 +1295,17 @@ final class OZManagerSelectedSignersTests: XCTestCase {
                 kit.signerManagerOverride = OZSignerManager(kit: kit, contextRuleParser: parser)
                 kit.policyManagerOverride = OZPolicyManager(kit: kit, contextRuleParser: parser)
 
-                if testCase.name == "addNewPasskeySigner" {
+                let adds = testCase.name == "addNewPasskeySigner"
+                if adds {
                     provider.enqueueRegister(registration)
+                    (kit.contextRuleManagerProtocol as? StubContextRuleManager)?.parseContextRuleResult = rule
+                    script.enqueueSimulate(resultXdr: SCValXDR.void.xdrEncoded)
                 }
                 script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
                 script.enqueueSimulate(authEntries: [rootEntry])
                 try script.setWalletInstanceResponse(contractId: validContractId, latestLedger: 1000)
                 script.enqueueSimulate(authEntries: [], minResourceFee: 200)
+                if adds { script.enqueueSimulate(resultXdr: SCValXDR.void.xdrEncoded) }
                 script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "multi-\(testCase.name)")
                 script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1001)
 
@@ -1316,7 +1330,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
         requests: LockedBox<Int>,
         deployerKeypair: KeyPair? = nil,
         deployerSigner: OZDeployerSigner? = nil
-    ) throws -> (kit: MockOZSmartAccountKit, provider: RecordingWebAuthnProvider) {
+    ) async throws -> (kit: MockOZSmartAccountKit, provider: RecordingWebAuthnProvider) {
         MockURLProtocol.requestHandler = { _ in
             requests.modify { $0 += 1 }
             return .failure(MockURLProtocol.timeoutError)
@@ -1338,6 +1352,10 @@ final class OZManagerSelectedSignersTests: XCTestCase {
             : nil
         let kit = MockOZSmartAccountKit(config: config, sorobanServer: MockSorobanServer.makeMockedSorobanServer(), relayerClient: relayerClient)
         kit.setConnectedState(credentialId: "Y3JlZA", contractId: validContractId)
+        // Adding a passkey needs this device's approval of the connected wallet.
+        try await kit.storage.save(credential: OZStoredCredential(
+            credentialId: "Y3JlZA", publicKey: generatorPointPublicKey(), contractId: validContractId,
+            deploymentStatus: .deployed, birthWasmHash: config.accountWasmHash))
         return (kit, provider)
     }
 
@@ -1372,7 +1390,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
         for deployer in deployers {
             let expected = OZPipelineFixtures.signOnlyDeployerRefusal(deployer.name)
             for route in routes {
-                let (kit, provider) = try sharedDeployerKit(relayer: route.relayer, requests: requests,
+                let (kit, provider) = try await sharedDeployerKit(relayer: route.relayer, requests: requests,
                                                             deployerKeypair: deployer.keypair, deployerSigner: deployer.signer)
                 let txOps = OZTransactionOperations(kit: kit)
                 let multi = OZMultiSignerManager(kit: kit)
@@ -1440,7 +1458,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
     func test_sharedDeployerOnTheRpcRoute_inputErrorsComeBeforeTheRefusal() async throws {
         let requests = LockedBox(0)
         defer { MockURLProtocol.reset() }
-        let (kit, provider) = try sharedDeployerKit(relayer: false, requests: requests)
+        let (kit, provider) = try await sharedDeployerKit(relayer: false, requests: requests)
         let txOps = OZTransactionOperations(kit: kit)
         let multi = OZMultiSignerManager(kit: kit)
         let rules = OZContextRuleManager(kit: kit)
@@ -1512,7 +1530,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
             ("relayer", nil, true)
         ]
         for route in routes {
-            let (kit, provider) = try sharedDeployerKit(relayer: route.relayer, requests: requests)
+            let (kit, provider) = try await sharedDeployerKit(relayer: route.relayer, requests: requests)
             kit.setConnectedState(credentialId: nil, contractId: validContractId)
             let rules = OZContextRuleManager(kit: kit)
             let txOps = OZTransactionOperations(kit: kit)
@@ -1521,7 +1539,6 @@ final class OZManagerSelectedSignersTests: XCTestCase {
             let method = route.forceMethod
             let rows: [(String, () async throws -> Void)] = [
                 ("transfer without decimals", { _ = try await txOps.transfer(tokenContract: token, recipient: account, amount: "1", forceMethod: method) }),
-                ("addNewPasskeySigner", { _ = try await signers.addNewPasskeySigner(contextRuleId: 0, userName: "erin", forceMethod: method) }),
                 ("removeSignerBySigner", { _ = try await signers.removeSignerBySigner(contextRuleId: 0, signer: delegated, forceMethod: method) }),
                 ("removePolicyByAddress", { _ = try await policies.removePolicyByAddress(contextRuleId: 0, policyAddress: token, forceMethod: method) })
             ]
@@ -1541,7 +1558,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
     func test_sharedDeployerOnTheRpcRoute_cancellationInTheEarlySignerValidation_endsAsCancellation() async throws {
         let requests = LockedBox(0)
         defer { MockURLProtocol.reset() }
-        let (kit, provider) = try sharedDeployerKit(relayer: false, requests: requests)
+        let (kit, provider) = try await sharedDeployerKit(relayer: false, requests: requests)
         kit.externalSignersOverride = OZExternalSignerManager(
             networkPassphrase: Network.testnet.passphrase,
             walletAdapter: CancellingWalletAdapter(),

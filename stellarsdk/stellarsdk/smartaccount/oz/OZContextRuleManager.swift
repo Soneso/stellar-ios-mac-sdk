@@ -279,25 +279,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
 
     private func performGetContextRulesCount() async throws -> UInt32 {
         let connected = try kit.requireConnected()
-
-        let invokeArgs = InvokeContractArgsXDR(
-            contractAddress: try SCAddressXDR(contractId: connected.contractId),
-            functionName: ContextRuleMethod.getContextRulesCount,
-            args: []
-        )
-        let hostFunction = HostFunctionXDR.invokeContract(invokeArgs)
-
-        let resultScVal = try await kit.transactionOperations.simulateAndExtractResult(
-            hostFunction: hostFunction
-        )
-
-        guard case .u32(let count) = resultScVal else {
-            throw SmartAccountValidationException.invalidInput(
-                field: "result",
-                reason: "Expected U32 result from \(ContextRuleMethod.getContextRulesCount), got: \(resultScVal.messageText)"
-            )
-        }
-        return count
+        return try await kit.transactionOperations.readContextRuleCount(contractId: connected.contractId).count
     }
 
     /// Retrieves the stored context rules of the connected contract as raw
@@ -312,9 +294,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     /// The contract assigns monotonically increasing identifiers; when a rule
     /// is removed its slot becomes empty but the identifier is never reused,
     /// creating gaps. This method iterates identifiers from zero upward,
-    /// skipping gaps reported as ``SmartAccountTransactionException/SimulationFailed`` by
-    /// the underlying simulation, until either the stored rule count has been
-    /// collected or the effective scan upper bound is reached.
+    /// skipping gaps, which the contract reports as error #3000, until either the stored
+    /// rule count has been collected or the effective scan upper bound is reached.
     ///
     /// - Parameter maxScanId: Per-call scan upper bound override. When `nil`,
     ///   the kit configuration's ``OZSmartAccountConfig/maxContextRuleScanId``
@@ -323,37 +304,16 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///   order.
     /// - Throws:
     ///   - ``SmartAccountWalletException/NotConnected`` when no wallet is connected.
-    ///   - ``SmartAccountTransactionException`` for non-gap simulation failures.
+    ///   - ``SmartAccountTransactionException`` for every simulation failure other than a gap.
     ///   - ``SmartAccountValidationException`` when ``getContextRulesCount()`` returns a
     ///     non-`U32` value.
     public func getAllContextRules(maxScanId: UInt32? = nil) async throws -> [SCValXDR] {
-        let activeCount = try await getContextRulesCount()
-        if activeCount == 0 { return [] }
-
-        let effectiveScanId = maxScanId ?? kit.config.maxContextRuleScanId
-        var result: [SCValXDR] = []
-        // why: the count comes from the RPC simulation, while the scan below
-        // visits at most `effectiveScanId` identifiers and so collects at most
-        // that many rules; the smaller of the two bounds the reservation.
-        result.reserveCapacity(Int(min(activeCount, effectiveScanId)))
-
-        var id: UInt32 = 0
-        while id < effectiveScanId {
-            try Task.checkCancellation()
-            // why: stop as soon as the stored rules have been collected: the
-            // count fetched at the start of the scan is the authoritative
-            // termination signal.
-            if UInt32(result.count) >= activeCount { break }
-            do {
-                let ruleScVal = try await getContextRule(id: id)
-                result.append(ruleScVal)
-            } catch is SmartAccountTransactionException.SimulationFailed {
-                // Gap from a previously removed rule — skip and continue.
-            }
-            id &+= 1
+        return try await endingCancelledCallAsCancellation {
+            let connected = try kit.requireConnected()
+            return try await kit.transactionOperations.readContextRules(
+                contractId: connected.contractId, maxScanId: maxScanId ?? kit.config.maxContextRuleScanId
+            ).rules
         }
-
-        return result
     }
 
     /// Returns the parsed view of the stored context rules on the connected

@@ -505,12 +505,14 @@ extension MockSorobanServerScript {
         ingestGetLedgerEntriesResponse(payload: payload)
     }
 
-    /// Answers the next simulation, a context rule read, with rule 0: a Default rule that
+    /// Answers the next simulation, a context rule read, with rule `id`: a Default rule that
     /// holds `signers` and is valid until `validUntil`, read at `latestLedger`.
-    func enqueueContextRule(signers: [OZExternalSigner], validUntil: SCValXDR = .void, latestLedger: Int = 1000) throws {
+    func enqueueContextRule(
+        id: UInt32 = 0, signers: [OZExternalSigner], validUntil: SCValXDR = .void, latestLedger: Int = 1000
+    ) throws {
         let rule = SCValXDR.map([
             SCMapEntryXDR(key: .symbol("context_type"), val: .vec([.symbol("Default")])),
-            SCMapEntryXDR(key: .symbol("id"), val: .u32(0)),
+            SCMapEntryXDR(key: .symbol("id"), val: .u32(id)),
             SCMapEntryXDR(key: .symbol("name"), val: .string("")),
             SCMapEntryXDR(key: .symbol("policies"), val: .vec([])),
             SCMapEntryXDR(key: .symbol("signers"), val: .vec(try signers.map { try $0.toScVal() })),
@@ -1095,10 +1097,22 @@ struct OZCancellationFixture {
         }
     }
 
-    func assertNoWrites(file: StaticString = #filePath, line: UInt = #line) async throws {
+    /// Stores the approval of ``contract`` for the connected passkey `Y3JlZA`, which adding
+    /// and confirming a passkey need.
+    func approveConnectedWallet() async throws -> OZStoredCredential {
+        let approval = OZStoredCredential(
+            credentialId: "Y3JlZA", publicKey: Self.key, contractId: Self.contract, deploymentStatus: .deployed,
+            birthWasmHash: kit.config.accountWasmHash, createdAt: 1)
+        try await kit.storage.save(credential: approval)
+        return approval
+    }
+
+    func assertNoWrites(
+        seeded: [OZStoredCredential] = [], file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
         let credentials = try await kit.storage.getAll()
         let session = try await kit.storage.getSession()
-        XCTAssertTrue(credentials.isEmpty, file: file, line: line)
+        XCTAssertEqual(credentials, seeded, file: file, line: line)
         XCTAssertNil(session, file: file, line: line)
         XCTAssertEqual(kit.setConnectedStateInvocations.count, 1, file: file, line: line)
         let manager = kit.credentialManagerProtocol as! MockCredentialManager
@@ -1616,7 +1630,14 @@ func assertCompletedRegistrationSurvivesCancellation(creatingWallet: Bool, file:
     MockSorobanServer.activate(script: script)
     defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
     let fixture = try OZCancellationKitFixture()
-    if !creatingWallet { fixture.kit.setConnectedState(credentialId: "old", contractId: OZCancellationFixture.contract) }
+    if !creatingWallet {
+        // Adding needs the approval of the connected wallet and its rule.
+        fixture.kit.setConnectedState(credentialId: "Y3JlZA", contractId: OZCancellationFixture.contract)
+        try await fixture.backing.save(credential: OZStoredCredential(
+            credentialId: "Y3JlZA", publicKey: OZCancellationFixture.key, contractId: OZCancellationFixture.contract,
+            deploymentStatus: .deployed, birthWasmHash: fixture.kit.config.accountWasmHash))
+        try script.enqueueContextRule(signers: [])
+    }
     let registration = registrationResult(credentialId: Data("new".utf8))
     fixture.provider.enqueueRegister(registration)
     fixture.provider.onRegister = { cancelCurrentTask() }
@@ -1640,7 +1661,7 @@ func assertCompletedRegistrationSurvivesCancellation(creatingWallet: Bool, file:
     XCTAssertEqual(credential.backedUp, registration.backedUp, file: file, line: line)
     XCTAssertEqual(fixture.provider.registerCalls.count, 1, file: file, line: line)
     XCTAssertEqual(script.getLedgerEntriesCallCount, 0, file: file, line: line)
-    XCTAssertEqual(script.simulateCallCount, 0, file: file, line: line)
+    XCTAssertEqual(script.simulateCallCount, creatingWallet ? 0 : 1, file: file, line: line)
     XCTAssertEqual(script.sendCallCount, 0, file: file, line: line)
     XCTAssertFalse(events.allEvents.contains { if case .transactionSubmitted = $0 { return true }; return false }, file: file, line: line)
     XCTAssertEqual(fixture.kit.contractId, creatingWallet ? nil : OZCancellationFixture.contract, file: file, line: line)

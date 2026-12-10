@@ -69,6 +69,15 @@ final class MockOZMultiSignerManager: OZMultiSignerManager, @unchecked Sendable 
     /// failure.
     var throwOnSubmit: Error?
 
+    /// The outcome reported to a bound ``OZSubmissionRecorder``, as the real pipeline reports
+    /// it: a hash is reported as sent first, except the uncertain hash of a send that throws
+    /// (``throwOnSubmit``), which reaches the recorder only in the outcome. Without one the
+    /// recorder receives nothing. A ``throwOnSubmit`` error is thrown after the report.
+    var outcome: OZSubmissionOutcome?
+
+    /// The request error reported with ``outcome`` when every poll after the send failed.
+    var pollingFailure: Error?
+
     /// The fixture stands in for the whole pipeline, so the signer-set validation that sibling
     /// managers run before an early refusal does not run either.
     override func validateSignerSet(selectedSigners: [OZSelectedSigner]) async throws -> [String] {
@@ -95,14 +104,24 @@ final class MockOZMultiSignerManager: OZMultiSignerManager, @unchecked Sendable 
             resolveContextRuleIds: resolveContextRuleIds,
             mutationIntent: mutationIntent
         )
-        return try queue.sync { () -> OZTransactionResult in
+        let (result, outcome, error) = queue.sync { () -> (OZTransactionResult, OZSubmissionOutcome?, Error?) in
             _invocations.append(invocation)
-            if let error = throwOnSubmit { throw error }
-            if !queuedResults.isEmpty {
-                return queuedResults.removeFirst()
-            }
-            return defaultResult
+            let result = queuedResults.isEmpty || throwOnSubmit != nil ? defaultResult : queuedResults.removeFirst()
+            return (result, self.outcome, throwOnSubmit)
         }
+        if let outcome, let recorder = OZSubmissionRecorder.current {
+            switch outcome {
+            case .uncertain(let hash?, _):
+                if error == nil { await recorder.sent(hash) }
+            case .known(let hash, _), .failedOnChain(let hash?, _):
+                await recorder.sent(hash)
+            default:
+                break
+            }
+            recorder.record(outcome, pollingFailure: pollingFailure)
+        }
+        if let error { throw error }
+        return result
     }
 
     /// Clears every recorded invocation. Useful between assertion blocks in
