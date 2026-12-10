@@ -39,8 +39,12 @@ public class ManageOfferOperationResponse: OperationResponse, @unchecked Sendabl
     /// Issuer of the asset to sell.
     public let sellingAssetIssuer:String?
     
+    /// The exact rational price Horizon sends for an offer operation.
+    public let priceR:OfferPriceResponse
+
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
+        case priceR = "price_r"
         case offerId = "offer_id"
         case amount
         case price
@@ -60,6 +64,7 @@ public class ManageOfferOperationResponse: OperationResponse, @unchecked Sendabl
      */
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        priceR = try values.decode(OfferPriceResponse.self, forKey: .priceR)
         offerId = try values.decode(String.self, forKey: .offerId)
         amount = try values.decode(String.self, forKey: .amount)
         price = try values.decode(String.self, forKey: .price)

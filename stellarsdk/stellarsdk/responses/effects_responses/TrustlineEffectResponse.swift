@@ -12,8 +12,8 @@
 /// See [Stellar developer docs](https://developers.stellar.org)
 public class TrustlineEffectResponse: EffectResponse, @unchecked Sendable {
 
-    /// The maximum amount of the asset that the account is willing to hold.
-    public let limit:String
+    /// The maximum amount the account is willing to hold. Nil for authorization effects, which omit the limit.
+    public let limit:String?
 
     /// The asset type referenced by the trustline.
     public let assetType:String
@@ -47,7 +47,7 @@ public class TrustlineEffectResponse: EffectResponse, @unchecked Sendable {
      */
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        limit = try values.decode(String.self, forKey: .limit)
+        limit = try values.decodeIfPresent(String.self, forKey: .limit)
         assetType = try values.decode(String.self, forKey: .assetType)
         assetCode = try values.decodeIfPresent(String.self, forKey: .assetCode)
         assetIssuer = try values.decodeIfPresent(String.self, forKey: .assetIssuer)

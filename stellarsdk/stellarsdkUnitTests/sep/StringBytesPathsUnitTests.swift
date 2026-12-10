@@ -152,7 +152,7 @@ final class StringBytesPathsUnitTests: XCTestCase {
 
     func testHorizonPageWithAStringArgumentThatIsNotUTF8Decodes() throws {
         let page = try decodeHorizon(PageResponse<TransactionResponse>.self,
-                                     #"{"_links":{"self":{"href":"https://horizon-testnet.stellar.org/transactions?cursor=&limit=10&order=asc"}},"_embedded":{"records":[\#(invokeRecord)]}}"#)
+                                     #"{"_links":{"self":{"href":"https://horizon-testnet.stellar.org/transactions?cursor=&limit=10&order=asc"},"next":{"href":"next"},"prev":{"href":"prev"}},"_embedded":{"records":[\#(invokeRecord)]}}"#)
         let record = try XCTUnwrap(page.records.first)
         XCTAssertEqual(record.transactionEnvelope.xdrEncoded, stringEnvelope)
         XCTAssertEqual(try record.transactionEnvelope.txHash(network: .testnet).base16EncodedString(), stringHash)
@@ -256,7 +256,7 @@ final class StringBytesPathsUnitTests: XCTestCase {
         let links = ["self", "account", "ledger", "operations", "effects", "precedes", "succeeds", "transaction"]
             .map { #""\#($0)":{"href":"https://horizon-testnet.stellar.org/transactions/\#(stringHash)"}"# }
             .joined(separator: ",")
-        return #"{"_links":{\#(links)},"id":"\#(stringHash)","paging_token":"4294971392","successful":true,"hash":"\#(stringHash)","ledger":1,"created_at":"2026-11-20T00:00:00Z","source_account":"GAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYPSABOV","source_account_sequence":"1","fee_account":"GAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYPSABOV","fee_charged":"100","max_fee":"100","operation_count":1,"envelope_xdr":"\#(stringEnvelope)","result_xdr":"AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAYAAAAAMWY7wDS0QL1hghBFyMjOWiIK0e2q3tYL7i1B90ewq0lAAAAAA==","memo_type":"none","signatures":[]}"#
+        return #"{"_links":{\#(links)},"id":"\#(stringHash)","paging_token":"4294971392","successful":true,"hash":"\#(stringHash)","ledger":1,"created_at":"2026-11-20T00:00:00Z","source_account":"GAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYPSABOV","source_account_sequence":"1","fee_account":"GAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYPSABOV","fee_charged":"100","max_fee":"100","operation_count":1,"envelope_xdr":"\#(stringEnvelope)","result_xdr":"AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAAYAAAAAMWY7wDS0QL1hghBFyMjOWiIK0e2q3tYL7i1B90ewq0lAAAAAA==","fee_meta_xdr":"AAAAAA==","memo_type":"none","signatures":[]}"#
     }
 
     /// The `memo` field Horizon writes for ff fe 20 61 62 63, as JSON text.

@@ -30,12 +30,12 @@ import Foundation
 ///     if case .badRequest(_, let horizonError) = error,
 ///        let errorResponse = horizonError {
 ///         print("Error: \(errorResponse.title)")
-///         print("Detail: \(errorResponse.detail)")
+///         print("Detail: \(errorResponse.detail ?? errorResponse.title)")
 ///
 ///         // Check for transaction-specific errors
 ///         if let extras = errorResponse.extras,
 ///            let resultCodes = extras.resultCodes {
-///             print("Transaction result: \(resultCodes.transaction ?? "")")
+///             print("Transaction result: \(resultCodes.transaction)")
 ///             print("Operation results: \(resultCodes.operations ?? [])")
 ///         }
 ///     }
@@ -56,8 +56,8 @@ public class ErrorResponse: Decodable, @unchecked Sendable {
     /// HTTP status code (400, 404, 429, 500, etc.).
     public let httpStatusCode:UInt
 
-    /// Detailed description of the error and potential solutions.
-    public let detail:String
+    /// Detailed description of the error and potential solutions. Nil when Horizon omits it, such as for HTTP 406.
+    public let detail:String?
 
     /// Unique request ID for correlating with server logs. Useful for support requests.
     public let instance:String?
@@ -85,16 +85,15 @@ public class ErrorResponse: Decodable, @unchecked Sendable {
         type = try values.decode(String.self, forKey: .type)
         title = try values.decode(String.self, forKey: .title)
         httpStatusCode = try values.decode(UInt.self, forKey: .httpStatusCode)
-        detail = try values.decode(String.self, forKey: .detail)
+        detail = try values.decodeIfPresent(String.self, forKey: .detail)
         instance = try values.decodeIfPresent(String.self, forKey: .instance)
         extras = try values.decodeIfPresent(ErrorResponseExtras.self, forKey: .extras)
     }
 }
 
-/// Additional error information for transaction submission failures.
+/// Additional error information for Horizon request and transaction submission failures.
 ///
-/// Contains transaction-specific debugging data including XDR representations
-/// and result codes from Stellar Core.
+/// Contains request parameter diagnostics, XDR representations, and result codes from Stellar Core.
 public final class ErrorResponseExtras: Decodable, Sendable {
     /// Base64-encoded XDR of the transaction envelope that failed.
     public let envelopeXdr: String?
@@ -108,15 +107,36 @@ public final class ErrorResponseExtras: Decodable, Sendable {
     /// Hash of the submitted transaction.
     public let txHash: String?
 
+    /// The invalid parameter name when Horizon rejects a query field.
+    public let invalidField: String?
+
+    /// The diagnostic reason when Horizon rejects request parameters.
+    public let reason: String?
+
+    /// Base64 diagnostic event XDR values when a failed submission includes Soroban diagnostics.
+    public let diagnosticEvents: [String]?
+
+    /// The error string or object when Horizon reports an async submission failure.
+    public let error: ErrorResponseError?
+
     private enum CodingKeys: String, CodingKey {
+        case error = "error"
+        case diagnosticEvents = "diagnostic_events"
+        case reason = "reason"
+        case invalidField = "invalid_field"
         case envelopeXdr = "envelope_xdr"
         case resultXdr = "result_xdr"
         case resultCodes = "result_codes"
         case txHash = "hash"
     }
     
+    /// Decodes the fields supplied by Horizon.
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        error = try values.decodeIfPresent(ErrorResponseError.self, forKey: .error)
+        diagnosticEvents = try values.decodeIfPresent([String].self, forKey: .diagnosticEvents)
+        reason = try values.decodeIfPresent(String.self, forKey: .reason)
+        invalidField = try values.decodeIfPresent(String.self, forKey: .invalidField)
         envelopeXdr = try values.decodeIfPresent(String.self, forKey: .envelopeXdr)
         resultXdr = try values.decodeIfPresent(String.self, forKey: .resultXdr)
         resultCodes = try values.decodeIfPresent(ErrorResultCodes.self, forKey: .resultCodes)
@@ -138,20 +158,26 @@ public final class ErrorResponseExtras: Decodable, Sendable {
 /// See [Stellar developer docs](https://developers.stellar.org)
 public final class ErrorResultCodes: Decodable, Sendable {
     /// Transaction-level result code (e.g., "tx_failed", "tx_bad_seq").
-    public let transaction: String?
+    public let transaction: String
 
     /// Array of operation result codes, one per operation. Indicates which operations failed.
     public let operations: [String]?
     
+    /// The inner transaction result code when a fee bump transaction fails.
+    public let innerTransaction: String?
+
     private enum CodingKeys: String, CodingKey {
+        case innerTransaction = "inner_transaction"
         case transaction
         case operations
     }
     
     
+    /// Decodes the fields supplied by Horizon.
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        transaction = try values.decodeIfPresent(String.self, forKey: .transaction)
+        innerTransaction = try values.decodeIfPresent(String.self, forKey: .innerTransaction)
+        transaction = try values.decode(String.self, forKey: .transaction)
         operations = try values.decodeIfPresent([String].self, forKey: .operations)
     }
 }
@@ -171,3 +197,21 @@ public final class ErrorResultCodes: Decodable, Sendable {
 /// - [Stellar developer docs](https://developers.stellar.org)
 /// - ErrorResponse for common error properties
 public class TimeoutErrorResponse: ErrorResponse, @unchecked Sendable {}
+
+/// An async submission error supplied in Horizon's problem extras.
+public enum ErrorResponseError: Decodable, Sendable {
+    /// A Stellar Core exception or status error supplied as text.
+    case string(String)
+    /// A Go error object. Nested JSON values retain the error's fields and structure.
+    case object([String: StellarJSONValue])
+
+    /// Decodes the string or object representation supplied by Horizon.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let message = try? container.decode(String.self) {
+            self = .string(message)
+        } else {
+            self = .object(try container.decode([String: StellarJSONValue].self))
+        }
+    }
+}

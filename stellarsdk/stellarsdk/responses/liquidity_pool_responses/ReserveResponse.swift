@@ -16,12 +16,16 @@ public struct ReserveResponse: Decodable, Sendable {
     /// The amount of the asset held in reserve.
     public let amount:String
 
-    /// The asset held in this reserve.
-    public let asset:Asset
+    /// The reserve asset. Nil for failed deposit or withdrawal operations, where Horizon cannot identify it.
+    public let asset:Asset?
    
     
+    /// The claimable balance ID Horizon sends for a reserve in a liquidity pool revocation effect.
+    public let claimableBalanceId:String?
+
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
+        case claimableBalanceId = "claimable_balance_id"
         case amount
         case asset = "asset"
     }
@@ -34,12 +38,15 @@ public struct ReserveResponse: Decodable, Sendable {
     public init(from decoder: Decoder) throws {
         
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        claimableBalanceId = try values.decodeIfPresent(String.self, forKey: .claimableBalanceId)
         amount = try values.decode(String.self, forKey: .amount)
-        let canonicalAsset = try values.decode(String.self, forKey: .asset)
-        if let a = Asset(canonicalForm: canonicalAsset) {
-            asset = a
+        if let canonicalAsset = try values.decodeIfPresent(String.self, forKey: .asset) {
+            guard let reserveAsset = Asset(canonicalForm: canonicalAsset) else {
+                throw StellarSDKError.decodingError(message: "not a valid asset in horizon response")
+            }
+            asset = reserveAsset
         } else {
-            throw StellarSDKError.decodingError(message: "not a valid asset in horizon response")
+            asset = nil
         }
     }
 }

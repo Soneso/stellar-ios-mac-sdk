@@ -20,12 +20,11 @@ import Foundation
 /// ```swift
 /// let page: PageResponse<TransactionResponse> = // ... get page
 ///
-/// // Check if there are more pages
-/// if let nextURL = page.links.next?.href {
-///     // Fetch next page using the URL
-/// }
+/// let nextURL = page.links.next.href
+/// // Fetch next page using the URL
 ///
-/// if let prevURL = page.links.prev?.href {
+/// let prevURL = page.links.prev.href
+/// if !prevURL.isEmpty {
 ///     // Fetch previous page using the URL
 /// }
 ///
@@ -42,11 +41,11 @@ public struct PagingLinksResponse: Decodable, Sendable {
     /// Link to the current page with all original query parameters.
     public let selflink:LinkResponse
 
-    /// Link to the next page of results. Nil if this is the last page.
-    public let next:LinkResponse?
+    /// Link with an always-set href to a possibly empty next page of results.
+    public let next:LinkResponse
 
-    /// Link to the previous page of results. Nil if this is the first page.
-    public let prev:LinkResponse?
+    /// Link to the previous page of results. Trade aggregation pages supply an empty href.
+    public let prev:LinkResponse
     
     
     // Properties to encode and decode.
@@ -64,7 +63,7 @@ public struct PagingLinksResponse: Decodable, Sendable {
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         selflink = try values.decode(LinkResponse.self, forKey: .selflink)
-        next = try values.decodeIfPresent(LinkResponse.self, forKey: .next)
-        prev = try values.decodeIfPresent(LinkResponse.self, forKey: .prev)
+        next = try values.decode(LinkResponse.self, forKey: .next)
+        prev = try values.decode(LinkResponse.self, forKey: .prev)
     }
 }

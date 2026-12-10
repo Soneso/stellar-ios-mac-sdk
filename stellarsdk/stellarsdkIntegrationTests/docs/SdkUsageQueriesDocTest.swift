@@ -320,7 +320,7 @@ class SdkUsageQueriesDocTest: XCTestCase {
             // There should be at least some USD assets on testnet
             for asset in page.records {
                 XCTAssertEqual(asset.assetCode, "USD")
-                XCTAssertFalse(asset.assetIssuer?.isEmpty ?? true)
+                XCTAssertFalse(asset.assetIssuer.isEmpty)
             }
         case .failure(let error):
             XCTFail("Error: \(error)")

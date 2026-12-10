@@ -181,7 +181,8 @@ class StreamingHelperUnitTests: XCTestCase {
             "type_i": 10,
             "created_at": "2023-01-15T10:00:00Z",
             "weight": 1,
-            "public_key": "GBIA4FH6TV64KSPDAJCNUQSM7PFL4ILGUVJDPCLUOPJ7ONMKBBVUQHRO"
+            "public_key": "GBIA4FH6TV64KSPDAJCNUQSM7PFL4ILGUVJDPCLUOPJ7ONMKBBVUQHRO",
+            "key": ""
         }
         """.data(using: .utf8)!
 

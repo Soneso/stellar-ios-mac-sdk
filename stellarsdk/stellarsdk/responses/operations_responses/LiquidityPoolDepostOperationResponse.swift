@@ -57,7 +57,7 @@ public class LiquidityPoolDepostOperationResponse: OperationResponse, @unchecked
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         liquidityPoolId = try values.decode(String.self, forKey: .liquidityPoolId)
-        reservesMax = try values.decode([ReserveResponse].self, forKey: .reservesDeposited)
+        reservesMax = try values.decode([ReserveResponse].self, forKey: values.contains(.reservesMax) ? .reservesMax : .reservesDeposited)
         minPrice = try values.decode(String.self, forKey: .minPrice)
         minPriceR = try values.decode(LiquidityPoolPriceResponse.self, forKey: .minPriceR)
         maxPrice = try values.decode(String.self, forKey: .maxPrice)

@@ -42,8 +42,12 @@ public struct ClaimableBalanceResponse: Decodable, Sendable {
     public let claimants:[ClaimantResponse]
    
     
+    /// Flags Horizon sends for this claimable balance, including whether clawback is enabled.
+    public let flags:ClaimableBalanceFlagsResponse
+
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
+        case flags
         case links = "_links"
         case balanceId = "id"
         case claimants
@@ -63,6 +67,7 @@ public struct ClaimableBalanceResponse: Decodable, Sendable {
     public init(from decoder: Decoder) throws {
         
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        flags = try values.decode(ClaimableBalanceFlagsResponse.self, forKey: .flags)
         links = try values.decode(ClaimableBalanceLinksResponse.self, forKey: .links)
         balanceId = try values.decode(String.self, forKey: .balanceId)
         claimants = try values.decode([ClaimantResponse].self, forKey: .claimants)

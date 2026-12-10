@@ -40,8 +40,12 @@ public class RevokeSponsorshipOperationResponse: OperationResponse, @unchecked S
     /// Signer key if revoking signer sponsorship.
     public let signerKey:String?
     
+    /// The liquidity pool ID when revoking sponsorship of a pool share trustline.
+    public let trustlineLiquidityPoolId:String?
+
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
+        case trustlineLiquidityPoolId = "trustline_liquidity_pool_id"
         case accountId = "account_id"
         case claimableBalanceId = "claimable_balance_id"
         case dataAccountId = "data_account_id"
@@ -53,8 +57,10 @@ public class RevokeSponsorshipOperationResponse: OperationResponse, @unchecked S
         case signerKey = "signer_key"
     }
     
+    /// Decodes the fields supplied by Horizon.
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        trustlineLiquidityPoolId = try values.decodeIfPresent(String.self, forKey: .trustlineLiquidityPoolId)
         accountId = try values.decodeIfPresent(String.self, forKey: .accountId)
         claimableBalanceId = try values.decodeIfPresent(String.self, forKey: .claimableBalanceId)
         dataAccountId = try values.decodeIfPresent(String.self, forKey: .dataAccountId)

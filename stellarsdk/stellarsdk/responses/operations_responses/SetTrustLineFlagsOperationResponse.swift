@@ -16,14 +16,14 @@ public class SetTrustLineFlagsOperationResponse: OperationResponse, @unchecked S
     /// Account ID of the trustline holder.
     public let trustor:String
 
-    /// Asset type (native / alphanum4 / alphanum12).
+    /// The credit asset type: credit_alphanum4 or credit_alphanum12.
     public let assetType:String
 
     /// Asset code.
-    public let assetCode:String?
+    public let assetCode:String
 
     /// Asset issuer.
-    public let assetIssuer:String?
+    public let assetIssuer:String
 
     /// Flags being set (numeric values).
     public let setFlags:[Int]?
@@ -59,8 +59,8 @@ public class SetTrustLineFlagsOperationResponse: OperationResponse, @unchecked S
         let values = try decoder.container(keyedBy: CodingKeys.self)
         trustor = try values.decode(String.self, forKey: .trustor)
         assetType = try values.decode(String.self, forKey: .assetType)
-        assetCode = try values.decodeIfPresent(String.self, forKey: .assetCode)
-        assetIssuer = try values.decodeIfPresent(String.self, forKey: .assetIssuer)
+        assetCode = try values.decode(String.self, forKey: .assetCode)
+        assetIssuer = try values.decode(String.self, forKey: .assetIssuer)
         setFlags = try values.decodeIfPresent(Array.self, forKey: .setFlags)
         setFlagsS = try values.decodeIfPresent(Array.self, forKey: .setFlagsS)
         clearFlags = try values.decodeIfPresent(Array.self, forKey: .clearFlags)

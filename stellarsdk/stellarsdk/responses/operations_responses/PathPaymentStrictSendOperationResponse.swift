@@ -14,7 +14,7 @@ import Foundation
 public class PathPaymentStrictSendOperationResponse:PathPaymentOperationResponse, @unchecked Sendable {
 
     /// Minimum amount expected to be received by the destination.
-    public let destinationMin:String?
+    public let destinationMin:String
     
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
@@ -23,7 +23,7 @@ public class PathPaymentStrictSendOperationResponse:PathPaymentOperationResponse
     
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        destinationMin = try values.decodeIfPresent(String.self, forKey: .destinationMin)
+        destinationMin = try values.decode(String.self, forKey: .destinationMin)
         try super.init(from: decoder)
     }
 }

@@ -41,7 +41,7 @@ public enum LiquidityPoolTradesResponseEnum: Sendable {
 /// case .success(let pool):
 ///     print("Total shares: \(pool.totalShares)")
 ///     for reserve in pool.reserves {
-///         print("\(reserve.asset): \(reserve.amount)")
+///         print("\(reserve.asset?.toCanonicalForm() ?? "unknown"): \(reserve.amount)")
 ///     }
 /// case .failure(let error):
 ///     print("Error: \(error)")
