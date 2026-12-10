@@ -118,10 +118,8 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
     }
 
     /// Builds a 65-byte uncompressed secp256r1 public key fixture.
-    private func validPublicKey(seed: UInt8 = 0x42) -> Data {
-        var bytes = [UInt8](repeating: seed, count: 65)
-        bytes[0] = SmartAccountConstants.uncompressedPubkeyPrefix
-        return Data(bytes)
+    private func validPublicKey() -> Data {
+        return generatorPointPublicKey()
     }
 
     /// Builds a fully-wired kit ready for a `submit` happy path. The kit
@@ -497,164 +495,9 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
     // connectWallet cascade
     // ========================================================================
 
-    func test_connectWallet_storageHit_pendingCredential_setsContractId() async throws {
-        let provider = RecordingWebAuthnProvider()
-        let storage = OZInMemoryStorageAdapter()
-        let stored = OZStoredCredential(
-            credentialId: credentialIdB64Url,
-            publicKey: validPublicKey(),
-            contractId: contractA
-        )
-        try await storage.save(credential: stored)
-        let config = try OZSmartAccountConfig(
-            rpcUrl: "https://mock-rpc.invalid/rpc",
-            networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
-            webauthnVerifierAddress: contractA,
-            webauthnProvider: provider,
-            storage: storage
-        )
-        let kit = MockOZSmartAccountKit(
-            config: config,
-            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
-        )
-        // End-of-cascade verifyContractExists requires a contract instance
-        // entry; supply one so the cascade short-circuits at storage and
-        // confirms on-chain.
-        try script.setGetContractDataResponse(contractId: contractA)
-
-        let walletOps = OZWalletOperations(kit: kit)
-        let result = try await walletOps.connectWallet(
-            options: OZConnectWalletOptions(credentialId: credentialIdB64Url)
-        )
-        guard let result = result, case .connected(_, let contractId, _) = result else {
-            XCTFail("expected .connected result, got \(String(describing: result))")
-            return
-        }
-        XCTAssertEqual(contractId, contractA)
-    }
-
-    func test_connectWallet_derivationHit_setsContractId() async throws {
-        // No stored credential — derivation produces an address that the
-        // mock confirms exists on-chain.
-        let provider = RecordingWebAuthnProvider()
-        let config = try OZSmartAccountConfig(
-            rpcUrl: "https://mock-rpc.invalid/rpc",
-            networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
-            webauthnVerifierAddress: contractA,
-            webauthnProvider: provider
-        )
-        let kit = MockOZSmartAccountKit(
-            config: config,
-            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
-        )
-
-        // Derive the address ourselves so we know what to script.
-        let credIdBytes = try Data(base64URLEncoded: credentialIdB64Url)
-        let deployer = try await kit.getDeployer()
-        let derivedContractId = try SmartAccountUtils.deriveContractAddress(
-            credentialId: credIdBytes,
-            deployerPublicKey: deployer.accountId,
-            networkPassphrase: kit.config.networkPassphrase
-        )
-        // Two consecutive successful contract-data lookups (derivation
-        // verify and end-of-cascade verify).
-        try script.setGetContractDataResponse(contractId: derivedContractId)
-
-        let walletOps = OZWalletOperations(kit: kit)
-        let result = try await walletOps.connectWallet(
-            options: OZConnectWalletOptions(credentialId: credentialIdB64Url)
-        )
-        guard let result = result, case .connected(_, let contractId, _) = result else {
-            XCTFail("expected .connected result, got \(String(describing: result))")
-            return
-        }
-        XCTAssertEqual(contractId, derivedContractId)
-    }
-
-    func test_connectWallet_derivationMiss_fallsThroughToIndexer() async throws {
-        try await runIndexerCascade(
-            indexerJson: indexerSingleContractJson(contractA),
-            expectedContractId: contractA,
-            ambiguous: false
-        )
-    }
-
-    func test_connectWallet_indexerSingleCandidate_setsContractId() async throws {
-        try await runIndexerCascade(
-            indexerJson: indexerSingleContractJson(contractA),
-            expectedContractId: contractA,
-            ambiguous: false
-        )
-    }
-
-    func test_connectWallet_indexerMultipleCandidates_returnsAmbiguous() async throws {
-        try await runIndexerCascade(
-            indexerJson: indexerMultiContractJson(contractA, contractB),
-            expectedContractId: nil,
-            ambiguous: true
-        )
-    }
-
     // ========================================================================
     // credential id padding normalisation
     // ========================================================================
-
-    func test_connectWallet_paddedCredentialId_normalisedInConnectedState() async throws {
-        // Caller supplies a Base64URL credential id that carries trailing `=`
-        // padding. The storage entry is written under the canonical unpadded
-        // form (`Data.base64URLEncodedString()` strips padding); the storage
-        // hit must still resolve, and the kit's connected-state credential id
-        // must be the unpadded canonical form, not the padded caller input.
-        let provider = RecordingWebAuthnProvider()
-        let storage = OZInMemoryStorageAdapter()
-        let stored = OZStoredCredential(
-            credentialId: credentialIdB64Url,
-            publicKey: validPublicKey(),
-            contractId: contractA
-        )
-        try await storage.save(credential: stored)
-        let config = try OZSmartAccountConfig(
-            rpcUrl: "https://mock-rpc.invalid/rpc",
-            networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
-            webauthnVerifierAddress: contractA,
-            webauthnProvider: provider,
-            storage: storage
-        )
-        let kit = MockOZSmartAccountKit(
-            config: config,
-            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
-        )
-        try script.setGetContractDataResponse(contractId: contractA)
-
-        let paddedCredentialId = credentialIdB64Url + "=="
-        let walletOps = OZWalletOperations(kit: kit)
-        let result = try await walletOps.connectWallet(
-            options: OZConnectWalletOptions(credentialId: paddedCredentialId)
-        )
-        guard let result = result, case .connected(let credId, let contractId, _) = result else {
-            XCTFail("expected .connected result, got \(String(describing: result))")
-            return
-        }
-        XCTAssertEqual(contractId, contractA)
-        XCTAssertEqual(
-            credId,
-            credentialIdB64Url,
-            "OZConnectWalletResult must carry the canonical unpadded credential id"
-        )
-        XCTAssertEqual(
-            kit.currentConnectedState?.credentialId,
-            credentialIdB64Url,
-            "kit.connectedState.credentialId must be unpadded after a padded-input connect"
-        )
-        XCTAssertEqual(
-            kit.setConnectedStateInvocations.last?.credentialId,
-            credentialIdB64Url,
-            "setConnectedState must be invoked with the unpadded credential id"
-        )
-    }
 
     func test_deployPendingCredential_paddedCredentialId_normalisedInConnectedState() async throws {
         // Caller supplies a padded Base64URL credential id; the stored entry
@@ -1556,50 +1399,6 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         }
     }
 
-    func test_connectWallet_indexerMalformedJson_propagatesIndexerException() async throws {
-        let provider = RecordingWebAuthnProvider()
-        // Indexer returns malformed JSON; OZIndexerClient surfaces an
-        // SmartAccountIndexerException which `connectWallet` propagates.
-        let indexerSession = makeMockedURLSession()
-        let indexer = try OZIndexerClient(
-            indexerUrl: "https://indexer.test",
-            urlSession: indexerSession
-        )
-        defer { indexer.close() }
-
-        installCompositeURLHandler(
-            script: script,
-            onIndexerRequest: { _ in
-                return .body("{not json")
-            }
-        )
-
-        let config = try OZSmartAccountConfig(
-            rpcUrl: "https://mock-rpc.invalid/rpc",
-            networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
-            webauthnVerifierAddress: contractA,
-            webauthnProvider: provider
-        )
-        let kit = MockOZSmartAccountKit(
-            config: config,
-            sorobanServer: MockSorobanServer.makeMockedSorobanServer(),
-            indexerClient: indexer
-        )
-        // Derivation miss: empty entries result.
-        script.setEmptyGetLedgerEntriesResponse()
-
-        let walletOps = OZWalletOperations(kit: kit)
-        do {
-            _ = try await walletOps.connectWallet(
-                options: OZConnectWalletOptions(credentialId: credentialIdB64Url)
-            )
-            XCTFail("expected SmartAccountIndexerException")
-        } catch is SmartAccountIndexerException {
-            // expected
-        }
-    }
-
     func test_submit_credentialDecodeFailure_throwsCredentialException() async throws {
         // Connect with a malformed (non-base64url) credential id; the
         // signing path's `Data(base64URLEncoded:)` decode raises
@@ -2182,25 +1981,6 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
     // ========================================================================
     // Helpers shared with connectWallet and deploy tests
     // ========================================================================
-
-    func test_connectWallet_explicitCredentialAndContract_refusedConnection_throwsSubmissionFailed() async throws {
-        MockURLProtocol.requestHandler = { _ in .failure(URLError(.cannotConnectToHost)) }
-        let kit = MockOZSmartAccountKit(config: try buildConfig())
-        let walletOps = OZWalletOperations(kit: kit)
-        do {
-            _ = try await walletOps.connectWallet(
-                options: OZConnectWalletOptions(
-                    credentialId: credentialIdB64Url,
-                    contractId: contractA
-                )
-            )
-            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
-        } catch let error as SmartAccountTransactionException.SubmissionFailed {
-            XCTAssertTrue(error.message.contains("Contract lookup failed for \(contractA):"))
-            XCTAssertNotNil(error.cause)
-        }
-        XCTAssertFalse(kit.isConnected)
-    }
 
     func test_connectWallet_freshTrue_noWebAuthnProvider_throwsNotSupported_noRpc() async throws {
         let kit = MockOZSmartAccountKit(config: try buildConfig())
@@ -4651,12 +4431,6 @@ extension OZTransactionOperationsPipelineTests {
 
     func test_submit_mappedButUnlistedBuild_throwsCodeNotAcceptedAndAsksNoPasskey() async throws {
         let h = try await buildPipelineHarness()
-        let walletOps = OZWalletOperations(kit: h.kit)
-        try script.setWalletInstanceResponse(contractId: contractA, executable: OZAuthDigestWasm.defaultLegacy)
-        _ = try await walletOps.connectWallet(
-            options: OZConnectWalletOptions(credentialId: credentialIdB64Url, contractId: contractA)
-        )
-
         _ = try scriptUntilSigning(h)
         try script.setWalletInstanceResponse(contractId: contractA, executable: OZAuthDigestWasm.v080, latestLedger: 1000)
 

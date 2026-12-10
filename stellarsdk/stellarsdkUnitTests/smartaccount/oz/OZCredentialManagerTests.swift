@@ -11,7 +11,7 @@ import XCTest
 /// Unit tests for ``OZCredentialManager``.
 ///
 /// Covers the credential lifecycle operations the manager owns: create / save /
-/// query / update / sync / delete / setPrimary / clearAll. All tests use the
+/// query / update / sync / delete / clearAll. All tests use the
 /// ``MockOZSmartAccountKit`` test double, which holds a real
 /// ``OZInMemoryStorageAdapter`` and lets the tests inject a scriptable
 /// ``MockSorobanServerScript`` for the on-chain sync paths.
@@ -108,30 +108,6 @@ final class OZCredentialManagerTests: XCTestCase {
         XCTAssertEqual(stored, credential)
         XCTAssertEqual(updates.get(), 0)
         await fixture.kit.close()
-    }
-
-    func test_setPrimary_cancelledSiblingRead_doesNotDemoteOrPromote() async throws {
-        for hasPrimarySibling in [false, true] {
-            let fixture = try OZCancellationKitFixture()
-            let credential = OZStoredCredential(credentialId: "targetAA", publicKey: OZCancellationFixture.key,
-                contractId: OZCancellationFixture.contract, isPrimary: false)
-            let sibling = OZStoredCredential(credentialId: "sibling", publicKey: OZCancellationFixture.key,
-                contractId: OZCancellationFixture.contract, isPrimary: hasPrimarySibling)
-            try await fixture.backing.save(credential: credential)
-            try await fixture.backing.save(credential: sibling)
-            let updates = LockedBox(0)
-            fixture.storage.onOperation = {
-                if $0 == "getByContract" { cancelCurrentTask() }
-                if $0 == "update" { updates.modify { $0 += 1 } }
-            }
-            await assertThrowsCancellationError { try await fixture.kit.credentialManager.setPrimary(credentialId: "targetAA") }
-            let stored = try await fixture.backing.get(credentialId: "targetAA")
-            let storedSibling = try await fixture.backing.get(credentialId: "sibling")
-            XCTAssertEqual(stored, credential)
-            XCTAssertEqual(storedSibling, sibling)
-            XCTAssertEqual(updates.get(), 0)
-            await fixture.kit.close()
-        }
     }
 
 
@@ -526,7 +502,7 @@ final class OZCredentialManagerTests: XCTestCase {
             let found = try await manager.getCredential(credentialId: "Y3JlZA")
             XCTAssertEqual(found, paddedVerified ? padded : canonical)
 
-            try await manager.markDeploymentFailed(credentialId: "Y3JlZA", error: "retry")
+            try await manager.updateCredential(credentialId: "Y3JlZA", updates: OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: "retry"))
             let leftover = try await storage.get(credentialId: "Y3JlZA==")
             XCTAssertNil(leftover)
             let written = try await storage.get(credentialId: "Y3JlZA")
@@ -551,23 +527,6 @@ final class OZCredentialManagerTests: XCTestCase {
 
         let remaining = try await storage.getAll()
         XCTAssertTrue(remaining.isEmpty)
-    }
-
-    func testSetPrimary_findsThePaddedRecordAndKeepsItsOwnPrimaryFlagOutOfTheDemotion() async throws {
-        let (manager, _, storage) = try makeManager()
-        try await storage.save(credential: OZStoredCredential(credentialId: "Y3JlZA==", publicKey: testPublicKey(),
-            contractId: contractA, isPrimary: true))
-        try await storage.save(credential: OZStoredCredential(credentialId: "b3RoZXI", publicKey: testPublicKey(),
-            contractId: contractA, isPrimary: true))
-
-        try await manager.setPrimary(credentialId: "Y3JlZA")
-
-        let target = try await storage.get(credentialId: "Y3JlZA")
-        XCTAssertEqual(target?.isPrimary, true)
-        let sibling = try await storage.get(credentialId: "b3RoZXI")
-        XCTAssertEqual(sibling?.isPrimary, false)
-        let padded = try await storage.get(credentialId: "Y3JlZA==")
-        XCTAssertNil(padded)
     }
 
     // MARK: - sync / syncAll
@@ -666,10 +625,7 @@ final class OZCredentialManagerTests: XCTestCase {
             publicKey: testPublicKey(),
             contractId: contractB
         )
-        try await manager.markDeploymentFailed(
-            credentialId: "failed-1",
-            error: "Insufficient balance"
-        )
+        try await manager.updateCredential(credentialId: "failed-1", updates: OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: "Insufficient balance"))
         _ = try await manager.saveCredential(
             credentialId: "no-contractA",
             publicKey: testPublicKey(),
@@ -902,10 +858,7 @@ final class OZCredentialManagerTests: XCTestCase {
             publicKey: testPublicKey(),
             contractId: contractB
         )
-        try await manager.markDeploymentFailed(
-            credentialId: "failed-credA",
-            error: "Insufficient balance"
-        )
+        try await manager.updateCredential(credentialId: "failed-credA", updates: OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: "Insufficient balance"))
 
         let pending = try await manager.getPendingCredentials()
         XCTAssertEqual(pending.count, 2)
@@ -948,31 +901,6 @@ final class OZCredentialManagerTests: XCTestCase {
         let updated = try await manager.getCredential(credentialId: "used-credAAA")
         XCTAssertNotNil(updated?.lastUsedAt)
         XCTAssertGreaterThan(updated?.lastUsedAt ?? 0, 0)
-    }
-
-    /// A.6.23: setPrimary demotes any existing primary credential for the
-    /// same contract before promoting the target credential.
-    func testSetPrimary_internal_unsetsExistingPrimary() async throws {
-        let (manager, _, _) = try makeManager()
-        _ = try await manager.createPendingCredential(
-            credentialId: "cred-aAA",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        _ = try await manager.saveCredential(
-            credentialId: "cred-bAA",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        // Promote cred-a first; then promote cred-b. setPrimary should demote
-        // cred-a as part of cred-b's promotion.
-        try await manager.setPrimary(credentialId: "cred-aAA")
-        try await manager.setPrimary(credentialId: "cred-bAA")
-
-        let credA = try await manager.getCredential(credentialId: "cred-aAA")
-        let credB = try await manager.getCredential(credentialId: "cred-bAA")
-        XCTAssertEqual(credA?.isPrimary, false)
-        XCTAssertEqual(credB?.isPrimary, true)
     }
 
     // MARK: - Task cancellation propagation
@@ -1425,57 +1353,6 @@ final class OZCredentialManagerTests: XCTestCase {
         }
     }
 
-    /// `setPrimary` must surface `SmartAccountCredentialException.NotFound` when the
-    /// credential does not exist (covers line 658).
-    func test_setPrimary_credentialNotFound_throwsNotFound() async throws {
-        let (manager, _, _) = try makeManager()
-        do {
-            try await manager.setPrimary(credentialId: "nonexistentA")
-            XCTFail("expected SmartAccountCredentialException.NotFound")
-        } catch is SmartAccountCredentialException.NotFound {
-            // expected
-        }
-    }
-
-    /// `setPrimary` on a credential with no contractId must use `getAll()`
-    /// to resolve siblings (covers line 665).
-    func test_setPrimary_noContractId_usesGetAllForSiblings() async throws {
-        let (manager, _, storage) = try makeManager()
-        // Create a credential without an explicit contractId.
-        let credential = OZStoredCredential(
-            credentialId: "no-contract-cred",
-            publicKey: testPublicKey(),
-            contractId: nil
-        )
-        try await storage.save(credential: credential)
-        // Calling setPrimary must not throw — it uses getAll() for siblings
-        // when contractId is nil.
-        try await manager.setPrimary(credentialId: "no-contract-cred")
-        let updated = try await storage.get(credentialId: "no-contract-cred")
-        XCTAssertEqual(updated?.isPrimary, true,
-                       "setPrimary must promote the credential to primary")
-    }
-
-    /// `setPrimary` must wrap a non-SmartAccountStorageException final-update error into
-    /// `SmartAccountStorageException.WriteFailed` (covers the generic catch branch, lines 687-691).
-    func test_setPrimary_updateThrowsGenericError_wrapsInStorageException() async throws {
-        let throwingStorage = _GenericThrowingStorage(failMode: .updateGeneric)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "primary-cred",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.setPrimary(credentialId: "primary-cred")
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected — generic update error wrapped
-        } catch is SmartAccountCredentialException {
-            // Acceptable if the not-found guard fires (seeding may not persist).
-        }
-    }
-
     // MARK: - deleteCredential storage-error path
 
     /// `deleteCredential` must rethrow `SmartAccountStorageException` when the initial
@@ -1706,81 +1583,6 @@ final class OZCredentialManagerTests: XCTestCase {
         )
     }
 
-    // MARK: - markDeploymentFailed: not-found and update catch branches
-
-    /// `markDeploymentFailed` must throw `SmartAccountCredentialException.NotFound`
-    /// when the credential does not exist. Covers lines 572-573 (the not-found
-    /// guard in `markDeploymentFailed`).
-    func test_markDeploymentFailed_credentialNotFound_throwsNotFound() async throws {
-        let (manager, _, _) = try makeManager()
-        do {
-            try await manager.markDeploymentFailed(
-                credentialId: "missing-cred",
-                error: "boom"
-            )
-            XCTFail("expected SmartAccountCredentialException.NotFound")
-        } catch is SmartAccountCredentialException.NotFound {
-            // expected
-        }
-    }
-
-    /// `markDeploymentFailed` must rethrow a `SmartAccountCredentialException`
-    /// raised by `storage.update` unchanged. Covers lines 583-584 (the typed
-    /// credential rethrow branch around the update).
-    func test_markDeploymentFailed_updateThrowsCredentialException_rethrows() async throws {
-        let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .credential)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "mark-ceA",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.markDeploymentFailed(credentialId: "mark-ceA", error: "boom")
-            XCTFail("expected SmartAccountCredentialException")
-        } catch is SmartAccountCredentialException {
-            // expected — typed credential exception propagated as-is
-        }
-    }
-
-    /// `markDeploymentFailed` must rethrow a `SmartAccountStorageException`
-    /// raised by `storage.update` unchanged. Covers lines 585-586 (the typed
-    /// storage rethrow branch around the update).
-    func test_markDeploymentFailed_updateThrowsStorageException_rethrows() async throws {
-        let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .storage)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "mark-seA",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.markDeploymentFailed(credentialId: "mark-seA", error: "boom")
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected — typed storage exception propagated as-is
-        }
-    }
-
-    /// `markDeploymentFailed` must wrap a generic `storage.update` error into
-    /// `SmartAccountStorageException.WriteFailed`. Covers lines 587-588 (the
-    /// generic catch around the update).
-    func test_markDeploymentFailed_updateThrowsGenericError_wrapsInStorageException() async throws {
-        let throwingStorage = _GenericThrowingStorage(failMode: .updateGeneric)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "mark-geA",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.markDeploymentFailed(credentialId: "mark-geA", error: "boom")
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected — generic update error wrapped into writeFailed
-        }
-    }
-
     // MARK: - updateCredential: typed update catch branches
 
     /// `updateCredential` (via `updateNickname`) must rethrow a
@@ -1821,83 +1623,6 @@ final class OZCredentialManagerTests: XCTestCase {
         }
     }
 
-    // MARK: - setPrimary: sibling-demote best-effort swallow
-
-    /// `setPrimary` must swallow per-sibling demote failures (best-effort) and
-    /// still promote the target credential. Covers lines 670-674 (the
-    /// best-effort `catch { _ = error }` around the sibling unset pass).
-    ///
-    /// Two credentials are bound to the same contract; the existing primary is
-    /// the sibling whose demote update is configured to fail. Promoting the
-    /// second credential must succeed despite the sibling demote error.
-    func test_setPrimary_siblingDemoteFails_stillPromotesTarget() async throws {
-        let storage = _SiblingUpdateFailingStorage(
-            failUpdateForCredentialId: "primary-sibling"
-        )
-        let manager = try _makeManagerWithCustomStorage(storage)
-
-        // The sibling is already primary; its demote update will fail.
-        try await storage.seedPrimaryCredential(
-            credentialId: "primary-sibling",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        try await storage.seedCredential(
-            credentialId: "new-primaryA",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-
-        // Must not throw even though demoting "primary-sibling" fails.
-        try await manager.setPrimary(credentialId: "new-primaryA")
-
-        let promoted = try await storage.get(credentialId: "new-primaryA")
-        XCTAssertEqual(
-            promoted?.isPrimary,
-            true,
-            "The target credential must be promoted even when a sibling demote fails"
-        )
-    }
-
-    // MARK: - setPrimary: final-update typed rethrow branches
-
-    /// `setPrimary` must rethrow a `SmartAccountCredentialException` raised by
-    /// the final promotion `storage.update` unchanged. Covers lines 681-682
-    /// (the typed credential rethrow branch around the final update).
-    func test_setPrimary_finalUpdateThrowsCredentialException_rethrows() async throws {
-        let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .credential)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "primary-ceAA",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.setPrimary(credentialId: "primary-ceAA")
-            XCTFail("expected SmartAccountCredentialException")
-        } catch is SmartAccountCredentialException {
-            // expected — typed credential exception propagated as-is
-        }
-    }
-
-    /// `setPrimary` must rethrow a `SmartAccountStorageException` raised by the
-    /// final promotion `storage.update` unchanged. Covers lines 683-684 (the
-    /// typed storage rethrow branch around the final update).
-    func test_setPrimary_finalUpdateThrowsStorageException_rethrows() async throws {
-        let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .storage)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "primary-seAA",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.setPrimary(credentialId: "primary-seAA")
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected — typed storage exception propagated as-is
-        }
-    }
 }
 
 // MARK: - EventBox
@@ -2030,6 +1755,7 @@ private final class _CredentialManagerTestKit: OZSmartAccountKitProtocol, @unche
     let config: OZSmartAccountConfig
     let sorobanServer: SorobanServer
     let indexerClient: OZIndexerClient? = nil
+    let horizonTransactions: TransactionsService? = nil
     let relayerClient: OZRelayerClient? = nil
     let events: OZSmartAccountEventEmitter = OZSmartAccountEventEmitter()
     let contractId: String? = nil
@@ -2396,7 +2122,7 @@ private final class _DeleteThrowingStorage: OZStorageAdapter, @unchecked Sendabl
 /// `SmartAccountStorageException`). All other operations delegate to an
 /// internal `OZInMemoryStorageAdapter` so existence guards pass before the
 /// update is attempted. Used to cover the typed rethrow branches around the
-/// update call in `markDeploymentFailed`, `updateCredential`, and `setPrimary`.
+/// update call in `updateCredential`.
 private final class _UpdateTypedThrowingStorage: OZStorageAdapter, @unchecked Sendable {
 
     enum ThrowKind {
@@ -2451,93 +2177,6 @@ private final class _UpdateTypedThrowingStorage: OZStorageAdapter, @unchecked Se
         case .storage:
             throw SmartAccountStorageException.writeFailed(key: credentialId)
         }
-    }
-
-    func clear() async throws {
-        try await inner.clear()
-    }
-
-    func saveSession(_ session: OZStoredSession) async throws {
-        try await inner.saveSession(session)
-    }
-
-    func getSession() async throws -> OZStoredSession? {
-        return try await inner.getSession()
-    }
-
-    func clearSession() async throws {
-        try await inner.clearSession()
-    }
-}
-
-// MARK: - _SiblingUpdateFailingStorage
-
-/// `OZStorageAdapter` whose `update(credentialId:updates:)` throws for one
-/// specific credential id (the sibling to demote) but succeeds for every other
-/// id. Used to cover the best-effort sibling-demote swallow in `setPrimary`:
-/// the failing sibling demote must not prevent the target promotion.
-private final class _SiblingUpdateFailingStorage: OZStorageAdapter, @unchecked Sendable {
-
-    private struct SyntheticError: Error {}
-    private let failUpdateForCredentialId: String
-    private let inner = OZInMemoryStorageAdapter()
-
-    init(failUpdateForCredentialId: String) {
-        self.failUpdateForCredentialId = failUpdateForCredentialId
-    }
-
-    func seedCredential(
-        credentialId: String,
-        publicKey: Data,
-        contractId: String?
-    ) async throws {
-        let credential = OZStoredCredential(
-            credentialId: credentialId,
-            publicKey: publicKey,
-            contractId: contractId
-        )
-        try await inner.save(credential: credential)
-    }
-
-    func seedPrimaryCredential(
-        credentialId: String,
-        publicKey: Data,
-        contractId: String?
-    ) async throws {
-        let credential = OZStoredCredential(
-            credentialId: credentialId,
-            publicKey: publicKey,
-            contractId: contractId,
-            isPrimary: true
-        )
-        try await inner.save(credential: credential)
-    }
-
-    func save(credential: OZStoredCredential) async throws {
-        try await inner.save(credential: credential)
-    }
-
-    func get(credentialId: String) async throws -> OZStoredCredential? {
-        return try await inner.get(credentialId: credentialId)
-    }
-
-    func getByContract(contractId: String) async throws -> [OZStoredCredential] {
-        return try await inner.getByContract(contractId: contractId)
-    }
-
-    func getAll() async throws -> [OZStoredCredential] {
-        return try await inner.getAll()
-    }
-
-    func delete(credentialId: String) async throws {
-        try await inner.delete(credentialId: credentialId)
-    }
-
-    func update(credentialId: String, updates: OZStoredCredentialUpdate) async throws {
-        if credentialId == failUpdateForCredentialId {
-            throw SyntheticError()
-        }
-        try await inner.update(credentialId: credentialId, updates: updates)
     }
 
     func clear() async throws {

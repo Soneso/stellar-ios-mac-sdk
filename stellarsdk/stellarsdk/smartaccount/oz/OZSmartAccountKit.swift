@@ -74,6 +74,10 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// and invalidates the underlying `URLSession` on ``close()``.
     public let indexerClient: OZIndexerClient?
 
+    /// Horizon transactions service of ``OZSmartAccountConfig/effectiveHorizonUrl()``, which
+    /// reads wallet creations the RPC no longer holds; `nil` without a Horizon source.
+    internal let horizonTransactions: TransactionsService?
+
     /// Optional relayer client used for fee-sponsored transaction submission.
     ///
     /// Present when ``OZSmartAccountConfig/relayerUrl`` is non-`nil` at
@@ -298,6 +302,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
         self.sorobanServer = sorobanServer
         self.relayerClient = relayerClient
         self.indexerClient = indexerClient
+        self.horizonTransactions = config.effectiveHorizonUrl().map { StellarSDK(withHorizonUrl: $0).transactions }
         self.ownedUrlSession = ownedUrlSession
         self.events = OZSmartAccountEventEmitter()
         self._externalSigners = OZExternalSignerManager(

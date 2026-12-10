@@ -44,13 +44,12 @@ final class OZConstructorPoliciesIntegrationTests: XCTestCase {
     /// A wallet deployed with a satisfiable threshold-one policy must carry that policy on
     /// its Default context rule when the rules are read back from the chain.
     func testDeployWithThresholdOnePolicyInstallsOnDefaultRule() async throws {
-        try await withKit { kit in
+        let policies = [thresholdPolicy: try OZPolicyInstallParams.simpleThreshold(threshold: 1).toScVal()]
+        try await withKit(acceptedPolicySets: [policies]) { kit in
             let result = try await kit.walletOperations.createWallet(
                 userName: "Constructor Policy Test",
                 autoSubmit: true,
-                policies: [
-                    self.thresholdPolicy: try OZPolicyInstallParams.simpleThreshold(threshold: 1).toScVal()
-                ]
+                policies: policies
             )
             XCTAssertFalse(result.contractId.isEmpty, "deploy must yield a contract address")
 
@@ -70,15 +69,15 @@ final class OZConstructorPoliciesIntegrationTests: XCTestCase {
     /// A threshold of 2 exceeds the Default rule's single initial signer; the policy contract
     /// rejects the install during deploy simulation with `InvalidThreshold` (3201).
     func testDeployWithTwoOfOneThresholdFailsAtSimulationWithInvalidThreshold() async throws {
-        try await withKit { kit in
+        // The app accepts the set, so the policy contract decides at simulation.
+        let policies = [thresholdPolicy: try OZPolicyInstallParams.simpleThreshold(threshold: 2).toScVal()]
+        try await withKit(acceptedPolicySets: [policies]) { kit in
             var thrown: Error?
             do {
                 _ = try await kit.walletOperations.createWallet(
                     userName: "Constructor Policy Negative Test",
                     autoSubmit: false,
-                    policies: [
-                        self.thresholdPolicy: try OZPolicyInstallParams.simpleThreshold(threshold: 2).toScVal()
-                    ]
+                    policies: policies
                 )
             } catch {
                 thrown = error
@@ -116,6 +115,9 @@ final class OZConstructorPoliciesIntegrationTests: XCTestCase {
             XCTAssertTrue(kit.isConnected, "kit must be connected after confirmed deployment")
             XCTAssertEqual(kit.contractId, deployed.contractId)
             XCTAssertEqual(kit.credentialId, created.credentialId)
+            let record = try await kit.credentialManager.getCredential(credentialId: created.credentialId)
+            XCTAssertEqual(record?.deploymentStatus, .deployed)
+            XCTAssertEqual(record?.birthWasmHash, self.accountWasmHash)
         }
     }
 
@@ -123,8 +125,11 @@ final class OZConstructorPoliciesIntegrationTests: XCTestCase {
 
     /// Creates a kit backed by a freshly funded deployer, runs `body`, and closes the kit on
     /// both the success and the failure path.
-    private func withKit(_ body: (OZSmartAccountKit) async throws -> Void) async throws {
-        let kit = try await createKit()
+    private func withKit(
+        acceptedPolicySets: [[String: SCValXDR]] = [],
+        _ body: (OZSmartAccountKit) async throws -> Void
+    ) async throws {
+        let kit = try await createKit(acceptedPolicySets: acceptedPolicySets)
         do {
             try await body(kit)
         } catch {
@@ -136,7 +141,7 @@ final class OZConstructorPoliciesIntegrationTests: XCTestCase {
 
     /// Builds a kit whose deployer is a fresh testnet-funded keypair and whose passkey side
     /// is a stub provider returning the secp256r1 generator point plus a random credential ID.
-    private func createKit() async throws -> OZSmartAccountKit {
+    private func createKit(acceptedPolicySets: [[String: SCValXDR]]) async throws -> OZSmartAccountKit {
         let deployer = try KeyPair.generateRandomKeyPair()
         try await fundTestAccountAndAwaitVisibility(accountId: deployer.accountId,
                                                     rpc: SorobanServer(endpoint: rpcUrl))
@@ -159,7 +164,8 @@ final class OZConstructorPoliciesIntegrationTests: XCTestCase {
             webauthnVerifierAddress: webauthnVerifier,
             deployerKeypair: deployer,
             webauthnProvider: provider,
-            authDigestSchemes: [accountWasmHash: .legacyConcat]
+            authDigestSchemes: [accountWasmHash: .legacyConcat],
+            acceptedPolicySets: acceptedPolicySets
         )
         return OZSmartAccountKit.create(config: config)
     }

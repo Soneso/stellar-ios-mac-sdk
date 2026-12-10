@@ -505,6 +505,33 @@ extension MockSorobanServerScript {
         ingestGetLedgerEntriesResponse(payload: payload)
     }
 
+    /// Answers the next simulation, a context rule read, with rule 0: a Default rule that
+    /// holds `signers` and is valid until `validUntil`, read at `latestLedger`.
+    func enqueueContextRule(signers: [OZExternalSigner], validUntil: SCValXDR = .void, latestLedger: Int = 1000) throws {
+        let rule = SCValXDR.map([
+            SCMapEntryXDR(key: .symbol("context_type"), val: .vec([.symbol("Default")])),
+            SCMapEntryXDR(key: .symbol("id"), val: .u32(0)),
+            SCMapEntryXDR(key: .symbol("name"), val: .string("")),
+            SCMapEntryXDR(key: .symbol("policies"), val: .vec([])),
+            SCMapEntryXDR(key: .symbol("signers"), val: .vec(try signers.map { try $0.toScVal() })),
+            SCMapEntryXDR(key: .symbol("valid_until"), val: validUntil)
+        ])
+        enqueueSimulate(latestLedger: latestLedger, resultXdr: rule.xdrEncoded)
+    }
+
+    /// Answers the next simulation, the verifier's check of an assertion, with `verified`.
+    func enqueueVerifierAnswer(_ verified: Bool) {
+        enqueueSimulate(resultXdr: SCValXDR.bool(verified).xdrEncoded)
+    }
+
+    /// Answers the instance read of `contractId` with no entry: no contract lives there.
+    func setNoContract(contractId: String, latestLedger: Int = 1000) throws {
+        setGetLedgerEntriesResponse(
+            forKey: try OZTransactionOperations.contractInstanceLedgerKey(contractId: contractId),
+            payload: OZPipelineFixtures.emptyGetLedgerEntriesResponse(latestLedger: latestLedger)
+        )
+    }
+
     /// Answers the read of the wallet's code: the persistent instance entry of
     /// `contractId`, running `executable`, reported at `latestLedger`. Other
     /// `getLedgerEntries` reads keep their scripted responses.
@@ -1075,7 +1102,7 @@ struct OZCancellationFixture {
         XCTAssertNil(session, file: file, line: line)
         XCTAssertEqual(kit.setConnectedStateInvocations.count, 1, file: file, line: line)
         let manager = kit.credentialManagerProtocol as! MockCredentialManager
-        XCTAssertTrue(manager.markDeploymentFailedCalls.isEmpty, file: file, line: line)
+        XCTAssertTrue(manager.updateCalls.isEmpty, file: file, line: line)
         XCTAssertTrue(manager.createPendingCalls.isEmpty, file: file, line: line)
     }
 }
@@ -1195,9 +1222,14 @@ struct OZCancellationKitFixture {
     let provider = RecordingWebAuthnProvider()
     let deployer: KeyPair
     let kit: OZSmartAccountKit
+    /// The wallet address derived from the passkey `Y3JlZA` and ``deployer``.
+    let derivedContract: String
 
     init(server: SorobanServer? = nil) throws {
         deployer = try KeyPair.generateRandomKeyPair()
+        derivedContract = try SmartAccountUtils.deriveContractAddress(
+            credentialId: Data("cred".utf8), deployerPublicKey: deployer.accountId,
+            networkPassphrase: Network.testnet.passphrase)
         storage = ObservingSessionStorageAdapter(backing: backing)
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
@@ -1211,6 +1243,19 @@ struct OZCancellationKitFixture {
         kit = OZSmartAccountKit(config: config, storage: storage,
             sorobanServer: server ?? MockSorobanServer.makeMockedSorobanServer(),
             relayerClient: nil, indexerClient: nil)
+    }
+
+    /// The passkey `Y3JlZA` as External signer of the configured verifier.
+    func signer() throws -> OZExternalSigner {
+        return try OZExternalSigner(verifierAddress: OZCancellationFixture.contract,
+                                    keyData: OZCancellationFixture.key + Data("cred".utf8))
+    }
+
+    /// Stores this device's approval of the wallet at ``derivedContract`` for the passkey `Y3JlZA`.
+    func saveApprovedRecord() async throws {
+        try await backing.save(credential: OZStoredCredential(
+            credentialId: "Y3JlZA", publicKey: OZCancellationFixture.key, contractId: derivedContract,
+            deploymentStatus: .deployed, birthWasmHash: kit.config.accountWasmHash, isPrimary: true))
     }
 
     func prepareSigning(script: MockSorobanServerScript) async throws -> HostFunctionXDR {
@@ -1434,6 +1479,98 @@ func assertActiveLastUsedCancellationIsBestEffort(multipleSigners: Bool, file: S
     await fixture.kit.close()
 }
 
+// MARK: - Wallet creation transactions
+
+/// The contract ID preimage of a creation by `deployer` with `salt`.
+func defaultCreationPreimage(
+    deployer: KeyPair,
+    salt: Data
+) throws -> ContractIDPreimageXDR {
+    return .fromAddress(
+        ContractIDPreimageFromAddressXDR(
+            address: try SCAddressXDR(accountId: deployer.accountId),
+            salt: Uint256XDR(salt)
+        )
+    )
+}
+
+/// The constructor arguments of the birth profile: one External signer of `verifier` for the
+/// passkey, and `policies`.
+func defaultCreationConstructorArgs(
+    publicKey: Data,
+    credentialId: Data,
+    verifier: String = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    policies: [String: SCValXDR] = [:]
+) throws -> [SCValXDR] {
+    var keyData = Data(capacity: publicKey.count + credentialId.count)
+    keyData.append(publicKey)
+    keyData.append(credentialId)
+    let signer = try OZExternalSigner(
+        verifierAddress: verifier,
+        keyData: keyData
+    )
+    let signersScVal = SCValXDR.vec([try signer.toScVal()])
+    let policiesScVal = try OZPolicyManager.policiesToScVal(policies)
+    return [signersScVal, policiesScVal]
+}
+
+/// Builds a signed transaction carrying `operationCount` identical
+/// `CreateContractV2` operations with the supplied preimage, WASM hash,
+/// and constructor arguments.
+func buildCreationTransaction(
+    deployer: KeyPair,
+    preimage: ContractIDPreimageXDR,
+    wasmHashHex: String,
+    constructorArgs: [SCValXDR],
+    operationCount: Int = 1
+) throws -> Transaction {
+    let wasmHashData = try XCTUnwrap(wasmHashHex.data(using: .hexadecimal))
+    let createArgs = CreateContractV2ArgsXDR(
+        contractIDPreimage: preimage,
+        executable: .wasm(HashXDR(wasmHashData)),
+        constructorArgs: constructorArgs
+    )
+    let hostFunction = HostFunctionXDR.createContractV2(createArgs)
+    let operations: [stellarsdk.Operation] = (0..<operationCount).map { _ in
+        InvokeHostFunctionOperation(
+            hostFunction: hostFunction,
+            auth: [],
+            sourceAccountId: deployer.accountId
+        )
+    }
+    let account = Account(keyPair: deployer, sequenceNumber: 1)
+    let transaction = try Transaction(
+        sourceAccount: account,
+        operations: operations,
+        memo: Memo.none
+    )
+    try transaction.sign(keyPair: deployer, network: .testnet)
+    return transaction
+}
+
+/// Wraps a Base64-encoded inner transaction envelope in a signed fee bump
+/// transaction paid by `feeSource`.
+func wrapInFeeBump(
+    envelopeXdr: String,
+    feeSource: KeyPair
+) throws -> (envelopeXdr: String, hash: String) {
+    let innerTx = try Transaction(envelopeXdr: envelopeXdr)
+    let muxedFeeSource = MuxedAccount(keyPair: feeSource, sequenceNumber: 0)
+    let opsCount = UInt64(max(1, innerTx.operations.count))
+    let bumpedFee = UInt64(innerTx.transactionXDR.fee) / opsCount
+        + UInt64(StellarProtocolConstants.MIN_BASE_FEE)
+    let feeBump = try FeeBumpTransaction(
+        sourceAccount: muxedFeeSource,
+        fee: bumpedFee,
+        innerTransaction: innerTx
+    )
+    try feeBump.sign(keyPair: feeSource, network: .testnet)
+    return (
+        envelopeXdr: try feeBump.encodedEnvelope(),
+        hash: try feeBump.getTransactionHash(network: .testnet)
+    )
+}
+
 /// secp256r1 generator-point assembled into a 65-byte uncompressed SEC1
 /// public key. `extractPublicKeyFromRegistration` validates the point lies
 /// on the curve, so a real on-curve point is required for createWallet.
@@ -1496,7 +1633,8 @@ func assertCompletedRegistrationSurvivesCancellation(creatingWallet: Bool, file:
     XCTAssertEqual(credential.publicKey, registration.publicKey, file: file, line: line)
     XCTAssertEqual(credential.deploymentStatus, .pending, file: file, line: line)
     XCTAssertNil(credential.deploymentError, file: file, line: line)
-    XCTAssertFalse(credential.isPrimary, file: file, line: line)
+    // createWallet writes its record as primary in the same write.
+    XCTAssertEqual(credential.isPrimary, creatingWallet, file: file, line: line)
     XCTAssertEqual(credential.transports, registration.transports, file: file, line: line)
     XCTAssertEqual(credential.deviceType, registration.deviceType, file: file, line: line)
     XCTAssertEqual(credential.backedUp, registration.backedUp, file: file, line: line)

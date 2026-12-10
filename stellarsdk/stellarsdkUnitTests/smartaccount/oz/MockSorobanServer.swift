@@ -243,6 +243,12 @@ final class MockSorobanServerScript: @unchecked Sendable {
         return hashData.base16EncodedString()
     }
 
+    /// The hash of the envelope in the first `sendTransaction` request, nil without one.
+    func sentEnvelopeHash(network: Network = .testnet) throws -> String? {
+        return try sendCalls.first.flatMap(Self.transactionEnvelopeXdr(fromSendBody:))
+            .map { try Self.envelopeHashHex(envelopeXdr: $0, network: network) }
+    }
+
     private static func transactionEnvelopeXdr(fromSendBody body: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let params = json["params"] as? [String: Any] else {

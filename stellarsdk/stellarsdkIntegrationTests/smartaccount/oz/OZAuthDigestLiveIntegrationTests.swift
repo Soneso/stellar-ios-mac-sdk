@@ -61,6 +61,8 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
     private let webauthnVerifier = "CB26VN37RCVNTHJZDEPK6IRO2MMTS3Z2IEO5JD5BINY2OOJ5KKJG7NKY"
     private let ed25519Verifier = "CAW2Z46INPO5VIJEILMYSSEOLBVJIIII5GOE3TN5EUURSRM2FJCF7AJ6"
     private let relayerUrl = "https://smart-account-relayer-proxy-next.soneso.workers.dev"
+    /// SimpleThreshold policy contract for the 0.7.0 build on testnet.
+    private let thresholdPolicy = "CAZJ3UVRY3R3S5C5BH32GMYBRSN23N75ZEEXEOLXOUUAHDFIMVP4AXUC"
 
     private let v080 = AccountBuild(
         label: "0.8.0",
@@ -325,6 +327,94 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         try await awaitIndexed("smoke-indexer-credential", passkeyWallet.contractId) {
             try await indexer.lookupByCredentialId(credentialId: passkeyWallet.credentialId).contracts.map { $0.contractId }
         }
+    }
+
+    // ========================================================================
+    // MARK: - Passkey connect on a device without the approval
+    // ========================================================================
+
+    /// A wallet created on one device connects by prompt on a device with empty storage:
+    /// indexer claim, creation history and a verified assertion. That device stores the
+    /// approval, and its restore asks for no passkey. A tampered assertion is refused, and the
+    /// creation reads from the RPC and from Horizon.
+    func testPasskeyConnect_verifiesTheWalletOnADeviceWithoutApproval() async throws {
+        let deployer = try await fundedAccount()
+        let provider = SoftwareP256WebAuthnProvider()
+        let created = try await withKit(v080, deployer, webauthnProvider: provider) { kit in
+            let created = try await kit.walletOperations.createWallet(userName: "Second device", autoSubmit: true)
+            let record = try await kit.credentialManager.getCredential(credentialId: created.credentialId)
+            XCTAssertEqual(record?.deploymentStatus, .deployed)
+            XCTAssertEqual(record?.birthWasmHash, self.v080.wasmHash)
+            return created
+        }
+        let creationHash = try XCTUnwrap(created.transactionHash)
+        let confirmed = try await confirmedTransaction(creationHash, server: SorobanServer(endpoint: rpcUrl))
+        let ledger = try XCTUnwrap(confirmed.ledger)
+        try await awaitCandidate(credentialId: created.credentialId, contractId: created.contractId, ledger: ledger)
+
+        let storage = OZInMemoryStorageAdapter()
+        let connected = try await withKit(v080, deployer, webauthnProvider: provider, storage: storage) { kit in
+            try await kit.walletOperations.connectWallet(options: OZConnectWalletOptions(prompt: true))
+        }
+        XCTAssertEqual(connected, .connected(credentialId: created.credentialId, contractId: created.contractId,
+                                             restoredFromSession: false))
+        let approved = try await storage.get(credentialId: created.credentialId)
+        XCTAssertEqual(approved?.deploymentStatus, .deployed)
+        XCTAssertEqual(approved?.birthWasmHash, v080.wasmHash)
+
+        let assertions = provider.authentications
+        let restored = try await withKit(v080, deployer, webauthnProvider: provider, storage: storage) { kit in
+            try await kit.walletOperations.connectWallet()
+        }
+        XCTAssertEqual(restored, .connected(credentialId: created.credentialId, contractId: created.contractId,
+                                            restoredFromSession: true))
+        XCTAssertEqual(provider.authentications, assertions, "a restore with the approval asks for no passkey")
+
+        do {
+            _ = try await withKit(v080, deployer, webauthnProvider: TamperingWebAuthnProvider(provider)) { kit in
+                try await kit.walletOperations.connectWallet(options: OZConnectWalletOptions(prompt: true))
+            }
+            XCTFail("a tampered assertion must be refused")
+        } catch let error as SmartAccountWalletException.OwnershipUnverified {
+            result("tampered-assertion", v080, created.contractId, error: error.message)
+        }
+
+        let horizon = StellarSDK(withHorizonUrl: StellarSDK.testNetUrl).transactions
+        let fromRpc = try await OZCreationHistory.transaction(
+            hash: creationHash, contractId: created.contractId, sorobanServer: SorobanServer(endpoint: rpcUrl), horizon: nil)
+        XCTAssertEqual(fromRpc?.ledger, ledger)
+        XCTAssertEqual(fromRpc?.successful, true)
+        let withoutRpc = RpcWithoutHistory(endpoint: rpcUrl)
+        let fromHorizon = try await OZCreationHistory.transaction(
+            hash: creationHash, contractId: created.contractId, sorobanServer: withoutRpc, horizon: horizon)
+        XCTAssertEqual(fromHorizon?.ledger, ledger)
+        XCTAssertEqual(fromHorizon?.successful, true)
+        let unknown = try await OZCreationHistory.transaction(
+            hash: try randomBytes(32).base16EncodedString(), contractId: created.contractId,
+            sorobanServer: withoutRpc, horizon: horizon)
+        XCTAssertNil(unknown, "Horizon answers 404 for a hash it does not know")
+    }
+
+    /// A wallet created with a policy set the app accepts connects by prompt on a device with
+    /// empty storage.
+    func testPasskeyConnect_acceptsAWalletOfAnAcceptedPolicySet() async throws {
+        let deployer = try await fundedAccount()
+        let provider = SoftwareP256WebAuthnProvider()
+        let policies: [String: SCValXDR] = [thresholdPolicy: try OZPolicyInstallParams.simpleThreshold(threshold: 1).toScVal()]
+        let created = try await withKit(v070, deployer, webauthnProvider: provider, acceptedPolicySets: [policies]) { kit in
+            try await kit.walletOperations.createWallet(userName: "Policy set", autoSubmit: true, policies: policies)
+        }
+        let confirmed = try await confirmedTransaction(try XCTUnwrap(created.transactionHash), server: SorobanServer(endpoint: rpcUrl))
+        let ledger = try XCTUnwrap(confirmed.ledger)
+        try await awaitCandidate(credentialId: created.credentialId, contractId: created.contractId, ledger: ledger)
+
+        let connected = try await withKit(v070, deployer, webauthnProvider: provider, acceptedPolicySets: [policies]) { kit in
+            try await kit.walletOperations.connectWallet(options: OZConnectWalletOptions(prompt: true))
+        }
+
+        XCTAssertEqual(connected, .connected(credentialId: created.credentialId, contractId: created.contractId,
+                                             restoredFromSession: false))
+        result("accepted-policy-set-connect", v070, created.contractId, hash: created.transactionHash)
     }
 
     // ========================================================================
@@ -663,6 +753,8 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         relayerUrl: String? = nil,
         authDigestSchemes: [String: OZAuthDigestScheme]? = nil,
         acceptedWasmHashes: [String]? = nil,
+        storage: OZStorageAdapter = OZInMemoryStorageAdapter(),
+        acceptedPolicySets: [[String: SCValXDR]] = [],
         _ body: (OZSmartAccountKit) async throws -> T
     ) async throws -> T {
         let schemes = authDigestSchemes ?? (build.wasmHash == v070.wasmHash ? [v070.wasmHash: .legacyConcat] : [:])
@@ -674,8 +766,10 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
             deployerKeypair: deployer,
             relayerUrl: relayerUrl,
             webauthnProvider: webauthnProvider,
+            storage: storage,
             authDigestSchemes: schemes,
-            acceptedWasmHashes: acceptedWasmHashes
+            acceptedWasmHashes: acceptedWasmHashes,
+            acceptedPolicySets: acceptedPolicySets
         ))
         do {
             let value = try await body(kit)
@@ -894,6 +988,26 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         XCTFail("the indexer must list \(contractId), got \(listed.count) contracts without it")
     }
 
+    /// Polls the indexer until it lists `contractId` for the passkey as a complete candidate,
+    /// indexed through the creation `ledger`, then fails with the last answer.
+    private func awaitCandidate(credentialId: String, contractId: String, ledger: Int) async throws {
+        let indexer = try XCTUnwrap(OZIndexerClient.forNetwork(networkPassphrase: network.passphrase))
+        defer { indexer.close() }
+        // At most 60 minutes: the testnet indexer has needed from under two minutes to over 30 minutes to complete a birth; the SDK never retries.
+        let deadline = Date().addingTimeInterval(3600)
+        var last = "no answer"
+        while Date() < deadline {
+            let answer = try await indexer.lookupByCredentialId(credentialId: credentialId)
+            let candidate = answer.contracts.first { $0.contractId == contractId }
+            if candidate?.incomplete == false, answer.indexedThroughLedger >= ledger {
+                return
+            }
+            last = "indexed through \(answer.indexedThroughLedger), incomplete reasons \(candidate?.incompleteReasons ?? []), candidate \(String(describing: candidate))"
+            try await Task.sleep(nanoseconds: 15_000_000_000)
+        }
+        throw LiveGateFailure("the indexer did not list \(contractId) as complete within 60 minutes: \(last)")
+    }
+
     private func requireSuccess(
         _ caseName: String,
         _ build: AccountBuild,
@@ -934,6 +1048,13 @@ private final class SoftwareP256WebAuthnProvider: WebAuthnProvider, @unchecked S
     private let lock = NSLock()
     private var credentialId: Data?
     private var privateKey: P256.Signing.PrivateKey?
+    private var authenticateCount = 0
+
+    /// The number of assertions this authenticator produced.
+    var authentications: Int {
+        lock.lock(); defer { lock.unlock() }
+        return authenticateCount
+    }
 
     func register(challenge: Data, userId: Data, userName: String) async throws -> WebAuthnRegistrationResult {
         let key = P256.Signing.PrivateKey()
@@ -954,6 +1075,7 @@ private final class SoftwareP256WebAuthnProvider: WebAuthnProvider, @unchecked S
     }
 
     func authenticate(challenge: Data, allowCredentials: [WebAuthnAllowCredential]?) async throws -> WebAuthnAuthenticationResult {
+        countAuthentication()
         guard let (id, key) = registered() else {
             throw WebAuthnException.AuthenticationFailed(message: "authenticate called before register")
         }
@@ -975,6 +1097,11 @@ private final class SoftwareP256WebAuthnProvider: WebAuthnProvider, @unchecked S
         )
     }
 
+    private func countAuthentication() {
+        lock.lock(); defer { lock.unlock() }
+        authenticateCount += 1
+    }
+
     private func store(credentialId: Data, privateKey: P256.Signing.PrivateKey) {
         lock.lock(); defer { lock.unlock() }
         self.credentialId = credentialId
@@ -985,5 +1112,41 @@ private final class SoftwareP256WebAuthnProvider: WebAuthnProvider, @unchecked S
         lock.lock(); defer { lock.unlock() }
         guard let id = credentialId, let key = privateKey else { return nil }
         return (id, key)
+    }
+}
+
+/// Passes the assertions of `base` with a changed client data, so the signature no longer
+/// covers what the verifier checks.
+private final class TamperingWebAuthnProvider: WebAuthnProvider, @unchecked Sendable {
+    private let base: WebAuthnProvider
+
+    init(_ base: WebAuthnProvider) {
+        self.base = base
+    }
+
+    func register(challenge: Data, userId: Data, userName: String) async throws -> WebAuthnRegistrationResult {
+        return try await base.register(challenge: challenge, userId: userId, userName: userName)
+    }
+
+    func authenticate(challenge: Data, allowCredentials: [WebAuthnAllowCredential]?) async throws -> WebAuthnAuthenticationResult {
+        let genuine = try await base.authenticate(challenge: challenge, allowCredentials: allowCredentials)
+        return WebAuthnAuthenticationResult(
+            credentialId: genuine.credentialId,
+            authenticatorData: genuine.authenticatorData,
+            clientDataJSON: genuine.clientDataJSON + Data(" ".utf8),
+            signature: genuine.signature
+        )
+    }
+}
+
+/// An RPC that holds no transaction history, so a creation read falls through to Horizon.
+private final class RpcWithoutHistory: SorobanServer, @unchecked Sendable {
+    override func getTransaction(transactionHash: String) async -> GetTransactionResponseEnum {
+        let notFound = #"{"status": "NOT_FOUND", "latestLedger": 1, "latestLedgerCloseTime": "0", "oldestLedger": 1, "oldestLedgerCloseTime": "0"}"#
+        do {
+            return .success(response: try JSONDecoder().decode(GetTransactionResponse.self, from: Data(notFound.utf8)))
+        } catch {
+            return .failure(error: .parsingResponseFailed(message: "\(error)", responseData: Data()))
+        }
     }
 }

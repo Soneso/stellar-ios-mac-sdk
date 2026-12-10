@@ -59,6 +59,9 @@ final class OZIndexerIntegrationTests: XCTestCase {
         )
         XCTAssertEqual(0, response.count)
         XCTAssertTrue(response.contracts.isEmpty)
+        // The client accepts only a schema-2 answer.
+        XCTAssertEqual(2, response.schema)
+        XCTAssertGreaterThanOrEqual(response.indexedThroughLedger, 1)
     }
 
     func testLookupByUnknownAddressReturnsWellFormedEmptyResult() async throws {

@@ -73,7 +73,8 @@ final class OZConstructorPoliciesTests: XCTestCase {
         provider: WebAuthnProvider? = nil,
         deployer: KeyPair? = nil,
         storage: OZStorageAdapter = OZInMemoryStorageAdapter(),
-        defaultPolicies: [String: SCValXDR] = [:]
+        defaultPolicies: [String: SCValXDR] = [:],
+        acceptedPolicySets: [[String: SCValXDR]] = []
     ) throws -> OZSmartAccountConfig {
         return try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
@@ -83,7 +84,8 @@ final class OZConstructorPoliciesTests: XCTestCase {
             deployerKeypair: deployer,
             webauthnProvider: provider,
             storage: storage,
-            defaultPolicies: defaultPolicies
+            defaultPolicies: defaultPolicies,
+            acceptedPolicySets: acceptedPolicySets
         )
     }
 
@@ -338,6 +340,27 @@ final class OZConstructorPoliciesTests: XCTestCase {
         XCTAssertEqual(provider.registerCalls.count, 0)
     }
 
+    func test_policiesOutsideTheBirthProfile_throwBeforeTheCeremonyAndTheLookup() async throws {
+        // Valid policies that are neither defaultPolicies nor an accepted set would create a
+        // wallet no device verifies.
+        let provider = RecordingWebAuthnProvider()
+        let kit = MockOZSmartAccountKit(config: try buildConfig(provider: provider, acceptedPolicySets: [try policies(1)]))
+        let walletOps = OZWalletOperations(kit: kit)
+        let refusals: [() async throws -> Void] = [
+            { _ = try await walletOps.createWallet(policies: try self.policies(2)) },
+            { _ = try await walletOps.deployPendingCredential(credentialId: "unknown-credential", policies: try self.policies(2)) }
+        ]
+        for refusal in refusals {
+            do {
+                try await refusal()
+                XCTFail("expected SmartAccountValidationException.InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertTrue(error.message.contains("acceptedPolicySets"), error.message)
+            }
+        }
+        XCTAssertEqual(provider.registerCalls.count, 0)
+    }
+
     func test_invalidConfigDefaultPolicies_throwAtConfigConstruction() throws {
         // An invalid default is refused when the config is built, so no call can use it.
         XCTAssertThrowsError(try buildConfig(defaultPolicies: try policies(OZConstants.maxPolicies + 1))) { error in
@@ -369,7 +392,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
     func test_createWallet_perCallPolicies_encodedIntoConstructorArgs() async throws {
         let provider = RecordingWebAuthnProvider()
         let deployer = try deterministicDeployer()
-        let config = try buildConfig(provider: provider, deployer: deployer)
+        let config = try buildConfig(provider: provider, deployer: deployer, acceptedPolicySets: [try policies(3)])
         let kit = pipelineKit(config: config, deployer: deployer)
 
         let credentialIdBytes = try Data(base64URLEncoded: credentialIdB64Url)
@@ -408,7 +431,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
     func test_createWallet_constructorPolicyRejection_reportsThePolicyError() async throws {
         let provider = RecordingWebAuthnProvider()
         let deployer = try deterministicDeployer()
-        let config = try buildConfig(provider: provider, deployer: deployer)
+        let config = try buildConfig(provider: provider, deployer: deployer, acceptedPolicySets: [try policies(1)])
         let kit = pipelineKit(config: config, deployer: deployer)
 
         provider.enqueueRegister(registrationResult(credentialId: try Data(base64URLEncoded: credentialIdB64Url)))
@@ -492,7 +515,7 @@ final class OZConstructorPoliciesTests: XCTestCase {
     func test_deployPendingCredential_perCallPolicies_threadedIntoDeploy() async throws {
         let deployer = try deterministicDeployer()
         let storage = OZInMemoryStorageAdapter()
-        let config = try buildConfig(deployer: deployer, storage: storage)
+        let config = try buildConfig(deployer: deployer, storage: storage, acceptedPolicySets: [try policies(2)])
         let kit = pipelineKit(config: config, deployer: deployer)
         _ = try await storePendingCredential(storage: storage, deployer: deployer)
 
@@ -548,7 +571,8 @@ final class OZConstructorPoliciesTests: XCTestCase {
         let config = try buildConfig(
             deployer: deployer,
             storage: storage,
-            defaultPolicies: try policies(2)
+            defaultPolicies: try policies(2),
+            acceptedPolicySets: [[:]]
         )
         let kit = pipelineKit(config: config, deployer: deployer)
         _ = try await storePendingCredential(storage: storage, deployer: deployer)

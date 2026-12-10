@@ -649,10 +649,10 @@ final class OZConnectToContractTests: XCTestCase {
         _ = try await h.walletOps.connectToContract(contractId: contractA)
 
         XCTAssertTrue(h.credentialManager.createPendingCalls.isEmpty)
-        XCTAssertTrue(h.credentialManager.setPrimaryCalls.isEmpty)
+        XCTAssertTrue(h.credentialManager.getCredentialCalls.isEmpty)
         XCTAssertTrue(h.credentialManager.updateLastUsedCalls.isEmpty)
-        XCTAssertTrue(h.credentialManager.deleteCredentialCalls.isEmpty)
-        XCTAssertTrue(h.credentialManager.markDeploymentFailedCalls.isEmpty)
+        XCTAssertTrue(h.credentialManager.updateCalls.isEmpty)
+        XCTAssertTrue(h.credentialManager.savedRecords.isEmpty)
     }
 
     // MARK: - 7. Invalid contract id

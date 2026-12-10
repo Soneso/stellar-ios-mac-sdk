@@ -65,7 +65,8 @@ internal protocol OZCredentialManagerProtocol: AnyObject, Sendable {
         backedUp: Bool?
     ) async throws -> OZStoredCredential
 
-    /// Saves a completed ceremony without checking the caller's cancellation.
+    /// Saves a completed ceremony without checking the caller's cancellation; `isPrimary`
+    /// is written with the record.
     func createPendingCredentialUnchecked(
         credentialId: String,
         publicKey: Data,
@@ -73,7 +74,8 @@ internal protocol OZCredentialManagerProtocol: AnyObject, Sendable {
         nickname: String?,
         transports: [String]?,
         deviceType: String?,
-        backedUp: Bool?
+        backedUp: Bool?,
+        isPrimary: Bool
     ) async throws -> OZStoredCredential
 
     /// Fetches a previously stored credential by identifier.
@@ -83,31 +85,23 @@ internal protocol OZCredentialManagerProtocol: AnyObject, Sendable {
     /// - Throws: ``SmartAccountStorageException`` on read failure.
     func getCredential(credentialId: String) async throws -> OZStoredCredential?
 
-    /// Marks the credential's deployment as failed and stores the supplied error message.
+    /// Applies the non-nil fields of `updates` to the stored credential.
     ///
-    /// - Parameters:
-    ///   - credentialId: Base64URL-encoded credential identifier.
-    ///   - error: Human-readable failure description preserved on the credential.
-    /// - Throws: ``SmartAccountCredentialException``, ``SmartAccountStorageException``.
-    func markDeploymentFailed(credentialId: String, error: String) async throws
+    /// - Throws: ``SmartAccountCredentialException/NotFound``, ``SmartAccountStorageException``.
+    func updateCredential(credentialId: String, updates: OZStoredCredentialUpdate) async throws
 
-    /// Sets the supplied credential as the primary credential for the user.
+    /// Replaces the stored record of `record.credentialId` with `record`, clearing every
+    /// field `record` leaves nil.
     ///
-    /// - Parameter credentialId: Base64URL-encoded credential identifier.
-    /// - Throws: ``SmartAccountCredentialException``, ``SmartAccountStorageException``.
-    func setPrimary(credentialId: String) async throws
+    /// - Throws: ``SmartAccountValidationException/InvalidInput`` for an ID that is not
+    ///   base64url; ``SmartAccountStorageException``.
+    func saveRecord(_ record: OZStoredCredential) async throws
 
     /// Updates the credential's last-used timestamp to the current wall-clock time.
     ///
     /// - Parameter credentialId: Base64URL-encoded credential identifier.
     /// - Throws: ``SmartAccountCredentialException``, ``SmartAccountStorageException``.
     func updateLastUsed(credentialId: String) async throws
-
-    /// Deletes the credential from storage if present.
-    ///
-    /// - Parameter credentialId: Base64URL-encoded credential identifier.
-    /// - Throws: ``SmartAccountStorageException`` on write failure.
-    func deleteCredential(credentialId: String) async throws
 }
 
 // MARK: - Context Rule Manager Protocol
@@ -204,6 +198,10 @@ internal protocol OZSmartAccountKitProtocol: AnyObject, Sendable {
     /// Optional indexer client. When `nil`, the cascade in ``OZWalletOperations``
     /// surfaces a "no contract found" error instead of falling through.
     var indexerClient: OZIndexerClient? { get }
+
+    /// Horizon transactions service that reads wallet creations the RPC no longer holds;
+    /// `nil` without a Horizon source.
+    var horizonTransactions: TransactionsService? { get }
 
     /// Optional relayer client used for fee-sponsored submission. Auto-detection
     /// in `resolveSubmissionMethod(forceMethod:)` falls back to RPC when this is `nil`.

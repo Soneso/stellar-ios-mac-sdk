@@ -251,7 +251,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
                 nickname: nil,
                 transports: registrationResult.transports,
                 deviceType: registrationResult.deviceType,
-                backedUp: registrationResult.backedUp
+                backedUp: registrationResult.backedUp,
+                isPrimary: false
             )
         } catch let error as SmartAccountCredentialException {
             throw error

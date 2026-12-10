@@ -91,7 +91,8 @@ internal enum OZCredentialId {
     /// - Throws: ``SmartAccountValidationException/InvalidInput`` when `credentialId` is
     ///   empty or not base64url.
     static func canonical(_ credentialId: String) throws -> String {
-        if credentialId.isEmpty {
+        // Pure padding names no bytes, though Foundation decodes "====" to one byte.
+        if credentialId.allSatisfy({ $0 == "=" }) {
             throw SmartAccountValidationException.invalidInput(
                 field: "credentialId",
                 reason: "Credential ID cannot be empty"

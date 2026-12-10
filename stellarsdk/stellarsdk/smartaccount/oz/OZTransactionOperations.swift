@@ -1358,6 +1358,14 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     internal func simulateAndExtractResult(
         hostFunction: HostFunctionXDR
     ) async throws -> SCValXDR {
+        return try await simulateRead(hostFunction: hostFunction).value
+    }
+
+    /// Simulates a host function in isolation, as ``simulateAndExtractResult(hostFunction:)``
+    /// does, and also returns the latest ledger the simulation ran at.
+    internal func simulateRead(
+        hostFunction: HostFunctionXDR
+    ) async throws -> (value: SCValXDR, latestLedger: Int) {
         let operation = InvokeHostFunctionOperation(hostFunction: hostFunction)
         let transaction = try buildTransaction(
             sourceAccount: try placeholderSourceAccount(),
@@ -1380,7 +1388,33 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 reason: "No return value in simulation result"
             )
         }
-        return parsedValue
+        return (parsedValue, simulation.latestLedger)
+    }
+
+    /// Reads the context rule `ruleId` of the smart account `contractId`, without a
+    /// connection.
+    ///
+    /// - Returns: The rule and the latest ledger of the read; `nil` when the rule does not
+    ///   exist (contract error #3000) or does not decode as a context rule, which a connect
+    ///   and sync refuse alike.
+    /// - Throws: ``SmartAccountTransactionException`` for every other failed simulation.
+    internal func readContextRule(contractId: String, ruleId: UInt32) async throws -> (rule: OZParsedContextRule, latestLedger: Int)? {
+        let hostFunction = HostFunctionXDR.invokeContract(InvokeContractArgsXDR(
+            contractAddress: try SCAddressXDR(contractId: contractId),
+            functionName: ContextRuleMethod.getContextRule,
+            args: [.u32(ruleId)]
+        ))
+        let read: (value: SCValXDR, latestLedger: Int)
+        do {
+            read = try await simulateRead(hostFunction: hostFunction)
+        } catch let error as SmartAccountTransactionException.SimulationFailed
+                    where error.reportedContractError?.code == UInt32(OZContractErrorCodes.contextRuleNotFound) {
+            return nil
+        }
+        guard let rule = try? kit.contextRuleManagerProtocol.parseContextRule(read.value) else {
+            return nil
+        }
+        return (rule, read.latestLedger)
     }
 
     // MARK: - Private helpers
@@ -1626,7 +1660,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 }
                 relayerResponse = await relayer.sendXdr(transactionEnvelope: envelope)
             } else if retainRejectedRelayerHash {
-                relayerResponse = await relayer.sendForFunding(
+                relayerResponse = await relayer.sendKeepingRejectedHash(
                     hostFunction: hostFunction, authEntries: signedAuthEntries)
             } else {
                 relayerResponse = await relayer.send(
@@ -2085,4 +2119,22 @@ extension SmartAccountException {
         }
         return String(describing: error)
     }
+}
+
+/// What the SDK knows about a transaction it submitted.
+internal enum OZSubmissionOutcome {
+
+    /// The transaction did not leave the device, or the RPC or the relayer refused it.
+    case notSent(reason: String)
+
+    /// The transaction may have reached the network and its outcome is not known; the hash,
+    /// when known, finds it.
+    case uncertain(hash: String?, reason: String)
+
+    /// The network included the transaction; `response` has the status `SUCCESS` or
+    /// `FAILED`.
+    case known(hash: String, response: GetTransactionResponse)
+
+    /// The relayer reports that the network included the transaction and it failed.
+    case failedOnChain(hash: String, reason: String)
 }

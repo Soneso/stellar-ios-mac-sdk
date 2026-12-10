@@ -1292,15 +1292,15 @@ private final class _ThrowingCredentialManager: OZCredentialManagerProtocol, @un
         nickname: String?,
         transports: [String]?,
         deviceType: String?,
-        backedUp: Bool?
+        backedUp: Bool?,
+        isPrimary: Bool
     ) async throws -> OZStoredCredential {
         return try await createPendingCredential(credentialId: credentialId, publicKey: publicKey, contractId: contractId, nickname: nickname, transports: transports, deviceType: deviceType, backedUp: backedUp)
     }
 
     func getCredential(credentialId: String) async throws -> OZStoredCredential? { nil }
-    func markDeploymentFailed(credentialId: String, error: String) async throws {}
-    func setPrimary(credentialId: String) async throws {}
+    func updateCredential(credentialId: String, updates: OZStoredCredentialUpdate) async throws {}
+    func saveRecord(_ record: OZStoredCredential) async throws {}
     func updateLastUsed(credentialId: String) async throws {}
-    func deleteCredential(credentialId: String) async throws {}
 }
 

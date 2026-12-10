@@ -398,3 +398,16 @@ extension OZContextRuleType: CustomStringConvertible {
         }
     }
 }
+
+extension OZParsedContextRule {
+
+    /// Whether the rule is unexpired at `latestLedger` and holds `signer` exactly once; the
+    /// rule's other signers do not matter. A rule is expired when `validUntil` lies before
+    /// the latest ledger.
+    internal func holdsExactly(_ signer: OZExternalSigner, latestLedger: Int) -> Bool {
+        if let validUntil, Int(validUntil) < latestLedger {
+            return false
+        }
+        return signers.filter { ($0 as? OZExternalSigner) == signer }.count == 1
+    }
+}

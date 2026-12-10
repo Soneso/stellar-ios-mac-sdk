@@ -104,7 +104,7 @@ extension SimulateTransactionResponse {
             return ReportedContractError(code: code, provenance: .hostError, contractId: nil)
         case .masked:
             return ReportedContractError.earliestFailedCallError(in: events ?? [])
-        case .other:
+        case .crypto, .other:
             return nil
         }
     }
@@ -116,6 +116,9 @@ enum HostErrorHeader: Equatable {
     case contract(UInt32)
     /// `Error(Context, ...)` or `Error(Auth, ...)`, the categories that mask a contract error.
     case masked
+    /// `Error(Crypto, ...)`, a failed cryptographic check in the host, such as a signature
+    /// that does not verify.
+    case crypto
     /// Any other well-formed header, including `Error(Contract, ...)` without a `UInt32` code.
     case other
 
@@ -149,6 +152,8 @@ enum HostErrorHeader: Equatable {
             return .contract(code)
         case "Context", "Auth":
             return .masked
+        case "Crypto":
+            return .crypto
         default:
             return .other
         }
@@ -217,7 +222,7 @@ enum SimulationFailureMessage {
             return ReportedContractError(code: code, provenance: .hostError, contractId: nil)
         case .masked:
             return suffixValue
-        case .other, nil:
+        case .crypto, .other, nil:
             return nil
         }
     }

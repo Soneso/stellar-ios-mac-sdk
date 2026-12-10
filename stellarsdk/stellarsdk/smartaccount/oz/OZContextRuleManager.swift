@@ -19,6 +19,9 @@ internal enum ContextRuleField {
     static let policies = "policies"
     static let policyIds = "policy_ids"
     static let validUntil = "valid_until"
+
+    /// Every field name of the struct.
+    static let all: Set<String> = [id, name, contextType, signers, signerIds, policies, policyIds, validUntil]
 }
 
 /// Contract-ABI discriminant strings for ``OZContextRuleType`` arms.
@@ -36,7 +39,7 @@ internal enum SignerDiscriminant {
 }
 
 /// Contract method names invoked by ``OZContextRuleManager``.
-private enum ContextRuleMethod {
+internal enum ContextRuleMethod {
     static let addContextRule = "add_context_rule"
     static let getContextRule = "get_context_rule"
     static let getContextRulesCount = "get_context_rules_count"
