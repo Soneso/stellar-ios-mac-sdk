@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="index.html">
-          stellarsdk 3.17.0 Docs
+          stellarsdk 3.18.0 Docs
         </a>
          (94% documented)
       </p>
@@ -1038,6 +1038,9 @@
                 <a class="nav-group-task-link" href="Enums/EffectsChange.html">EffectsChange</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Enums/ErrorResponseError.html">ErrorResponseError</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Enums/EventSourceState.html">EventSourceState</a>
               </li>
               <li class="nav-group-task">
@@ -1212,9 +1215,6 @@
                 <a class="nav-group-task-link" href="Enums/OZExternalSignerType.html">OZExternalSignerType</a>
               </li>
               <li class="nav-group-task">
-                <a class="nav-group-task-link" href="Enums/OZJSONValue.html">OZJSONValue</a>
-              </li>
-              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
               </li>
               <li class="nav-group-task">
@@ -1375,6 +1375,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Enums/SorobanRpcRequestError.html">SorobanRpcRequestError</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Enums/StellarJSONValue.html">StellarJSONValue</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Enums/StellarSDKError.html">StellarSDKError</a>
@@ -1677,6 +1680,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Structs/BInt.html">BInt</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Structs/ClaimableBalanceFlagsResponse.html">ClaimableBalanceFlagsResponse</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Structs/ClaimableBalanceLinksResponse.html">ClaimableBalanceLinksResponse</a>
@@ -2303,6 +2309,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Typealiases.html#/s:10stellarsdk5Limbsa">Limbs</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Typealiases.html#/s:10stellarsdk11OZJSONValuea">OZJSONValue</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a>
@@ -3935,6 +3944,37 @@ See <a href="https://developers.stellar.org">Stellar developer docs</a></p>
                 <li class="item">
                   <div>
                     <code>
+                    <a name="/s:10stellarsdk013ErrorResponseB0O"></a>
+                    <a name="//apple_ref/swift/Enum/ErrorResponseError" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk013ErrorResponseB0O">ErrorResponseError</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>An async submission error supplied in Horizon&rsquo;s problem extras.</p>
+
+                        <a href="Enums/ErrorResponseError.html" class="slightly-smaller">See more</a>
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">enum</span> <span class="kt">ErrorResponseError</span> <span class="p">:</span> <span class="kt">Decodable</span><span class="p">,</span> <span class="kt">Sendable</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/error_responses/ErrorResponse.swift#L202-L217">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
                     <a name="/s:10stellarsdk23FeeBumpTransactionErrorO"></a>
                     <a name="//apple_ref/swift/Enum/FeeBumpTransactionError" class="dashAnchor"></a>
                     <a class="token" href="#/s:10stellarsdk23FeeBumpTransactionErrorO">FeeBumpTransactionError</a>
@@ -5194,55 +5234,6 @@ both report the same address.</p>
                       </div>
                       <div class="slightly-smaller">
                         <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L70-L79">Show on GitHub</a>
-                      </div>
-                    </section>
-                  </div>
-                </li>
-              </ul>
-            </div>
-            <div class="task-group">
-              <div class="task-name-container">
-                <a name="/JSON%20value%20%28arbitrary%20JSON%20for%20install_params%29"></a>
-                <a name="//apple_ref/swift/Section/JSON value (arbitrary JSON for install_params)" class="dashAnchor"></a>
-                <div class="section-name-container">
-                  <a class="section-name-link" href="#/JSON%20value%20%28arbitrary%20JSON%20for%20install_params%29"></a>
-                  <h3 class="section-name"><span>JSON value (arbitrary JSON for install_params)</span>
-</h3>
-                </div>
-              </div>
-              <ul class="item-container">
-                <li class="item">
-                  <div>
-                    <code>
-                    <a name="/s:10stellarsdk11OZJSONValueO"></a>
-                    <a name="//apple_ref/swift/Enum/OZJSONValue" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk11OZJSONValueO">OZJSONValue</a>
-                    </code>
-                  </div>
-                  <div class="height-container">
-                    <div class="pointer-container"></div>
-                    <section class="section">
-                      <div class="pointer"></div>
-                      <div class="abstract">
-                        <p>Generic JSON value used to preserve arbitrary structures inside policy install
-parameters returned by the indexer.</p>
-
-<p>The indexer returns <code>install_params</code> as an unbounded JSON value; the SDK never
-inspects or rewrites it. Callers can introspect the case to recover specific
-types or pass the value through to higher layers untouched.</p>
-
-                        <a href="Enums/OZJSONValue.html" class="slightly-smaller">See more</a>
-                      </div>
-                      <div class="declaration">
-                        <h4>Declaration</h4>
-                        <div class="language">
-                          <p class="aside-title">Swift</p>
-                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">enum</span> <span class="kt">OZJSONValue</span> <span class="p">:</span> <span class="kt">Decodable</span><span class="p">,</span> <span class="kt">Equatable</span><span class="p">,</span> <span class="kt">Hashable</span><span class="p">,</span> <span class="kt">Sendable</span></code></pre>
-
-                        </div>
-                      </div>
-                      <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L413-L496">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -7510,6 +7501,37 @@ whether results should be returned in chronological or reverse chronological ord
                       </div>
                       <div class="slightly-smaller">
                         <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/Order.swift#L23-L29">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk16StellarJSONValueO"></a>
+                    <a name="//apple_ref/swift/Enum/StellarJSONValue" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk16StellarJSONValueO">StellarJSONValue</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>A JSON value preserving nested objects, arrays, scalars, and nulls in Stellar service responses.</p>
+
+                        <a href="Enums/StellarJSONValue.html" class="slightly-smaller">See more</a>
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">enum</span> <span class="kt">StellarJSONValue</span> <span class="p">:</span> <span class="kt">Decodable</span><span class="p">,</span> <span class="kt">Equatable</span><span class="p">,</span> <span class="kt">Hashable</span><span class="p">,</span> <span class="kt">Sendable</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/StellarJSONValue.swift#L11-L94">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
