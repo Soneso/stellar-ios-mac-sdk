@@ -195,7 +195,9 @@ public struct OZConnectToContractResult: Sendable, Equatable, Hashable {
 ///   a login UI.
 /// - ``OZConnectWalletResult/connected(credentialId:contractId:restoredFromSession:)``:
 ///   a single contract was resolved for the credential. The kit's connected
-///   state has been set and the session has been saved.
+///   state has been set and the session has been saved. When the passkey's approved
+///   record belongs to another wallet, the kit clears the stored session and connects
+///   without one.
 /// - ``OZConnectWalletResult/ambiguous(credentialId:candidates:)``: several
 ///   addresses derived from the passkey and the accepted deployers hold a wallet.
 ///   The kit's connected state has NOT been set; the caller must let the user pick
@@ -219,8 +221,8 @@ public enum OZConnectWalletResult: Sendable, Equatable, Hashable {
     }
 }
 
-/// Result of standalone passkey authentication, typically used with the indexer to
-/// discover deployed contracts before calling `connectWallet(options:)`.
+/// Result of standalone passkey authentication, typically used for multi-signer
+/// operations that need a signature without a connected wallet.
 public struct OZAuthenticatePasskeyResult: Sendable, Hashable {
 
     /// Base64URL-encoded credential identifier.
@@ -230,8 +232,8 @@ public struct OZAuthenticatePasskeyResult: Sendable, Hashable {
     public let signature: OZWebAuthnSignature
 
     /// Stored secp256r1 public key (65 bytes) when the credential is present in
-    /// local storage. Empty `Data` otherwise — callers can resolve the key
-    /// through the indexer or on-chain context rules when needed.
+    /// local storage. Empty `Data` otherwise; callers can resolve the key
+    /// through the wallet's context rules on chain when needed.
     public let publicKey: Data
 
     public init(
@@ -1117,9 +1119,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
 
     /// Authenticates with a passkey without connecting to a wallet.
     ///
-    /// Used to authenticate the user before contract selection (for example to
-    /// discover deployed contracts via the indexer) or for multi-signer
-    /// operations that do not require a fully-connected kit state.
+    /// Used for multi-signer operations that do not require a fully-connected kit state.
     ///
     /// - Parameters:
     ///   - challenge: Optional challenge bytes to sign. When `nil`, a fresh

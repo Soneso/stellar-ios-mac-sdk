@@ -130,11 +130,14 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// When set, the relayer pays the fees, so users with empty wallets can transact.
     public let relayerUrl: String?
 
-    /// Optional indexer endpoint URL for credential-to-contract mapping.
+    /// Optional indexer endpoint URL for the creation claims of wallets.
     ///
-    /// The indexer maps WebAuthn credential IDs to deployed smart account contract
-    /// addresses, enabling "Connect Wallet" functionality where users can discover
-    /// previously-created wallets. `nil` uses the default indexer of testnet and mainnet
+    /// A passkey connect and a credential sync read the indexer only for the creation claim of
+    /// a wallet that this device has not confirmed. Such a wallet has neither this device's
+    /// approval nor an addition marker, and its record holds no confirmed creation transaction.
+    /// Without an indexer, its connect fails with
+    /// ``SmartAccountWalletException/ProvenanceUnverified``. `nil` uses the default indexer of
+    /// testnet and mainnet
     /// (see ``effectiveIndexerUrl()``). The URL must use HTTPS, or `http://localhost` for
     /// development.
     public let indexerUrl: String?

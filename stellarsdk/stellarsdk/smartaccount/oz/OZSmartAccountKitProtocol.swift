@@ -126,8 +126,7 @@ internal protocol OZContextRuleManagerProtocol: AnyObject, Sendable {
     /// account contract, up to the scan bound.
     ///
     /// - Returns: Parsed context rules in ascending rule-id order.
-    /// - Throws: ``SmartAccountTransactionException`` on simulation failure, ``SmartAccountIndexerException``
-    ///           when the indexer fallback fails.
+    /// - Throws: ``SmartAccountTransactionException`` on simulation failure.
     func listContextRules(maxScanId: UInt32?) async throws -> [OZParsedContextRule]
 
     /// Resolves which context-rule identifiers should be bound into the signing
@@ -203,8 +202,8 @@ internal protocol OZSmartAccountKitProtocol: AnyObject, Sendable {
     /// lookups, and contract-data reads.
     var sorobanServer: SorobanServer { get }
 
-    /// Optional indexer client. When `nil`, the cascade in ``OZWalletOperations``
-    /// surfaces a "no contract found" error instead of falling through.
+    /// Optional indexer client for the creation claims of wallets. When `nil`, a connect that
+    /// needs a claim fails with ``SmartAccountWalletException/ProvenanceUnverified``.
     var indexerClient: OZIndexerClient? { get }
 
     /// Horizon transactions service that reads wallet creations the RPC no longer holds;

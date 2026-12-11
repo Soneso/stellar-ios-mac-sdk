@@ -51,9 +51,14 @@ public enum OZSmartAccountEvent: Sendable, Equatable, Hashable {
 
     /// Emitted when the kit's connection to a wallet ends.
     ///
-    /// Fired by `disconnect()`, which clears the session and keeps the stored credentials;
-    /// by ``OZCredentialManager/clearAll()``, which also removes the credentials; and when a
-    /// connect refuses the wallet the kit is connected to.
+    /// Fired by `disconnect()`, which clears the session and keeps the stored credentials,
+    /// and by ``OZCredentialManager/clearAll()``, which also removes the credentials. Also
+    /// fired when a connect refuses the wallet the kit is connected to. A session restore that
+    /// ends the stored session also ends a connection made with that session's credential and
+    /// contract, then fires this event. When that connection changed after the restore began,
+    /// the restore ends nothing and fires no event. A restore ends the stored session when the
+    /// session is expired or lacks this device's approval or addition marker. It also ends it
+    /// when the kit refuses the session's wallet or finds no wallet.
     ///
     /// - Parameter contractId: The smart account contract address that was disconnected.
     case walletDisconnected(contractId: String)

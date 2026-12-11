@@ -505,8 +505,8 @@ public typealias OZJSONValue = StellarJSONValue
 /// Client for interacting with the OpenZeppelin Smart Account indexer service.
 ///
 /// The indexer maps WebAuthn credential IDs and signer addresses to deployed smart
-/// account contract addresses, enabling discovery-style flows for users with existing
-/// wallets and detailed introspection of any deployed contract.
+/// account contract addresses and returns the details of any deployed contract. The contracts
+/// a lookup returns stay unverified until a connect to one of them succeeds.
 ///
 /// Example:
 /// ```swift
