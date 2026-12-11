@@ -13,6 +13,236 @@ import stellarsdk
 /// Tests cover JSON decoding for various operation types.
 class OperationResponsesUnitTests: XCTestCase {
 
+    override func setUp() {
+        super.setUp()
+        URLProtocol.registerClass(ServerMock.self)
+    }
+
+    override func tearDown() {
+        ServerMock.removeAll()
+        super.tearDown()
+    }
+
+    func testRequiredHorizonOperationFields() throws {
+        for successful in [true, false] {
+            func json(_ id: Int, _ type: String, _ fields: String) throws -> [String: Any] {
+                var value = try JSONSerialization.jsonObject(with: Data(baseOperationJSON(typeI: id, type: type, additionalFields: fields).utf8)) as! [String: Any]
+                value["transaction_successful"] = successful
+                return value
+            }
+            let credit = #""asset_type":"credit_alphanum4","asset_code":"USD","asset_issuer":"issuer""#
+            let allow = try assertRequiredHorizonFields(AllowTrustOperationResponse.self, json: json(7, "allow_trust", credit + #", "trustor":"trustor","trustee":"issuer","authorize":false,"authorize_to_maintain_liabilities":false"#), keys: ["asset_code", "asset_issuer", "authorize_to_maintain_liabilities"], decoder: createDecoder())
+            XCTAssertEqual(allow.assetCode, "USD")
+            XCTAssertEqual(allow.assetIssuer, "issuer")
+            XCTAssertEqual(allow.authorizeToMaintainLiabilities, false)
+            let change = try assertRequiredHorizonFields(ChangeTrustOperationResponse.self, json: json(6, "change_trust", credit + #", "trustor":"trustor","trustee":"issuer","limit":"0.0000000""#), keys: ["limit"], decoder: createDecoder())
+            XCTAssertEqual(change.limit, "0.0000000")
+            let clawback = try assertRequiredHorizonFields(ClawbackOperationResponse.self, json: json(19, "clawback", credit + #", "from":"from","amount":"1""#), keys: ["asset_code", "asset_issuer"], decoder: createDecoder())
+            XCTAssertEqual(clawback.assetCode, "USD")
+            XCTAssertEqual(clawback.assetIssuer, "issuer")
+            let flags = try assertRequiredHorizonFields(SetTrustLineFlagsOperationResponse.self, json: json(21, "set_trust_line_flags", credit + #", "trustor":"trustor""#), keys: ["asset_code", "asset_issuer"], decoder: createDecoder())
+            XCTAssertEqual(flags.assetCode, "USD")
+            XCTAssertEqual(flags.assetIssuer, "issuer")
+            let path = #""from":"from","to":"to","amount":"0","asset_type":"native","source_amount":"0","source_asset_type":"native","path":[]"#
+            let receive = try assertRequiredHorizonFields(PathPaymentStrictReceiveOperationResponse.self, json: json(2, "path_payment_strict_receive", path + #", "source_max":"1""#), keys: ["source_asset_type", "path", "source_max"], decoder: createDecoder())
+            XCTAssertEqual(receive.sourceAssetType, "native")
+            XCTAssertEqual(receive.path.count, 0)
+            XCTAssertEqual(receive.sourceMax, "1")
+            let send = try assertRequiredHorizonFields(PathPaymentStrictSendOperationResponse.self, json: json(13, "path_payment_strict_send", path + #", "destination_min":"0""#), keys: ["source_asset_type", "path", "destination_min"], decoder: createDecoder())
+            XCTAssertEqual(send.sourceAssetType, "native")
+            XCTAssertEqual(send.path.count, 0)
+            XCTAssertEqual(send.destinationMin, "0")
+        }
+    }
+
+    func testEndSponsoringFailedTransactionWithoutBeginSponsor() throws {
+        for fields in ["", #""begin_sponsor":null"#] {
+            let json = baseOperationJSON(typeI: 17, type: "end_sponsoring_future_reserves", additionalFields: fields)
+                .replacingOccurrences(of: #""transaction_successful": true"#, with: #""transaction_successful": false"#)
+            let response = try createDecoder().decode(EndSponsoringFutureReservesOperationResponse.self, from: Data(json.utf8))
+            XCTAssertFalse(response.transactionSuccessful)
+            XCTAssertNil(response.beginSponsor)
+            XCTAssertNil(response.beginSponsorMuxed)
+            XCTAssertNil(response.beginSponsorMuxedId)
+        }
+    }
+
+    func testPoolDepositReadsMaximumReserves() throws {
+        let fields = """
+        "liquidity_pool_id":"pool", "reserves_max":[{"asset":"native","amount":"10"}],
+        "reserves_deposited":[{"asset":"native","amount":"8"}],
+        "min_price":"1", "min_price_r":{"n":1,"d":1},
+        "max_price":"2", "max_price_r":{"n":2,"d":1}, "shares_received":"4"
+        """
+        let json = baseOperationJSON(typeI: 22, type: "liquidity_pool_deposit", additionalFields: fields)
+        let response = try createDecoder().decode(LiquidityPoolDepostOperationResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(response.reservesMax.first?.amount, "10")
+        XCTAssertEqual(response.reservesDeposited.first?.amount, "8")
+        XCTAssertEqual(response.liquidityPoolId, "pool")
+        XCTAssertEqual(response.minPrice, "1")
+        XCTAssertEqual(response.minPriceR.n, 1)
+        XCTAssertEqual(response.minPriceR.d, 1)
+        XCTAssertEqual(response.maxPrice, "2")
+        XCTAssertEqual(response.maxPriceR.n, 2)
+        XCTAssertEqual(response.maxPriceR.d, 1)
+        XCTAssertEqual(response.sharesReceived, "4")
+    }
+
+    func testOfferOperationRationalPrices() throws {
+        let price = ["n":2,"d":3]
+        for (type, name) in [(3,"manage_sell_offer"),(4,"create_passive_sell_offer"),(12,"manage_buy_offer")] {
+            let fields = #""offer_id":"1","amount":"4","price":"0.6666667","buying_asset_type":"native","selling_asset_type":"credit_alphanum4","selling_asset_code":"USD","selling_asset_issuer":"issuer""#
+            var json = try JSONSerialization.jsonObject(with: Data(baseOperationJSON(typeI: type, type: name, additionalFields: fields).utf8)) as! [String: Any]
+            json["price_r"] = price
+            let rational: OfferPriceResponse
+            if type == 4 {
+                let response = try assertRequiredHorizonFields(CreatePassiveSellOfferOperationResponse.self, json: json, keys: ["price_r"], decoder: createDecoder())
+                rational = response.priceR
+                XCTAssertEqual(response.amount, "4")
+                XCTAssertEqual(response.price, "0.6666667")
+                XCTAssertEqual(response.buyingAssetType, "native")
+                XCTAssertNil(response.buyingAssetCode)
+                XCTAssertNil(response.buyingAssetIssuer)
+                XCTAssertEqual(response.sellingAssetType, "credit_alphanum4")
+                XCTAssertEqual(response.sellingAssetCode, "USD")
+                XCTAssertEqual(response.sellingAssetIssuer, "issuer")
+            } else {
+                let response = try assertRequiredHorizonFields(type == 3 ? ManageSellOfferOperationResponse.self : ManageBuyOfferOperationResponse.self, json: json, keys: ["price_r"], decoder: createDecoder())
+                rational = response.priceR
+                XCTAssertEqual(response.offerId, "1")
+                XCTAssertEqual(response.amount, "4")
+                XCTAssertEqual(response.price, "0.6666667")
+                XCTAssertEqual(response.buyingAssetType, "native")
+                XCTAssertNil(response.buyingAssetCode)
+                XCTAssertNil(response.buyingAssetIssuer)
+                XCTAssertEqual(response.sellingAssetType, "credit_alphanum4")
+                XCTAssertEqual(response.sellingAssetCode, "USD")
+                XCTAssertEqual(response.sellingAssetIssuer, "issuer")
+            }
+            XCTAssertEqual(rational.numerator, 2)
+            XCTAssertEqual(rational.denominator, 3)
+        }
+    }
+
+    func testPoolDepositFallbackAndNullPrecedence() throws {
+        let fields = #""liquidity_pool_id":"pool","reserves_deposited":[{"asset":"native","amount":"8"}],"min_price":"1","min_price_r":{"n":1,"d":1},"max_price":"2","max_price_r":{"n":2,"d":1},"shares_received":"4""#
+        var json = try JSONSerialization.jsonObject(with: Data(baseOperationJSON(typeI: 22, type: "liquidity_pool_deposit", additionalFields: fields).utf8)) as! [String: Any]
+        let control = try createDecoder().decode(LiquidityPoolDepostOperationResponse.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(control.reservesMax[0].amount, "8")
+        json["reserves_max"] = NSNull()
+        XCTAssertThrowsError(try createDecoder().decode(LiquidityPoolDepostOperationResponse.self, from: JSONSerialization.data(withJSONObject: json)))
+    }
+
+    func testFailedPoolOperationReservesWithoutAssets() throws {
+        for asset in [nil, NSNull()] as [Any?] {
+            var reserve: [String: Any] = ["amount":"0.0000000"]
+            reserve["asset"] = asset
+            let depositFields = #""liquidity_pool_id":"pool","min_price":"1","min_price_r":{"n":1,"d":1},"max_price":"2","max_price_r":{"n":2,"d":1},"shares_received":"0""#
+            var deposit = try JSONSerialization.jsonObject(with: Data(baseOperationJSON(typeI: 22, type: "liquidity_pool_deposit", additionalFields: depositFields).utf8)) as! [String: Any]
+            deposit["transaction_successful"] = false
+            deposit["reserves_max"] = [reserve]
+            deposit["reserves_deposited"] = [reserve]
+            let deposited = try createDecoder().decode(LiquidityPoolDepostOperationResponse.self, from: JSONSerialization.data(withJSONObject: deposit))
+            XCTAssertFalse(deposited.transactionSuccessful)
+            XCTAssertNil(deposited.reservesMax[0].asset)
+            XCTAssertNil(deposited.reservesDeposited[0].asset)
+            XCTAssertEqual(deposited.reservesMax[0].amount, "0.0000000")
+            XCTAssertEqual(deposited.reservesDeposited[0].amount, "0.0000000")
+            var withdraw = try JSONSerialization.jsonObject(with: Data(baseOperationJSON(typeI: 23, type: "liquidity_pool_withdraw", additionalFields: #""liquidity_pool_id":"pool","shares":"1""#).utf8)) as! [String: Any]
+            withdraw["transaction_successful"] = false
+            withdraw["reserves_min"] = [reserve]
+            withdraw["reserves_received"] = [reserve]
+            let withdrawn = try createDecoder().decode(LiquidityPoolWithdrawOperationResponse.self, from: JSONSerialization.data(withJSONObject: withdraw))
+            XCTAssertFalse(withdrawn.transactionSuccessful)
+            XCTAssertNil(withdrawn.reservesMin[0].asset)
+            XCTAssertNil(withdrawn.reservesReceived[0].asset)
+            XCTAssertEqual(withdrawn.reservesMin[0].amount, "0.0000000")
+            XCTAssertEqual(withdrawn.reservesReceived[0].amount, "0.0000000")
+            XCTAssertEqual(withdrawn.liquidityPoolId, "pool")
+            XCTAssertEqual(withdrawn.shares, "1")
+        }
+    }
+
+    func testRevokePoolShareTrustlineSponsorship() throws {
+        for id in [nil, NSNull(), "pool"] as [Any?] {
+            var json = try JSONSerialization.jsonObject(with: Data(baseOperationJSON(typeI: 18, type: "revoke_sponsorship", additionalFields: #""trustline_account_id":"account""#).utf8)) as! [String: Any]
+            json["trustline_liquidity_pool_id"] = id
+            let response = try createDecoder().decode(RevokeSponsorshipOperationResponse.self, from: JSONSerialization.data(withJSONObject: json))
+            XCTAssertEqual(response.trustlineLiquidityPoolId, id as? String)
+            XCTAssertEqual(response.trustlineAccountId, "account")
+            XCTAssertNil(response.trustlineAsset)
+            XCTAssertNil(response.accountId)
+            XCTAssertNil(response.claimableBalanceId)
+            XCTAssertNil(response.dataAccountId)
+            XCTAssertNil(response.dataName)
+            XCTAssertNil(response.offerId)
+            XCTAssertNil(response.signerAccountId)
+            XCTAssertNil(response.signerKey)
+        }
+    }
+
+    func testSponsorOnEveryOperationSubtypeThroughPage() async throws {
+        let account = "GDWGJSTUVRNFTR7STPUUHFWQYAN6KBVWCZT2YN7MY276GCSSXSWPS6JY"
+        let assetFields: [String: Any] = ["asset_type":"credit_alphanum4", "asset_code":"USD", "asset_issuer":account]
+        let payment: [String: Any] = ["amount":"1", "from":account, "to":account, "asset_type":"native"]
+        let path = payment.merging(["source_amount":"1", "source_max":"2", "destination_min":"1", "source_asset_type":"native", "path":[]]) { _, value in value }
+        let offer: [String: Any] = ["offer_id":"1", "amount":"1", "price":"1", "price_r":["n":1,"d":1], "buying_asset_type":"native", "selling_asset_type":"credit_alphanum4", "selling_asset_code":"USD", "selling_asset_issuer":account]
+        let reserve: [[String: Any]] = [["asset":"native", "amount":"1"]]
+        let operations: [(String, [String: Any])] = [
+            ("create_account", ["starting_balance":"1", "funder":account, "account":account]),
+            ("payment", payment),
+            ("path_payment_strict_receive", path),
+            ("manage_sell_offer", offer),
+            ("create_passive_sell_offer", offer),
+            ("set_options", [:]),
+            ("change_trust", assetFields.merging(["trustor":account, "trustee":account, "limit":"1"]) { _, value in value }),
+            ("allow_trust", assetFields.merging(["trustor":account, "trustee":account, "authorize":true, "authorize_to_maintain_liabilities":true]) { _, value in value }),
+            ("account_merge", ["account":account, "into":account]),
+            ("inflation", [:]),
+            ("manage_data", ["name":"name", "value":"dmFsdWU="]),
+            ("bump_sequence", ["bump_to":"2"]),
+            ("manage_buy_offer", offer),
+            ("path_payment_strict_send", path),
+            ("create_claimable_balance", ["asset":"native", "amount":"1", "claimants":[["destination":account,"predicate":["unconditional":true]]]]),
+            ("claim_claimable_balance", ["balance_id":"balance", "claimant":account]),
+            ("begin_sponsoring_future_reserves", ["sponsored_id":account]),
+            ("end_sponsoring_future_reserves", ["begin_sponsor":account]),
+            ("revoke_sponsorship", ["account_id":account]),
+            ("clawback", assetFields.merging(["from":account, "amount":"1"]) { _, value in value }),
+            ("clawback_claimable_balance", ["balance_id":"balance"]),
+            ("set_trust_line_flags", assetFields.merging(["trustor":account, "set_flags":[1]]) { _, value in value }),
+            ("liquidity_pool_deposit", ["liquidity_pool_id":"pool", "reserves_max":reserve, "reserves_deposited":reserve, "min_price":"1", "min_price_r":["n":1,"d":1], "max_price":"1", "max_price_r":["n":1,"d":1], "shares_received":"1"]),
+            ("liquidity_pool_withdraw", ["liquidity_pool_id":"pool", "reserves_min":reserve, "reserves_received":reserve, "shares":"1"]),
+            ("invoke_host_function", ["function":"HostFunctionTypeHostFunctionTypeInvokeContract", "address":"", "salt":"", "parameters":[]]),
+            ("extend_footprint_ttl", ["extend_to":100]),
+            ("restore_footprint", [:])
+        ]
+        for sponsor in [nil, NSNull(), account] as [Any?] {
+            var records = [[String: Any]]()
+            for (type, operation) in operations.enumerated() {
+                var json = try JSONSerialization.jsonObject(with: Data(baseOperationJSON(typeI: type, type: operation.0).utf8)) as! [String: Any]
+                json.merge(operation.1) { _, value in value }
+                json["sponsor"] = sponsor
+                records.append(json)
+            }
+            let json: [String: Any] = ["_links":["self":["href":"https://horizon-testnet.stellar.org/operations"],"next":["href":"https://horizon-testnet.stellar.org/operations?order=asc"],"prev":["href":"https://horizon-testnet.stellar.org/operations?order=desc"]], "_embedded":["records":records]]
+            let body = String(data: try JSONSerialization.data(withJSONObject: json), encoding: .utf8)!
+            let mock = RequestMock(host: "horizon-testnet.stellar.org", path: "/operations", httpMethod: "GET") { _, _ in body }
+            ServerMock.add(mock: mock)
+            guard case .success(let page) = await StellarSDK.testNet().operations.getOperations() else {
+                XCTFail("Expected all operation subtypes to decode")
+                ServerMock.remove(mock: mock)
+                continue
+            }
+            XCTAssertEqual(page.records.count, operations.count)
+            for (type, response) in page.records.enumerated() {
+                XCTAssertEqual(response.operationType.rawValue, Int32(type))
+                XCTAssertEqual(response.sponsor, sponsor as? String)
+            }
+            ServerMock.remove(mock: mock)
+        }
+    }
+
     // MARK: - Common JSON Template
 
     /// Returns the base JSON structure for an operation response
@@ -209,7 +439,7 @@ class OperationResponsesUnitTests: XCTestCase {
         XCTAssertEqual(response.assetCode, "USDC")
     }
 
-    func testParseClawbackOperationResponseWithNativeAsset() throws {
+    func testClawbackRejectsMissingAssetCode() throws {
         let additionalFields = """
 "amount": "10.0000000",
             "from": "GBIA4FH6TV64KSPDAJCNUQSM7PFL4ILGUVJDPCLUOPJ7ONMKBBVUQHRO",
@@ -218,15 +448,11 @@ class OperationResponsesUnitTests: XCTestCase {
         let json = baseOperationJSON(typeI: 19, type: "clawback", additionalFields: additionalFields)
 
         let jsonData = json.data(using: .utf8)!
-        let response = try createDecoder().decode(ClawbackOperationResponse.self, from: jsonData)
-
-        // Verify native asset
-        XCTAssertEqual(response.assetType, "native")
-        XCTAssertNil(response.assetCode)
-        XCTAssertNil(response.assetIssuer)
+        XCTAssertThrowsError(try createDecoder().decode(ClawbackOperationResponse.self, from: jsonData)) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing asset_code") }
+            XCTAssertEqual(key.stringValue, "asset_code")
+        }
     }
-
-    // MARK: - EndSponsoringFutureReservesOperationResponse Tests
 
     func testParseEndSponsoringFutureReservesOperationResponse() throws {
         let additionalFields = """
@@ -703,7 +929,7 @@ class OperationResponsesUnitTests: XCTestCase {
         XCTAssertEqual(response.assetCode, "LONGASSET")
     }
 
-    func testParseSetTrustLineFlagsOperationResponseWithNativeAsset() throws {
+    func testSetTrustLineFlagsRejectsMissingAssetCode() throws {
         let additionalFields = """
 "trustor": "GBIA4FH6TV64KSPDAJCNUQSM7PFL4ILGUVJDPCLUOPJ7ONMKBBVUQHRO",
             "asset_type": "native"
@@ -711,15 +937,11 @@ class OperationResponsesUnitTests: XCTestCase {
         let json = baseOperationJSON(typeI: 21, type: "set_trust_line_flags", additionalFields: additionalFields)
 
         let jsonData = json.data(using: .utf8)!
-        let response = try createDecoder().decode(SetTrustLineFlagsOperationResponse.self, from: jsonData)
-
-        // Verify native asset handling
-        XCTAssertEqual(response.assetType, "native")
-        XCTAssertNil(response.assetCode)
-        XCTAssertNil(response.assetIssuer)
+        XCTAssertThrowsError(try createDecoder().decode(SetTrustLineFlagsOperationResponse.self, from: jsonData)) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing asset_code") }
+            XCTAssertEqual(key.stringValue, "asset_code")
+        }
     }
-
-    // MARK: - Links Validation Tests
 
     func testOperationLinksAreParsedCorrectly() throws {
         let additionalFields = """

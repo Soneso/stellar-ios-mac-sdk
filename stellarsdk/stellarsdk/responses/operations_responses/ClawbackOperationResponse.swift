@@ -25,14 +25,14 @@ public class ClawbackOperationResponse: OperationResponse, @unchecked Sendable {
     /// ID of the multiplexed account (if used).
     public let fromMuxedId:String?
 
-    /// Asset type (native / alphanum4 / alphanum12).
+    /// The credit asset type: credit_alphanum4 or credit_alphanum12.
     public let assetType:String
 
     /// Asset code being clawed back.
-    public let assetCode:String?
+    public let assetCode:String
 
     /// Asset issuer performing the clawback.
-    public let assetIssuer:String?
+    public let assetIssuer:String
 
     
     // Properties to encode and decode
@@ -58,8 +58,8 @@ public class ClawbackOperationResponse: OperationResponse, @unchecked Sendable {
         fromMuxed = try values.decodeIfPresent(String.self, forKey: .fromMuxed)
         fromMuxedId = try values.decodeIfPresent(String.self, forKey: .fromMuxedId)
         assetType = try values.decode(String.self, forKey: .assetType)
-        assetCode = try values.decodeIfPresent(String.self, forKey: .assetCode)
-        assetIssuer = try values.decodeIfPresent(String.self, forKey: .assetIssuer)
+        assetCode = try values.decode(String.self, forKey: .assetCode)
+        assetIssuer = try values.decode(String.self, forKey: .assetIssuer)
         try super.init(from: decoder)
     }
 }

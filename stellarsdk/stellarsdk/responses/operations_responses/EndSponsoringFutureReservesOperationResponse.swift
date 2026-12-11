@@ -13,8 +13,8 @@ import Foundation
 /// See [Stellar developer docs](https://developers.stellar.org)
 public class EndSponsoringFutureReservesOperationResponse: OperationResponse, @unchecked Sendable {
 
-    /// Account ID of the sponsor from the begin sponsoring operation.
-    public let beginSponsor:String
+    /// Account ID of the initiating sponsor. Nil when the transaction failed and Horizon cannot identify the sponsor.
+    public let beginSponsor:String?
 
     /// Multiplexed account address of the sponsor (if used).
     public let beginSponsorMuxed:String?
@@ -29,9 +29,10 @@ public class EndSponsoringFutureReservesOperationResponse: OperationResponse, @u
         case beginSponsorMuxedId = "begin_sponsor_muxed_id"
     }
     
+    /// Decodes the fields supplied by Horizon.
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        beginSponsor = try values.decode(String.self, forKey: .beginSponsor)
+        beginSponsor = try values.decodeIfPresent(String.self, forKey: .beginSponsor)
         beginSponsorMuxed = try values.decodeIfPresent(String.self, forKey: .beginSponsorMuxed)
         beginSponsorMuxedId = try values.decodeIfPresent(String.self, forKey: .beginSponsorMuxedId)
         try super.init(from: decoder)

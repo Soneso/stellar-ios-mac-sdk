@@ -30,6 +30,249 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
         super.tearDown()
     }
 
+    func testRequiredHorizonLinksAndFlags() throws {
+        let links: [String: Any] = ["self": ["href": "self"], "next": ["href": "next"], "prev": ["href": ""]]
+        let paging = try assertRequiredHorizonFields(PagingLinksResponse.self, json: links, keys: ["next", "prev"])
+        XCTAssertEqual(paging.next.href, "next")
+        XCTAssertEqual(paging.prev.href, "")
+        var poolLinks = links
+        poolLinks["prev"] = ["href": "prev"]
+        let pool = try assertRequiredHorizonFields(LiquidityPoolTradesLinksResponse.self, json: poolLinks, keys: ["next", "prev"])
+        XCTAssertEqual(pool.next.href, "next")
+        XCTAssertEqual(pool.prev.href, "prev")
+        let balanceLinks = try assertRequiredHorizonFields(ClaimableBalanceLinksResponse.self,
+            json: ["self": ["href": "self"], "transactions": ["href": "transactions"], "operations": ["href": "operations"]], keys: ["transactions", "operations"])
+        XCTAssertEqual(balanceLinks.transactions.href, "transactions")
+        XCTAssertEqual(balanceLinks.operations.href, "operations")
+        for value in [true, false] {
+            let flags = try assertRequiredHorizonFields(ClaimableBalanceFlagsResponse.self, json: ["clawback_enabled": value], keys: ["clawback_enabled"])
+            XCTAssertEqual(flags.clawbackEnabled, value)
+        }
+        let codes = try assertRequiredHorizonFields(ErrorResultCodes.self, json: ["transaction": "tx_failed"], keys: ["transaction"])
+        XCTAssertEqual(codes.transaction, "tx_failed")
+        let bounds = try assertRequiredHorizonFields(PreconditionsTimeBoundsResponse.self, json: ["min_time": "0"], keys: ["min_time"])
+        XCTAssertEqual(bounds.minTime, "0")
+    }
+
+    func testRequiredHorizonEffectFields() throws {
+        let signerTypes: [(Int, String, SignerEffectResponse.Type)] = [
+            (10, "signer_created", SignerCreatedEffectResponse.self),
+            (11, "signer_removed", SignerRemovedEffectResponse.self),
+            (12, "signer_updated", SignerUpdatedEffectResponse.self)
+        ]
+        for (id, name, type) in signerTypes {
+            let data = makeEffectJson(typeI: id, type: name, extraFields: #""public_key":"signer","weight":0,"key":"""#)
+            let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            let signer = try assertRequiredHorizonFields(type, json: json, keys: ["key"])
+            XCTAssertEqual(signer.key, "")
+        }
+        for assetType in ["credit_alphanum4", "credit_alphanum12", "liquidity_pool"] {
+            for (id, name) in [(63, "created"), (64, "updated"), (65, "removed")] {
+                var json = try JSONSerialization.jsonObject(with: makeEffectJson(typeI: id, type: "trustline_sponsorship_" + name)) as! [String: Any]
+                json.merge(["asset_type": assetType, "sponsor": "sponsor", "former_sponsor": "former", "new_sponsor": "new"]) { _, value in value }
+                if assetType == "liquidity_pool" { json["liquidity_pool_id"] = "pool" }
+                else { json["asset"] = assetType == "credit_alphanum4" ? "USD:issuer" : "ABCDE:issuer" }
+                switch id {
+                case 63:
+                    let effect = try assertRequiredHorizonFields(TrustlineSponsorshipCreatedEffectResponse.self, json: json, keys: ["asset_type"])
+                    XCTAssertEqual(effect.assetType, assetType)
+                case 64:
+                    let effect = try assertRequiredHorizonFields(TrustlineSponsorshipUpdatedEffectResponse.self, json: json, keys: ["asset_type"])
+                    XCTAssertEqual(effect.assetType, assetType)
+                default:
+                    let effect = try assertRequiredHorizonFields(TrustlineSponsorshipRemovedEffectResponse.self, json: json, keys: ["asset_type"])
+                    XCTAssertEqual(effect.assetType, assetType)
+                }
+            }
+        }
+    }
+
+    func testAccountFlagsHorizonKeys() throws {
+        for flag in [true, false] {
+            let data = makeEffectJson(typeI: 6, type: "account_flags_updated", extraFields: """
+            "auth_required_flag": \(flag), "auth_required": \(!flag),
+            "auth_revokable_flag": \(flag), "auth_revocable": \(!flag)
+            """)
+            let effect = try JSONDecoder().decode(AccountFlagsUpdatedEffectResponse.self, from: data)
+            XCTAssertEqual(effect.authRequired, flag)
+            XCTAssertEqual(effect.authRevocable, flag)
+        }
+    }
+
+    func testAccountFlagsAbsentAndNull() throws {
+        for fields in ["", #""auth_required_flag":null,"auth_required":true,"auth_revokable_flag":null,"auth_revocable":true"#] {
+            let data = makeEffectJson(typeI: 6, type: "account_flags_updated", extraFields: fields)
+            let effect = try JSONDecoder().decode(AccountFlagsUpdatedEffectResponse.self, from: data)
+            XCTAssertNil(effect.authRequired)
+            XCTAssertNil(effect.authRevocable)
+            XCTAssertNil(effect.authImmutable)
+        }
+    }
+
+    func testAuthorizationEffectsWithoutLimit() throws {
+        let types: [(Int, String, TrustlineEffectResponse.Type)] = [
+            (23, "trustline_authorized", TrustlineAuthorizedEffectResponse.self),
+            (24, "trustline_deauthorized", TrustlineDeauthorizedEffectResponse.self),
+            (25, "trustline_authorized_to_maintain_liabilities", TrustlineAuthorizedToMaintainLiabilitiesEffecResponse.self)
+        ]
+        for (id, name, type) in types {
+            for limit in ["", #", "limit":null"#] {
+                let data = makeEffectJson(typeI: id, type: name, extraFields: """
+                "asset_type":"credit_alphanum4", "asset_code":"USD", "trustor":"trustor"\(limit)
+                """)
+                let effect = try JSONDecoder().decode(type, from: data)
+                XCTAssertNil(effect.limit)
+                XCTAssertEqual(effect.assetType, "credit_alphanum4")
+                XCTAssertEqual(effect.assetCode, "USD")
+                XCTAssertEqual(effect.trustor, "trustor")
+                XCTAssertNil(effect.assetIssuer)
+                XCTAssertNil(effect.liquidityPoolId)
+            }
+        }
+    }
+
+    func testProblemWithoutDetailThroughRequest() async throws {
+        for detail in ["", #", "detail":null"#] {
+            let body = """
+            {"type":"not_acceptable","title":"No acceptable content type","status":406\(detail)}
+            """
+            let mock = RequestMock(host: "horizon-testnet.stellar.org", path: "/health", httpMethod: "GET", statusCode: 406) { _, _ in body }
+            ServerMock.add(mock: mock)
+            let result = await sdk.health.getHealth()
+            guard case .failure(.notAcceptable(let message, let problem)) = result else {
+                XCTFail("Expected notAcceptable")
+                ServerMock.remove(mock: mock)
+                continue
+            }
+            let response = try XCTUnwrap(problem)
+            XCTAssertEqual(response.type, "not_acceptable")
+            XCTAssertEqual(response.title, "No acceptable content type")
+            XCTAssertEqual(response.httpStatusCode, 406)
+            XCTAssertNil(response.detail)
+            XCTAssertNil(response.instance)
+            XCTAssertNil(response.extras)
+            XCTAssertEqual(message, body)
+            let output = Pipe()
+            let savedStdout = dup(STDOUT_FILENO)
+            XCTAssertGreaterThanOrEqual(savedStdout, 0)
+            fflush(stdout)
+            dup2(output.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+            StellarSDKLog.printErrorResponse(tag: "Missing detail", errorResponse: response)
+            fflush(stdout)
+            dup2(savedStdout, STDOUT_FILENO)
+            close(savedStdout)
+            try output.fileHandleForWriting.close()
+            let log = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            XCTAssertTrue(log.contains("Missing detail: Horizon Error response detail: No acceptable content type\n"))
+            ServerMock.remove(mock: mock)
+        }
+    }
+
+    func testReserveWithoutAsset() throws {
+        for json in [#"{"amount":"0.0000000"}"#, #"{"amount":"0.0000000","asset":null}"#] {
+            let reserve = try JSONDecoder().decode(ReserveResponse.self, from: Data(json.utf8))
+            XCTAssertEqual(reserve.amount, "0.0000000")
+            XCTAssertNil(reserve.asset)
+        }
+    }
+
+    func testAccountFlagsFallback() throws {
+        for value in [true, false] {
+            let data = makeEffectJson(typeI: 6, type: "account_flags_updated", extraFields: """
+            "auth_required":\(value), "auth_revocable":\(value), "auth_immutable":\(value)
+            """)
+            let effect = try JSONDecoder().decode(AccountFlagsUpdatedEffectResponse.self, from: data)
+            XCTAssertEqual(effect.authRequired, value)
+            XCTAssertEqual(effect.authRevocable, value)
+            XCTAssertEqual(effect.authImmutable, value)
+        }
+    }
+
+    func testProblemRequiredFieldsAndOptionalDiagnostics() throws {
+        let json = #"{"type":"transaction_failed","title":"Transaction failed","status":400,"extras":{"envelope_xdr":"envelope","result_xdr":"result","hash":"hash","invalid_field":"limit","reason":"invalid limit","diagnostic_events":["event"],"result_codes":{"transaction":"tx_fee_bump_inner_failed","inner_transaction":"tx_failed","operations":["op_underfunded"]},"error":{"Op":"Post","Err":{"Code":5,"Temporary":false,"Message":"failed","Context":[null,1.5]}}}}"#
+        let data = Data(json.utf8)
+        let response = try JSONDecoder().decode(ErrorResponse.self, from: data)
+        let extras = try XCTUnwrap(response.extras)
+        XCTAssertEqual(extras.envelopeXdr, "envelope")
+        XCTAssertEqual(extras.resultXdr, "result")
+        XCTAssertEqual(extras.txHash, "hash")
+        XCTAssertEqual(extras.invalidField, "limit")
+        XCTAssertEqual(extras.reason, "invalid limit")
+        XCTAssertEqual(extras.diagnosticEvents, ["event"])
+        XCTAssertEqual(extras.resultCodes?.transaction, "tx_fee_bump_inner_failed")
+        XCTAssertEqual(extras.resultCodes?.innerTransaction, "tx_failed")
+        XCTAssertEqual(extras.resultCodes?.operations, ["op_underfunded"])
+        guard case .object(let object) = extras.error else { return XCTFail("Expected error object") }
+        XCTAssertEqual(object["Op"], .string("Post"))
+        XCTAssertEqual(object["Err"], .object(["Code":.integer(5), "Temporary":.bool(false), "Message":.string("failed"), "Context":.array([.null,.double(1.5)])]))
+        let base = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        for key in ["type", "title", "status"] {
+            var missing = base
+            missing.removeValue(forKey: key)
+            XCTAssertThrowsError(try JSONDecoder().decode(ErrorResponse.self, from: JSONSerialization.data(withJSONObject: missing)))
+            missing[key] = NSNull()
+            XCTAssertThrowsError(try JSONDecoder().decode(ErrorResponse.self, from: JSONSerialization.data(withJSONObject: missing)))
+        }
+        for error in [#""exception""#, "{}"] {
+            let decoded = try JSONDecoder().decode(ErrorResponseExtras.self, from: Data("{\"error\":\(error)}".utf8))
+            switch decoded.error {
+            case .string(let text): XCTAssertEqual(text, "exception")
+            case .object(let object): XCTAssertTrue(object.isEmpty)
+            case nil: XCTFail("Expected supplied error")
+            }
+        }
+        for json in ["{}", #"{"invalid_field":null,"reason":null,"diagnostic_events":null,"error":null,"result_codes":{"transaction":"tx_failed","inner_transaction":null}}"#] {
+            let extras = try JSONDecoder().decode(ErrorResponseExtras.self, from: Data(json.utf8))
+            XCTAssertNil(extras.invalidField)
+            XCTAssertNil(extras.reason)
+            XCTAssertNil(extras.diagnosticEvents)
+            XCTAssertNil(extras.error)
+            XCTAssertNil(extras.resultCodes?.innerTransaction)
+        }
+        for error in ["true", "1", "[]"] {
+            XCTAssertThrowsError(try JSONDecoder().decode(ErrorResponseExtras.self, from: Data("{\"error\":\(error)}".utf8)))
+        }
+    }
+
+    func testReserveInvalidAssetAndClaimableBalanceId() throws {
+        XCTAssertThrowsError(try JSONDecoder().decode(ReserveResponse.self, from: Data(#"{"asset":"invalid","amount":"1"}"#.utf8)))
+        for id in [nil, NSNull(), "balance"] as [Any?] {
+            var json: [String: Any] = ["asset":"native", "amount":"1"]
+            json["claimable_balance_id"] = id
+            let reserve = try JSONDecoder().decode(ReserveResponse.self, from: JSONSerialization.data(withJSONObject: json))
+            XCTAssertEqual(reserve.asset?.type, AssetType.ASSET_TYPE_NATIVE)
+            XCTAssertEqual(reserve.amount, "1")
+            XCTAssertEqual(reserve.claimableBalanceId, id as? String)
+        }
+    }
+
+    func testClaimableBalanceSponsorshipIds() throws {
+        let id = "balance"
+        for (type, name) in [(69,"created"),(70,"updated"),(71,"removed")] {
+            var fields: [String: Any] = ["balance_id": id]
+            if type == 69 { fields["sponsor"] = "sponsor" }
+            if type == 70 { fields["new_sponsor"] = "new" }
+            if type != 69 { fields["former_sponsor"] = "former" }
+            let extra = String(data: try JSONSerialization.data(withJSONObject: fields), encoding: .utf8)!
+            let data = makeEffectJson(typeI: type, type: "claimable_balance_sponsorship_" + name, extraFields: String(extra.dropFirst().dropLast()))
+            switch type {
+            case 69:
+                let effect = try assertRequiredHorizonFields(ClaimableBalanceSponsorshipCreatedEffectResponse.self, json: JSONSerialization.jsonObject(with: data) as! [String: Any], keys: ["balance_id"])
+                XCTAssertEqual(effect.balanceId, id)
+                XCTAssertEqual(effect.sponsor, "sponsor")
+            case 70:
+                let effect = try assertRequiredHorizonFields(ClaimableBalanceSponsorshipUpdatedEffectResponse.self, json: JSONSerialization.jsonObject(with: data) as! [String: Any], keys: ["balance_id"])
+                XCTAssertEqual(effect.balanceId, id)
+                XCTAssertEqual(effect.newSponsor, "new")
+                XCTAssertEqual(effect.formerSponsor, "former")
+            default:
+                let effect = try assertRequiredHorizonFields(ClaimableBalanceSponsorshipRemovedEffectResponse.self, json: JSONSerialization.jsonObject(with: data) as! [String: Any], keys: ["balance_id"])
+                XCTAssertEqual(effect.balanceId, id)
+                XCTAssertEqual(effect.formerSponsor, "former")
+            }
+        }
+    }
+
     // MARK: - AccountResponse Sequence Number Tests
 
     func testAccountResponseSequenceNumberMethods() async {
@@ -635,12 +878,10 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
 
         let jsonData = jsonResponse.data(using: .utf8)!
         let decoder = JSONDecoder()
-        let response = try decoder.decode(ErrorResultCodes.self, from: jsonData)
-
-        XCTAssertNil(response.transaction)
-        XCTAssertEqual(response.operations?.count, 2)
-        XCTAssertEqual(response.operations?[0], "op_success")
-        XCTAssertEqual(response.operations?[1], "op_low_reserve")
+        XCTAssertThrowsError(try decoder.decode(ErrorResultCodes.self, from: jsonData)) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing transaction code") }
+            XCTAssertEqual(key.stringValue, "transaction")
+        }
     }
 
     func testParseErrorResultCodesEmpty() throws {
@@ -650,10 +891,10 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
 
         let jsonData = jsonResponse.data(using: .utf8)!
         let decoder = JSONDecoder()
-        let response = try decoder.decode(ErrorResultCodes.self, from: jsonData)
-
-        XCTAssertNil(response.transaction)
-        XCTAssertNil(response.operations)
+        XCTAssertThrowsError(try decoder.decode(ErrorResultCodes.self, from: jsonData)) { error in
+            guard case DecodingError.keyNotFound(let key, _) = error else { return XCTFail("Expected missing transaction code") }
+            XCTAssertEqual(key.stringValue, "transaction")
+        }
     }
 
     // MARK: - HealthService Response Parsing Tests
@@ -895,7 +1136,9 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
           "_links": {
             "self": {
               "href": "https://horizon-testnet.stellar.org/claimable_balances/00000000929b20b72e5890ab51c24f1cc46fa01c4f318d8d33367d24dd614cfdf5491072"
-            }
+            },
+            "transactions": {"href":"https://horizon-testnet.stellar.org/claimable_balances/00000000929b20b72e5890ab51c24f1cc46fa01c4f318d8d33367d24dd614cfdf5491072/transactions{?cursor,limit,order}","templated":true},
+            "operations": {"href":"https://horizon-testnet.stellar.org/claimable_balances/00000000929b20b72e5890ab51c24f1cc46fa01c4f318d8d33367d24dd614cfdf5491072/operations{?cursor,limit,order}","templated":true}
           },
           "id": "00000000929b20b72e5890ab51c24f1cc46fa01c4f318d8d33367d24dd614cfdf5491072",
           "asset": "EUR:GDTNXRLOJD2YEBPKK7KCMR7J33AAG5VZXHAJTHIG736D6LVEFLLLKPDL",
@@ -911,7 +1154,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
               }
             }
           ],
-          "paging_token": "632370-00000000929b20b72e5890ab51c24f1cc46fa01c4f318d8d33367d24dd614cfdf5491072"
+          "paging_token": "632370-00000000929b20b72e5890ab51c24f1cc46fa01c4f318d8d33367d24dd614cfdf5491072",
+            "flags": {"clawback_enabled":false}
         }
         """
 
@@ -932,6 +1176,22 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
         XCTAssertEqual(balance.claimants.count, 1)
         XCTAssertEqual(balance.claimants[0].destination, "GC3C4AKRBQLHOJ45U4XG35ESVWRDECWO5XLDGYADO6DPR3L7KIDVUMML")
         XCTAssertTrue(balance.claimants[0].predicate.unconditional ?? false)
+        let original = try JSONSerialization.jsonObject(with: jsonData) as! [String: Any]
+        for flag in [true, false] {
+            var json = original
+            json["flags"] = ["clawback_enabled": flag]
+            var links = json["_links"] as! [String: Any]
+            links["transactions"] = ["href":"transactions", "templated":true]
+            links["operations"] = ["href":"operations", "templated":false]
+            json["_links"] = links
+            let decoded = try assertRequiredHorizonFields(ClaimableBalanceResponse.self, json: json, keys: ["flags"])
+            XCTAssertEqual(decoded.flags.clawbackEnabled, flag)
+            XCTAssertEqual(decoded.links.transactions.href, "transactions")
+            XCTAssertEqual(decoded.links.transactions.templated, true)
+            XCTAssertEqual(decoded.links.operations.href, "operations")
+            XCTAssertEqual(decoded.links.operations.templated, false)
+        }
+
     }
 
     // MARK: - Effect Response Edge Case Tests
@@ -1179,14 +1439,13 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
 
     func testAccountFlagsUpdatedEffectParsing() throws {
         let jsonData = makeEffectJson(typeI: 6, type: "account_flags_updated", extraFields: """
-"auth_required": true,
-            "auth_revocable": false
+"auth_required_flag": true
 """)
         let decoder = JSONDecoder()
         let effect = try decoder.decode(AccountFlagsUpdatedEffectResponse.self, from: jsonData)
 
         XCTAssertEqual(effect.authRequired, true)
-        XCTAssertEqual(effect.authRevocable, false)
+        XCTAssertNil(effect.authRevocable)
     }
 
     func testAccountInflationDestinationUpdatedEffectParsing() throws {
@@ -1202,7 +1461,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
     func testSignerCreatedEffectParsing() throws {
         let jsonData = makeEffectJson(typeI: 10, type: "signer_created", extraFields: """
 "public_key": "GDAT5HWTGIU4TSSZ4752OUC4SABDLTLZFRPZUJ3D6LKBNEPA7V2CIG54",
-            "weight": 1
+            "key": "",
+"weight": 1
 """)
         let decoder = JSONDecoder()
         let effect = try decoder.decode(SignerCreatedEffectResponse.self, from: jsonData)
@@ -1214,7 +1474,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
     func testSignerRemovedEffectParsing() throws {
         let jsonData = makeEffectJson(typeI: 11, type: "signer_removed", extraFields: """
 "public_key": "GDAT5HWTGIU4TSSZ4752OUC4SABDLTLZFRPZUJ3D6LKBNEPA7V2CIG54",
-            "weight": 0
+            "key": "",
+"weight": 0
 """)
         let decoder = JSONDecoder()
         let effect = try decoder.decode(SignerRemovedEffectResponse.self, from: jsonData)
@@ -1225,7 +1486,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
     func testSignerUpdatedEffectParsing() throws {
         let jsonData = makeEffectJson(typeI: 12, type: "signer_updated", extraFields: """
 "public_key": "GDAT5HWTGIU4TSSZ4752OUC4SABDLTLZFRPZUJ3D6LKBNEPA7V2CIG54",
-            "weight": 5
+            "key": "",
+"weight": 5
 """)
         let decoder = JSONDecoder()
         let effect = try decoder.decode(SignerUpdatedEffectResponse.self, from: jsonData)
@@ -1278,10 +1540,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
 
     func testTrustlineAuthorizedEffectParsing() throws {
         let jsonData = makeEffectJson(typeI: 23, type: "trustline_authorized", extraFields: """
-"limit": "1000.0000000",
-            "asset_type": "credit_alphanum4",
+"asset_type": "credit_alphanum4",
             "asset_code": "USD",
-            "asset_issuer": "GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX",
             "trustor": "GCBMP2WKIAX7KVDRCSFXJWFM5P7HDCGTCC76U5XR52OYII6AOWS7G3DT"
 """)
         let decoder = JSONDecoder()
@@ -1292,10 +1552,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
 
     func testTrustlineDeauthorizedEffectParsing() throws {
         let jsonData = makeEffectJson(typeI: 24, type: "trustline_deauthorized", extraFields: """
-"limit": "1000.0000000",
-            "asset_type": "credit_alphanum4",
+"asset_type": "credit_alphanum4",
             "asset_code": "USD",
-            "asset_issuer": "GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX",
             "trustor": "GCBMP2WKIAX7KVDRCSFXJWFM5P7HDCGTCC76U5XR52OYII6AOWS7G3DT"
 """)
         let decoder = JSONDecoder()
@@ -1514,7 +1772,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
     func testTrustlineSponsorshipCreatedEffectParsing() throws {
         let jsonData = makeEffectJson(typeI: 63, type: "trustline_sponsorship_created", extraFields: """
 "sponsor": "GCBMP2WKIAX7KVDRCSFXJWFM5P7HDCGTCC76U5XR52OYII6AOWS7G3DT",
-            "asset": "USD:GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX"
+            "asset_type": "credit_alphanum4",
+"asset": "USD:GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX"
 """)
         let decoder = JSONDecoder()
         let effect = try decoder.decode(TrustlineSponsorshipCreatedEffectResponse.self, from: jsonData)
@@ -1526,7 +1785,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
         let jsonData = makeEffectJson(typeI: 64, type: "trustline_sponsorship_updated", extraFields: """
 "former_sponsor": "GCBMP2WKIAX7KVDRCSFXJWFM5P7HDCGTCC76U5XR52OYII6AOWS7G3DT",
             "new_sponsor": "GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX",
-            "asset": "USD:GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX"
+            "asset_type": "credit_alphanum4",
+"asset": "USD:GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX"
 """)
         let decoder = JSONDecoder()
         let effect = try decoder.decode(TrustlineSponsorshipUpdatedEffectResponse.self, from: jsonData)
@@ -1537,7 +1797,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
     func testTrustlineSponsorshipRemovedEffectParsing() throws {
         let jsonData = makeEffectJson(typeI: 65, type: "trustline_sponsorship_removed", extraFields: """
 "former_sponsor": "GCBMP2WKIAX7KVDRCSFXJWFM5P7HDCGTCC76U5XR52OYII6AOWS7G3DT",
-            "asset": "USD:GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX"
+            "asset_type": "credit_alphanum4",
+"asset": "USD:GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX"
 """)
         let decoder = JSONDecoder()
         let effect = try decoder.decode(TrustlineSponsorshipRemovedEffectResponse.self, from: jsonData)
@@ -1785,6 +2046,9 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
 
         XCTAssertEqual(effect.sharesRevoked, "10.0000000")
         XCTAssertEqual(effect.reservesRevoked.count, 1)
+        XCTAssertEqual(effect.reservesRevoked[0].asset?.type, AssetType.ASSET_TYPE_NATIVE)
+        XCTAssertEqual(effect.reservesRevoked[0].amount, "10.0000000")
+        XCTAssertEqual(effect.reservesRevoked[0].claimableBalanceId, "00000000929b20b72e5890ab51c24f1cc46fa01c4f318d8d33367d24dd614cfdf5491072")
     }
 
     // MARK: - Contract/Soroban Effects
@@ -1846,10 +2110,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
 
     func testTrustlineAuthorizedToMaintainLiabilitiesEffectParsing() throws {
         let jsonData = makeEffectJson(typeI: 25, type: "trustline_authorized_to_maintain_liabilities", extraFields: """
-"limit": "1000.0000000",
-            "asset_type": "credit_alphanum4",
+"asset_type": "credit_alphanum4",
             "asset_code": "USD",
-            "asset_issuer": "GDUKMGUGDZQK6YHYA5Z6AY2G4XDSZPSZ3SW5UN3ARVMO6QSRDWP5YLEX",
             "trustor": "GCBMP2WKIAX7KVDRCSFXJWFM5P7HDCGTCC76U5XR52OYII6AOWS7G3DT"
 """)
         let decoder = JSONDecoder()
@@ -2269,7 +2531,9 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon.stellar.org/liquidity_pools/67260c4c1807b262ff851b0a3fe141194936bb0215b2f77447f1df11998eabb9/trades?cursor=&limit=10&order=desc"
-                }
+                },
+                "next": {"href":"https://horizon.stellar.org/liquidity_pools/67260c4c1807b262ff851b0a3fe141194936bb0215b2f77447f1df11998eabb9/trades?cursor=&limit=10&order=desc"},
+                "prev": {"href":"https://horizon.stellar.org/liquidity_pools/67260c4c1807b262ff851b0a3fe141194936bb0215b2f77447f1df11998eabb9/trades?cursor=&limit=10&order=desc"}
             },
             "_embedded": {
                 "records": [
@@ -2333,7 +2597,9 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
             "_links": {
                 "self": {
                     "href": "https://horizon.stellar.org/liquidity_pools/67260c4c1807b262ff851b0a3fe141194936bb0215b2f77447f1df11998eabb9/trades"
-                }
+                },
+                "next": {"href":"https://horizon.stellar.org/liquidity_pools/67260c4c1807b262ff851b0a3fe141194936bb0215b2f77447f1df11998eabb9/trades"},
+                "prev": {"href":"https://horizon.stellar.org/liquidity_pools/67260c4c1807b262ff851b0a3fe141194936bb0215b2f77447f1df11998eabb9/trades"}
             },
             "_embedded": {
                 "records": []
@@ -2353,6 +2619,8 @@ class MiscResponsesAdditionalUnitTests: XCTestCase {
     func testParseLiquidityPoolTradesLinksResponse() throws {
         let json = """
         {
+            "next": {"href":"next"},
+            "prev": {"href":"prev"},
             "self": {
                 "href": "https://horizon.stellar.org/liquidity_pools/67260c4c1807b262ff851b0a3fe141194936bb0215b2f77447f1df11998eabb9/trades?cursor=&limit=10&order=desc"
             }
@@ -2424,4 +2692,33 @@ class AccountResponsesMock: ResponsesMock {
                            httpMethod: "GET",
                            mockHandler: handler)
     }
+}
+
+/// Verifies the Horizon contract for required fields, including the decoding error's key.
+@discardableResult
+func assertRequiredHorizonFields<T: Decodable>(
+    _ type: T.Type, json: [String: Any], keys: [String], decoder: JSONDecoder = JSONDecoder(),
+    file: StaticString = #filePath, line: UInt = #line
+) throws -> T {
+    let response = try decoder.decode(type, from: JSONSerialization.data(withJSONObject: json))
+    for key in keys {
+        var missing = json
+        missing.removeValue(forKey: key)
+        XCTAssertThrowsError(try decoder.decode(type, from: JSONSerialization.data(withJSONObject: missing)), key, file: file, line: line) { error in
+            guard case DecodingError.keyNotFound(let codingKey, _) = error else {
+                return XCTFail("Expected keyNotFound for \(key), got \(error)", file: file, line: line)
+            }
+            XCTAssertEqual(codingKey.stringValue, key, file: file, line: line)
+        }
+        missing[key] = NSNull()
+        XCTAssertThrowsError(try decoder.decode(type, from: JSONSerialization.data(withJSONObject: missing)), key, file: file, line: line) { error in
+            switch error {
+            case DecodingError.valueNotFound(_, let context), DecodingError.typeMismatch(_, let context):
+                XCTAssertEqual(context.codingPath.last?.stringValue, key, file: file, line: line)
+            default:
+                XCTFail("Expected a decoding error for null \(key), got \(error)", file: file, line: line)
+            }
+        }
+    }
+    return response
 }

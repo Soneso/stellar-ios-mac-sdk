@@ -48,8 +48,12 @@ public class OperationResponse: Decodable, @unchecked Sendable {
     /// The transaction containing this operation (included if requested via join parameter).
     public let transaction: TransactionResponse?
     
+    /// The sponsoring account ID, when this operation establishes sponsorship of a ledger entry or signer.
+    public let sponsor:String?
+
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
+        case sponsor
         case links = "_links"
         case id
         case pagingToken = "paging_token"
@@ -71,6 +75,7 @@ public class OperationResponse: Decodable, @unchecked Sendable {
      */
     public required init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        sponsor = try values.decodeIfPresent(String.self, forKey: .sponsor)
         links = try values.decode(OperationLinksResponse.self, forKey: .links)
         id = try values.decode(String.self, forKey: .id)
         pagingToken = try values.decode(String.self, forKey: .pagingToken)

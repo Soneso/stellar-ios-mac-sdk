@@ -11,7 +11,7 @@ import Foundation
 /// Navigation links for claimable balance-related resources.
 ///
 /// Provides hypermedia links to resources associated with a claimable balance.
-/// Currently only includes a self reference to the claimable balance resource.
+/// Includes the resource itself and its related navigation links.
 ///
 /// See also:
 /// - [Stellar developer docs](https://developers.stellar.org)
@@ -21,8 +21,16 @@ public struct ClaimableBalanceLinksResponse: Decodable, Sendable {
     /// Link to this claimable balance resource (self reference).
     public let selflink:LinkResponse
     
+    /// Link to transactions, sent by Horizon with this resource.
+    public let transactions:LinkResponse
+
+    /// Link to operations, sent by Horizon with this resource.
+    public let operations:LinkResponse
+
     // Properties to encode and decode.
     enum CodingKeys: String, CodingKey {
+        case operations
+        case transactions
         case selflink = "self"
     }
     
@@ -33,6 +41,8 @@ public struct ClaimableBalanceLinksResponse: Decodable, Sendable {
      */
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        operations = try values.decode(LinkResponse.self, forKey: .operations)
+        transactions = try values.decode(LinkResponse.self, forKey: .transactions)
         selflink = try values.decode(LinkResponse.self, forKey: .selflink)
     }
 }

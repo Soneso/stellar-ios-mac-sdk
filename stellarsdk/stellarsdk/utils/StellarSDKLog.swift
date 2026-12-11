@@ -151,7 +151,7 @@ public final class StellarSDKLog: Sendable {
             print("\(tag): Horizon Error response type: \(response.type)")
             print("\(tag): Horizon Error response title: \(response.title)")
             print("\(tag): Horizon Error response httpStatusCode: \(response.httpStatusCode)")
-            print("\(tag): Horizon Error response detail: \(response.detail)")
+            print("\(tag): Horizon Error response detail: \(response.detail ?? response.title)")
             if let horizonInstance = response.instance {
                 print("\(tag): Horizon Error response instance: \(horizonInstance)")
             }
@@ -167,9 +167,7 @@ public final class StellarSDKLog: Sendable {
                     print("\(tag): Horizon Error response extras.txHash : \(txHash)")
                 }
                 if let resultCodes = extras.resultCodes {
-                    if let tx = resultCodes.transaction {
-                        print("\(tag): Horizon Error response extras.resultCodes.transaction : \(tx)")
-                    }
+                    print("\(tag): Horizon Error response extras.resultCodes.transaction : \(resultCodes.transaction)")
                     if let operations = resultCodes.operations {
                         for code in operations {
                             print("\(tag): Horizon Error response extras.resultCodes.operation:\(code)")

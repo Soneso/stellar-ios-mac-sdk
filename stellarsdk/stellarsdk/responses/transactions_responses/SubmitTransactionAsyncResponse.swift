@@ -33,13 +33,19 @@ public struct SubmitTransactionAsyncResponse: Decodable, Sendable {
     /// Hex-encoded SHA-256 hash of the transaction. Use this to query transaction status later.
     public var txHash:String
     
+    /// Base64 transaction result XDR sent when the async submission status is ERROR.
+    public var errorResultXdr:String?
+
     private enum CodingKeys: String, CodingKey {
+        case errorResultXdr = "error_result_xdr"
         case txStatus = "tx_status"
         case txHash = "hash"
     }
     
+    /// Decodes the fields supplied by Horizon.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        errorResultXdr = try values.decodeIfPresent(String.self, forKey: .errorResultXdr)
         txStatus = try values.decode(String.self, forKey: .txStatus)
         txHash = try values.decode(String.self, forKey: .txHash)
     }

@@ -90,7 +90,9 @@ final class ClaimableBalanceRoutingUnitTests: XCTestCase {
         """
         {
           "_links": {
-            "self": {"href": "https://horizon-testnet.stellar.org/claimable_balances/\(horizonHex)"}
+            "self": {"href": "https://horizon-testnet.stellar.org/claimable_balances/\(horizonHex)"},
+            "transactions": {"href":"https://horizon-testnet.stellar.org/claimable_balances/\(horizonHex)/transactions{?cursor,limit,order}","templated":true},
+            "operations": {"href":"https://horizon-testnet.stellar.org/claimable_balances/\(horizonHex)/operations{?cursor,limit,order}","templated":true}
           },
           "id": "\(horizonHex)",
           "paging_token": "12884905984-\(horizonHex)",
@@ -104,7 +106,8 @@ final class ClaimableBalanceRoutingUnitTests: XCTestCase {
               "destination": "GAKLBGHNHFQ3BMUYG5KU4BEWO6EYQHZHAXEWC33W34PH2RBHZDSQBD75",
               "predicate": {"unconditional": true}
             }
-          ]
+          ],
+            "flags": {"clawback_enabled":false}
         }
         """
     }
@@ -113,7 +116,9 @@ final class ClaimableBalanceRoutingUnitTests: XCTestCase {
         """
         {
           "_links": {
-            "self": {"href": "https://horizon-testnet.stellar.org/claimable_balances"}
+            "self": {"href": "https://horizon-testnet.stellar.org/claimable_balances"},
+              "next": {"href":"https://horizon-testnet.stellar.org/claimable_balances"},
+              "prev": {"href":"https://horizon-testnet.stellar.org/claimable_balances"}
           },
           "_embedded": {"records": []}
         }

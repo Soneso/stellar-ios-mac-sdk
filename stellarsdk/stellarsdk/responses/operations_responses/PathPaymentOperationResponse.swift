@@ -46,7 +46,7 @@ public class PathPaymentOperationResponse: OperationResponse, @unchecked Sendabl
     public let assetIssuer:String?
 
     /// Source asset type (native / alphanum4 / alphanum12).
-    public let sourceAssetType:String?
+    public let sourceAssetType:String
 
     /// Source asset code.
     public let sourceAssetCode:String?
@@ -54,8 +54,8 @@ public class PathPaymentOperationResponse: OperationResponse, @unchecked Sendabl
     /// Source asset issuer.
     public let sourceAssetIssuer:String?
 
-    /// Path of asset conversions from source to destination.
-    public let path:[OfferAssetResponse]?
+    /// Path of asset conversions from source to destination. Empty when there are no intermediate assets.
+    public let path:[OfferAssetResponse]
 
     // Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
@@ -94,10 +94,10 @@ public class PathPaymentOperationResponse: OperationResponse, @unchecked Sendabl
         assetType = try values.decode(String.self, forKey: .assetType)
         assetCode = try values.decodeIfPresent(String.self, forKey: .assetCode)
         assetIssuer = try values.decodeIfPresent(String.self, forKey: .assetIssuer)
-        sourceAssetType = try values.decodeIfPresent(String.self, forKey: .sourceAssetType)
+        sourceAssetType = try values.decode(String.self, forKey: .sourceAssetType)
         sourceAssetCode = try values.decodeIfPresent(String.self, forKey: .sourceAssetCode)
         sourceAssetIssuer = try values.decodeIfPresent(String.self, forKey: .sourceAssetIssuer)
-        path = try values.decodeIfPresent([OfferAssetResponse].self, forKey: .path)
+        path = try values.decode([OfferAssetResponse].self, forKey: .path)
         
         try super.init(from: decoder)
     }

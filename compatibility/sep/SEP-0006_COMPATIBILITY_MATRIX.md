@@ -1,8 +1,8 @@
 # SEP-0006 (Deposit and Withdrawal API) Compatibility Matrix
 
-**Generated:** 2026-11-26
+**Generated:** 2026-12-10
 
-**SDK Version:** 3.17.0
+**SDK Version:** 3.18.0
 
 **SEP Version:** 4.3.0
 
