@@ -15,7 +15,7 @@ A smart account is a Soroban contract that replaces traditional Stellar key mana
 - **Context rules**: Define different authorization requirements for different operation types
 - **Policies**: Enforce authorization constraints such as spending limits and multi-signature thresholds, or add custom policy contracts
 - **Fee sponsoring**: Submit transactions through a relayer so users never pay gas fees
-- **Credential discovery**: Optional indexer lookup that maps a passkey credential to one or more deployed smart-account contracts
+- **Credential lookup**: Optional indexer lookup that lists the smart-account contracts holding a passkey credential, as unverified candidates
 - **Session management**: Silent reconnection without re-authentication for 7 days (configurable)
 
 The kit wraps the OpenZeppelin smart account contracts deployed on Soroban. The on-chain contract stores signers and policies; the SDK handles WebAuthn ceremonies, transaction assembly, authorization entry signing, and submission.
@@ -164,7 +164,9 @@ The build in `accountWasmHash` needs a digest scheme from the built-in table or 
 
 On app relaunch, use a two-phase connect pattern. Phase 1 silently restores the session without prompting the user. If no session exists, show a connect button and let the user trigger Phase 2.
 
-A connect to a wallet whose build is not in `acceptedWasmHashes` throws `SmartAccountWalletException.CodeNotAccepted`, and a silent restore clears that session and returns `nil` (see [Accepted account code](#accepted-account-code)).
+A connect to a wallet whose build is not in `acceptedWasmHashes` throws `SmartAccountWalletException.CodeNotAccepted` (see [Accepted account code](#accepted-account-code)). A passkey connect also throws `ProvenanceUnverified` when the wallet's creation does not verify; its `reason` names why, and `reason.isPermanent` tells whether a retry can pass. It throws `OwnershipUnverified` when the passkey does not prove control of a signer. These three refusals end the connection to that wallet and remove its session. It throws `IndexerBehind` when the indexer has not caught up with the wallet's creation yet; retry later.
+
+A silent restore reconnects without a prompt only when this device approved the session's wallet or added the passkey to it. This device approved a wallet for a passkey when that passkey's stored credential records that this device verified the wallet's creation and the passkey; it covers that one passkey and that one wallet. The restore clears the session when the session has expired, or when this device neither approved its wallet nor added the passkey to it. It does the same when the restore is refused with one of these three errors or finds no wallet (`NotFound`). It then returns `nil`, or prompts with `prompt: true`; [connectWallet(...)](api-reference.md#connectwallet) gives the events and the connection it ends.
 
 ```swift
 import stellarsdk
@@ -191,8 +193,8 @@ if let connection = try await kit.walletOperations.connectWallet(
     case let .connected(_, contractId, _):
         print("Connected to \(contractId)")
     case let .ambiguous(credentialId, candidates):
-        // Indexer reported multiple contracts for the same credential. Ask the
-        // user to pick one and reconnect with the chosen contractId.
+        // Several addresses derived from this passkey hold a wallet, none verified yet.
+        // Ask the user to pick one and reconnect with the chosen contractId.
         // `showContractPicker` is your own picker UI -- not provided by the SDK.
         let chosen = await showContractPicker(candidates)
         _ = try await kit.walletOperations.connectWallet(
@@ -213,7 +215,7 @@ let connection = try await kit.walletOperations.connectWallet(
 )
 ```
 
-Connect directly with known credentials (skips WebAuthn and session check; the cascade is bypassed so the result is always `.connected` on success):
+Connect with a known credential ID, optionally with the wallet's contract ID. This skips the session restore. The call prompts for the passkey unless this device approved the wallet or added the passkey to it; it always prompts when `fresh: true` is set. The `contractId` must be an address derived from the passkey or the wallet of its stored credential; otherwise the call throws `ProvenanceUnverified` (`.notDerivedAddress`) before any request. The connect verifies the wallet's code, its creation (unless this device approved the wallet) and the passkey's context rule. With a `contractId`, or a stored credential that names the wallet, the result is never `.ambiguous`. A `contractId` without a `credentialId` throws `InvalidInput`.
 
 ```swift
 import stellarsdk
@@ -221,8 +223,8 @@ import stellarsdk
 // kit is the OZSmartAccountKit configured in the Quick Start above
 let connection = try await kit.walletOperations.connectWallet(
     options: OZConnectWalletOptions(
-        credentialId: "<base64url credential id>",
-        contractId: "<C-address>"
+        credentialId: "x3Kq9VbZp1Lr0TnW8YcF2g",
+        contractId: "CB3FU6M3TOAGRBLN5WDLXL6A7VR5SSRGULMXQQOABNMPS25YRJ4CN5VV"
     )
 )
 ```
@@ -386,8 +388,8 @@ do {
 | `signatureExpirationLedgers` | `Int` | `720` (~1 hour) | Auth entry expiration in ledgers (~5 seconds per ledger). Prevents replay attacks. Must be `>= 1`. |
 | `timeoutInSeconds` | `Int` | `30` | Sets each transaction's TimeBounds (`max_time = now + timeoutInSeconds`; `0` = no expiry), bounding how long a signed transaction stays valid for submission. Must be `>= 0`. |
 | `relayerUrl` | `String?` | `nil` | Relayer endpoint for fee-sponsored transactions. When set, users do not pay gas fees. Required to submit deployments and wallet transactions with the default deployer or a `deployerSigner`. |
-| `indexerUrl` | `String?` | `nil` | Indexer endpoint for credential-to-contract discovery. When `nil`, falls back to the built-in per-network default (testnet/mainnet). |
-| `webauthnProvider` | `WebAuthnProvider?` | `nil` | Platform-specific WebAuthn implementation. Required for `createWallet`, `connectWallet(prompt: true)`, `authenticatePasskey`, and any passkey-signing flow. |
+| `indexerUrl` | `String?` | `nil` | Indexer endpoint. A device's first passkey connect to a wallet whose creation transaction it has not stored reads that transaction's hash from the indexer. Its lookups list unverified candidates. When `nil`, the built-in default of testnet or mainnet. A URL without HTTPS (or `http://localhost`) or without a host throws `InvalidConfig`. |
+| `webauthnProvider` | `WebAuthnProvider?` | `nil` | Platform-specific WebAuthn implementation. Required for `createWallet`, `connectWallet` with `prompt: true` or `fresh: true`, a `credentialId` connect to a wallet this device neither approved nor added the passkey to, `authenticatePasskey`, `addNewPasskeySigner`, `confirmPasskeySigner`, and any passkey-signing flow. Without it these throw `WebAuthnException.NotSupported`. |
 | `storage` | `OZStorageAdapter` | `OZInMemoryStorageAdapter()` | Credential and session persistence. Use `OZKeychainStorageAdapter` in production. Per-platform adapters and trade-offs are documented in the [iOS](webauthn-ios.md#storage-adapters) and [macOS](webauthn-macos.md#storage-adapters) setup pages. |
 | `externalWallet` | `OZExternalWalletAdapter?` | `nil` | Wallet adapter (e.g., Freighter, Lobstr) backing the adapter custody model for `OZSelectedSigner.wallet` signers. The kit injects it into `kit.externalSigners`. |
 | `externalEd25519Adapter` | `OZExternalEd25519SignerAdapter?` | `nil` | Ed25519 adapter (hardware wallet, HSM, remote signing service) backing the adapter custody model for `OZSelectedSigner.ed25519` signers. The kit injects it into `kit.externalSigners`. |
@@ -396,6 +398,10 @@ do {
 | `useUpgradedAuthForWalletSigners` | `Bool` | `true` | Credential arm for delegated external-wallet auth entries (`OZSelectedSigner.wallet` signers). `true` builds `ADDRESS_V2` credentials whose signed preimage carries the wallet address; set `false` only when the wallet software cannot sign the address-bound preimage type. Independent of `useUpgradedAuth`. |
 | `authDigestSchemes` | `[String: OZAuthDigestScheme]` | `[:]` | Account WASM hashes (64 hex characters) mapped to the digest their `__check_auth` checks. An entry here takes precedence over the built-in table of three builds. Every hash in `acceptedWasmHashes` needs a scheme from one of the two. See [Accepted account code](#accepted-account-code). |
 | `acceptedWasmHashes` | `[String]?` | `nil` (`accountWasmHash` alone) | Account builds the kit connects to and signs for, as WASM hashes (64 hex characters). The list contains `accountWasmHash`. See [Accepted account code](#accepted-account-code). |
+| `acceptedDeployers` | `[String]` | `[]` | Deployer accounts (G-addresses) besides the configured deployer whose wallets a passkey connect accepts, such as the deployer of the app's older wallets. |
+| `acceptedBirthWasmHashes` | `[String]?` | `nil` (`accountWasmHash` alone) | Account builds a wallet may have been created with, as WASM hashes. The list contains `accountWasmHash`. |
+| `acceptedPolicySets` | `[[String: SCValXDR]]` | `[]` | Policy maps a wallet may have been created with besides `defaultPolicies`, keyed by policy contract address. |
+| `horizonUrl` | `OZHorizonUrl` | `.networkDefault` | Horizon server a passkey connect reads a wallet's creation transaction from when the transaction is older than the RPC's history: `.networkDefault` (SDF Horizon on testnet and mainnet), `.disabled`, or `.custom` with an HTTPS or `http://localhost` URL. |
 
 ### Builder Pattern
 
@@ -431,13 +437,13 @@ A smart account is a contract, and the WASM hash of its instance names the code 
 
 By default the kit accepts `accountWasmHash` alone, the build that `createWallet` deploys.
 
-To keep wallets of other builds usable, such as wallets created under an earlier `accountWasmHash`, list their hashes in `acceptedWasmHashes`. The list contains `accountWasmHash`.
+To keep wallets of other builds usable, such as wallets created under an earlier `accountWasmHash`, list their hashes in `acceptedWasmHashes`. The list contains `accountWasmHash`. Every passkey connect also checks the build a wallet was created with. It checks it against `acceptedBirthWasmHashes`, which defaults to `accountWasmHash` alone: for a wallet this device approved or added the passkey to, the build stored with the credential, otherwise the build in the creation transaction. Wallets created under an earlier build need its hash there, and in `acceptedWasmHashes` while they run it.
 
 ```swift
 import stellarsdk
 
 // New wallets run the stellar-accounts 0.8.0 build. Wallets created earlier
-// run the build 86b49fe0..., which checks the legacy digest.
+// with the build 86b49fe0... still run it, and it checks the legacy digest.
 let config = try OZSmartAccountConfig(
     rpcUrl: "https://soroban-testnet.stellar.org",
     networkPassphrase: Network.testnet.passphrase,
@@ -447,6 +453,10 @@ let config = try OZSmartAccountConfig(
         "86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28": .legacyConcat
     ],
     acceptedWasmHashes: [
+        "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+        "86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28"
+    ],
+    acceptedBirthWasmHashes: [
         "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
         "86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28"
     ]

@@ -111,7 +111,7 @@ The `challenge` MUST be passed to the authenticator as-is in both methods. For `
 ```swift
 public struct WebAuthnRegistrationResult: Equatable, Hashable, Sendable {
     public let credentialId: Data        // raw credential ID bytes
-    public let publicKey: Data           // 65-byte uncompressed secp256r1 (0x04 || X || Y), or raw platform bytes
+    public let publicKey: Data           // 65-byte point (0x04 || X || Y), P-256 SPKI, or empty (key in attestationObject)
     public let attestationObject: Data   // raw CBOR attestation object
     public let transports: [String]?     // e.g. ["internal"], ["hybrid", "usb"]
     public let deviceType: String?       // "singleDevice" or "multiDevice"
@@ -130,9 +130,10 @@ public struct WebAuthnRegistrationResult: Equatable, Hashable, Sendable {
 
 ```swift
 // WRONG: result.publicKey.count == 33   — that is the compressed point form
-// CORRECT: result.publicKey.count == 65 && result.publicKey.first == 0x04
-//   If the platform returns COSE/SPKI/attestation bytes instead, populate `publicKey` with the
-//   raw bytes plus `attestationObject`; `SmartAccountUtils.extractPublicKeyFromRegistration` derives the 65-byte key.
+// CORRECT: result.publicKey.count == 65 && result.publicKey.first == 0x04, or a P-256 SubjectPublicKeyInfo.
+//   Otherwise leave `publicKey` empty and pass `attestationObject`; the SDK reads the key from it.
+//   createWallet and addNewPasskeySigner read all three forms, refuse COSE bytes in `publicKey`,
+//   and check the point on the curve.
 ```
 
 ### `WebAuthnAuthenticationResult`
@@ -217,7 +218,7 @@ Contract notes:
 - `save` uses **upsert** semantics — a credential with the same ID is overwritten.
 - `update` applies a partial `OZStoredCredentialUpdate`: non-nil fields overwrite, nil fields are left unchanged. There is no way to set a previously non-nil field back to nil via `update` — call `save` with a full replacement, or construct a fresh `OZStoredCredential`. `update` throws `SmartAccountCredentialException.NotFound` for an unknown ID.
 - `clear` removes **all** credentials AND the stored session (hard reset).
-- `getSession()` returns `nil` both when no session exists and when the stored session is expired; the adapter auto-clears expired sessions on read. After app restart always check the return value.
+- `getSession()` returns the stored session, an expired one included, and `nil` only when no session exists; it never clears a session on read. A session restore through `connectWallet()` clears an expired session and emits `sessionExpired`, then `walletDisconnected` when it ended a connection made with that session ([connectWallet](./smart_accounts.md#connecting-to-a-wallet)). Code that calls `getSession()` itself checks `isExpired`.
 - Errors surface as `SmartAccountStorageException.ReadFailed` / `SmartAccountStorageException.WriteFailed`.
 
 ### `OZStoredCredential`, `OZStoredSession`, `OZStoredCredentialUpdate`
@@ -228,8 +229,10 @@ public struct OZStoredCredential: Sendable {
     public let publicKey: Data                            // 65-byte 0x04-prefixed secp256r1
     public let contractId: String?                        // C… strkey, nil until derived
     public let deploymentStatus: OZCredentialDeploymentStatus
-    public let deploymentTransactionHash: String?         // submitted deployment, failed or unconfirmed
+    public let deploymentTransactionHash: String?         // submitted deployment or signer addition, failed or unconfirmed
     public let deploymentError: String?
+    public let contextRuleId: UInt32?                     // rule of a passkey added to or confirmed on a wallet
+    public let birthWasmHash: String?                     // creation build, set once this device verified the wallet
     public let createdAt: Int64                           // ms since epoch
     public let lastUsedAt: Int64?
     public let nickname: String?
@@ -245,6 +248,8 @@ public struct OZStoredCredential: Sendable {
         deploymentStatus: OZCredentialDeploymentStatus = .pending,
         deploymentError: String? = nil,
         deploymentTransactionHash: String? = nil,
+        contextRuleId: UInt32? = nil,
+        birthWasmHash: String? = nil,
         createdAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         lastUsedAt: Int64? = nil,
         nickname: String? = nil,
@@ -260,8 +265,8 @@ public struct OZStoredCredential: Sendable {
 public enum OZCredentialDeploymentStatus: String, Sendable, CaseIterable {
     case pending = "PENDING"
     case failed  = "FAILED"
-    // No `success` case: a credential is deleted from storage on successful deployment,
-    // so the only persistent states are PENDING and FAILED.
+    case deployed = "DEPLOYED"   // this device verified the wallet; birthWasmHash is set
+    case occupied = "OCCUPIED"   // the derived address holds a wallet created outside the configured deployers, builds and policy sets
 }
 
 public struct OZStoredSession: Sendable, Equatable, Hashable {
@@ -293,12 +298,29 @@ public struct OZStoredCredentialUpdate: Sendable, Equatable, Hashable {
 ```swift
 // WRONG: trying to clear a field via update with nil — nil means "no change", not "set to nil"
 let u = OZStoredCredentialUpdate(nickname: nil)   // nickname stays whatever it was
-// CORRECT: to reset a field, save a full replacement credential with the field explicitly nil
-try await storage.save(credential: OZStoredCredential(
-    credentialId: existing.credentialId,
-    publicKey: existing.publicKey,
-    nickname: nil
-))
+// CORRECT: to reset a field, save a replacement that copies every other field of the stored
+// credential. A replacement that drops contractId, deploymentStatus, contextRuleId or
+// birthWasmHash removes this device's approval of the wallet: the next connect prompts for
+// the passkey, and the session does not restore.
+if let existing = try await storage.get(credentialId: "x3Kq9VbZp1Lr0TnW8YcF2g") {
+    try await storage.save(credential: OZStoredCredential(
+        credentialId: existing.credentialId,
+        publicKey: existing.publicKey,
+        contractId: existing.contractId,
+        deploymentStatus: existing.deploymentStatus,
+        deploymentError: existing.deploymentError,
+        deploymentTransactionHash: existing.deploymentTransactionHash,
+        contextRuleId: existing.contextRuleId,
+        birthWasmHash: existing.birthWasmHash,
+        createdAt: existing.createdAt,
+        lastUsedAt: existing.lastUsedAt,
+        nickname: nil,
+        isPrimary: existing.isPrimary,
+        transports: existing.transports,
+        deviceType: existing.deviceType,
+        backedUp: existing.backedUp
+    ))
+}
 ```
 
 ### `OZInMemoryStorageAdapter`
@@ -704,12 +726,7 @@ actor MyStorageAdapter: OZStorageAdapter {
     }
 
     func getSession() async throws -> OZStoredSession? {
-        guard let s = try backend.loadSession() else { return nil }
-        if s.isExpired {                   // expired => return nil AND clear
-            try backend.removeSession()
-            return nil
-        }
-        return s
+        try backend.loadSession()          // expired included; the kit clears an expired session
     }
 
     func clearSession() async throws {
@@ -724,7 +741,8 @@ Contracts to satisfy:
 - **Upsert `save`** — overwrite on matching `credentialId`.
 - **Partial `update`** — apply non-nil fields via `OZStoredCredential.applyUpdate(_:)`; never overwrite with nil; throw `SmartAccountCredentialException.notFound(credentialId:)` for unknown IDs.
 - **`clear`** — remove all credentials AND the session.
-- **Expired-session read** — `getSession()` returns nil when `OZStoredSession.isExpired`, and clears the stored row.
+- **Session read**: `getSession()` returns the stored session, an expired one included, and never clears it on read. An adapter that returns nil for an expired session leaves a connection made with it in place, and the kit emits no event.
+- **Every field**: persist every `OZStoredCredential` field with every `OZCredentialDeploymentStatus` value; the kit reads from `contextRuleId`, `birthWasmHash` and the status whether this device approved a wallet. A read that fails or finds data it cannot decode throws.
 - **Errors** — wrap failures in `SmartAccountStorageException.readFailed(key:cause:)` / `SmartAccountStorageException.writeFailed(key:cause:)`.
 
 ---
@@ -737,7 +755,7 @@ Most apps use `AppleWebAuthnProvider`. Reasons to implement your own: a determin
 
 | Field | Requirement |
 |-------|-------------|
-| `WebAuthnRegistrationResult.publicKey` | 65 bytes, uncompressed secp256r1 (`0x04 \|\| X(32) \|\| Y(32)`). If the platform returns COSE/SPKI/attestation, supply the raw bytes plus `attestationObject` and `SmartAccountUtils.extractPublicKeyFromRegistration` derives the key. |
+| `WebAuthnRegistrationResult.publicKey` | 65 bytes, uncompressed secp256r1 (`0x04 \|\| X(32) \|\| Y(32)`), or a P-256 SubjectPublicKeyInfo. Otherwise leave it empty and pass `attestationObject`; `SmartAccountUtils.extractPublicKeyFromRegistration` derives the key from it. |
 | `WebAuthnRegistrationResult.credentialId` | Raw bytes. The SDK Base64URL-encodes for storage. |
 | `WebAuthnRegistrationResult.attestationObject` | Raw CBOR object as delivered. Used by the SDK's fallback key extraction. |
 | `WebAuthnAuthenticationResult.signature` | DER-encoded ECDSA P-256. The SDK normalizes to 64-byte compact low-S. Do **not** pre-normalize. |
@@ -796,7 +814,8 @@ Wrap native errors into `WebAuthnException.registrationFailed(reason:cause:)`, `
 
 ```swift
 // WRONG: returning compressed secp256r1 (33 bytes) or bare X||Y (64 bytes) as publicKey.
-// CORRECT: 65 bytes starting with 0x04, or supply attestationObject for SDK extraction.
+// CORRECT: 65 bytes starting with 0x04 or a P-256 SubjectPublicKeyInfo, or an empty publicKey with
+//   attestationObject; createWallet and addNewPasskeySigner both read these forms.
 
 // WRONG: clientDataJSON encoding the challenge with standard base64 (+ /, padding).
 // CORRECT: base64url (- _) without padding — the WebAuthn spec.

@@ -91,7 +91,9 @@ Every state-changing method of this section takes `selectedSigners: [OZSelectedS
 
 ### addNewPasskeySigner — register and add in one step
 
-Runs a WebAuthn registration ceremony, persists the new credential as `pending` in storage, emits `OZSmartAccountEvent.credentialCreated`, then submits the on-chain `add_signer` call by delegating to `addPasskey(...)`. Requires `webauthnProvider` in config.
+Needs a connection made with a passkey whose stored credential records that this device approved the connected wallet, that is, verified its creation and the passkey. Before the registration prompt it checks that connection, `webauthnProvider`, the relayer that the shared default deployer, a `deployerSigner` or a deployer without a secret key needs, and the context rule. It throws `InvalidInput` on a `connectToContract` connection or for a rule the wallet does not store, and `OwnershipUnverified` when this device has not approved the wallet. After the prompt it validates the new key (any form `WebAuthnRegistrationResult.publicKey` documents) and the signer key data size. It stores the passkey as `pending` with `contextRuleId` and `birthWasmHash`, emits `OZSmartAccountEvent.credentialCreated`, and submits `add_signer` through `addPasskey(...)`; the record keeps the transaction hash. A registered passkey whose stored credential already records an approved wallet throws `AlreadyExists`.
+
+The outcome decides the record. A transaction that was not sent or was refused marks it `failed`. An unknown outcome, a polling timeout included, leaves it `pending` with the hash, and `transactionResult` is failed with that hash and the reason; when every poll fails, the call throws `SubmissionFailed`. When the network includes the transaction, the manager reads the rule. If it holds the signer, the record becomes approved and the passkey connects on this device without a prompt. If not, the record stays `pending` after a successful transaction and becomes `failed` after a failed one. A passkey added on another device connects here only after `signerManager.confirmPasskeySigner(credentialId:contextRuleId:)`. Call it from a connection made with a passkey this device approved; until then the added passkey's connect throws `NotFound`.
 
 ```swift
 public func addNewPasskeySigner(
@@ -624,8 +626,12 @@ All state-changing methods take `selectedSigners: [OZSelectedSigner] = []`, `for
 
 Policies can be installed on the Default rule when the wallet is created, via the
 account constructor: pass `policies` to `createWallet` or `deployPendingCredential`,
-or set `OZSmartAccountConfig.defaultPolicies` as a kit-wide default (a per-call
-`policies` value overrides it; an explicit empty map suppresses it). The map has
+or set `OZSmartAccountConfig.defaultPolicies` as a kit-wide default. A per-call
+`policies` map, an empty one included, must equal `defaultPolicies` or an
+`acceptedPolicySets` entry, otherwise the call throws `InvalidInput` (7003) before
+the passkey prompt, because a connect verifies a wallet's creation against these
+maps. `defaultPolicies` with more than 5 policies or a key that is not a C-address
+throws `InvalidConfig` when the config is built. The map has
 the same shape as `addContextRule(policies:)` — policy `C-address` to hand-built
 install-param `SCValXDR`. It is validated before the passkey ceremony starts, so
 an invalid configuration never orphans a fresh credential, and constructor
@@ -1341,7 +1347,7 @@ guard backupResult.success else {
 
 **Preconditions.** The [backup rule](#backup-rule-for-recovery) holds a backup `OZDelegatedSigner(G-address)`, and the user still controls the corresponding Stellar account (in-memory secret or `config.externalWallet`). The original passkey is gone. The contract id is known from out-of-band storage. The old credential id is retrievable so the old passkey can be removed.
 
-**Flow.** Register a fresh passkey on the new device, direct-connect to the known contract, add the new passkey on-chain authorized by the backup signer, then remove the old passkey.
+**Flow.** Register a fresh passkey on the new device, connect to the known contract with `connectToContract`, add the new passkey on-chain authorized by the backup signer, then remove the old passkey.
 
 ```swift
 import stellarsdk
@@ -1366,26 +1372,20 @@ guard let provider = kit.config.webauthnProvider else {
 let reg = try await provider.register(challenge: challenge, userId: userId, userName: "Recovery Device")
 let newCredBytes = reg.credentialId
 
-// 2. Direct-connect using the known (credentialId, contractId) pair. Verify
-//    knownContractId against independent channels (deterministic derivation +
-//    indexer) BEFORE this step — a fake contractId adds the fresh passkey to an
-//    attacker's contract.
-let connected = try await kit.walletOperations.connectWallet(
-    options: OZConnectWalletOptions(
-        credentialId: reg.credentialId.base64URLEncodedString(),
-        contractId: knownContractId
-    )
-)
-guard case .connected? = connected else {   // connectWallet returns OZConnectWalletResult?
-    throw SmartAccountWalletException.notFound(identifier: knownContractId)
-}
+// 2. Connect to the known contract by address. connectWallet with the fresh
+//    credential ID and knownContractId throws ProvenanceUnverified
+//    (.notDerivedAddress) before any request: the new passkey has no stored
+//    credential and the contract is not derived from it. Verify knownContractId
+//    against independent channels (deterministic derivation + indexer) BEFORE
+//    this step: a fake contractId adds the fresh passkey to an attacker's contract.
+_ = try await kit.walletOperations.connectToContract(contractId: knownContractId)
 
 // 3. The backup signer (delegated G-address held by the user's external wallet).
 let backup = OZSelectedSigner.wallet(accountId: "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D")
 
-// 4. Add the new passkey on-chain, authorized by the backup signer. The
-//    non-empty selectedSigners is load-bearing: with [] the kit would try to
-//    sign with the (non-existent) new passkey and fail simulation.
+// 4. Add the new passkey on-chain, authorized by the backup signer. A
+//    connection from connectToContract holds no passkey, so selectedSigners
+//    must name the signers; with [] the call throws.
 let addResult = try await kit.signerManager.addPasskey(
     contextRuleId: 0,
     publicKey: reg.publicKey,
@@ -1415,6 +1415,8 @@ if let oldIdx = rule.signers.firstIndex(where: { signer in
 // CORRECT: pass selectedSigners: [backup] so the multi-signer pipeline routes
 //   auth to the backup signer through kit.externalSigners.
 ```
+
+The wallet stays on this path: no credential on this device records it as approved and `confirmPasskeySigner` refuses a `connectToContract` connection, so the new passkey signs through `connectToContract` with `OZSelectedSigner.passkey`.
 
 A raw-Ed25519 backup added via `addEd25519` uses the external-signer pipeline and is expressed as `OZSelectedSigner.ed25519(...)`, not `.wallet(...)`. To use the wallet path shown above, register the backup as a delegated `G-address`.
 

@@ -133,7 +133,7 @@ public protocol WebAuthnProvider: Sendable {
 
 Required semantics:
 
-- **`register`**: perform a WebAuthn create ceremony with the supplied `challenge`. Generate a secp256r1 keypair, return the credential ID, the raw 65-byte SEC1 public key (or a CBOR attestation object that the SDK can extract one from), and the raw attestation object bytes. The challenge must be used as-is.
+- **`register`**: perform a WebAuthn create ceremony with the supplied `challenge`. Generate a secp256r1 keypair and return the credential ID, the public key, and the raw attestation object bytes. Return the public key as the raw 65-byte point or a P-256 SubjectPublicKeyInfo, or leave it empty so the SDK reads the key from the attestation object. The SDK refuses COSE bytes in `publicKey` and checks the point on the curve, in `createWallet` and `addNewPasskeySigner`. The challenge must be used as-is.
 - **`authenticate`**: perform a WebAuthn get ceremony with the supplied `challenge`. Sign with the selected credential and return the credential ID, raw authenticator data, raw client data JSON, and the DER-encoded ECDSA signature. The WebAuthn verifier requires `UV=true`, so force user verification.
 
 Pass the conformance through `OZSmartAccountConfig.webauthnProvider` exactly as you would `AppleWebAuthnProvider`.
