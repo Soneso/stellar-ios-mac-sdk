@@ -37,6 +37,43 @@ final class SmartAccountUtilsTests: XCTestCase {
         XCTAssertEqual(parsed.s, Data([0x80]))
     }
 
+    func testParseDerSignature_superfluousLeadingZeroRejected() {
+        // R = 0x00 0x01: the zero byte is not needed, since 0x01 has its high bit clear.
+        let der = Data([0x30, 0x07, 0x02, 0x02, 0x00, 0x01, 0x02, 0x01, 0x01])
+        XCTAssertThrowsError(try SmartAccountUtils.parseDerSignature(der)) { error in
+            XCTAssertEqual((error as? SmartAccountValidationException.InvalidInput)?.message,
+                           "Invalid input for derSignature: Invalid DER signature: r component has a superfluous leading zero")
+        }
+        let sPadded = Data([0x30, 0x07, 0x02, 0x01, 0x01, 0x02, 0x02, 0x00, 0x7F])
+        XCTAssertThrowsError(try SmartAccountUtils.parseDerSignature(sPadded)) { error in
+            XCTAssertEqual((error as? SmartAccountValidationException.InvalidInput)?.message,
+                           "Invalid input for derSignature: Invalid DER signature: s component has a superfluous leading zero")
+        }
+    }
+
+    func testParseDerSignature_negativeIntegerRejected() {
+        // R = 0x80 without the required zero byte reads as a negative DER INTEGER.
+        let der = Data([0x30, 0x06, 0x02, 0x01, 0x80, 0x02, 0x01, 0x01])
+        XCTAssertThrowsError(try SmartAccountUtils.parseDerSignature(der)) { error in
+            XCTAssertEqual((error as? SmartAccountValidationException.InvalidInput)?.message,
+                           "Invalid input for derSignature: Invalid DER signature: r component is negative")
+        }
+    }
+
+    func testParseDerSignature_longFormLengthRejected() {
+        // 0x81 0x06 is a long-form length; a P-256 signature always fits the short form.
+        let der = Data([0x30, 0x81, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01])
+        XCTAssertThrowsError(try SmartAccountUtils.parseDerSignature(der)) { error in
+            XCTAssertTrue(error is SmartAccountValidationException.InvalidInput)
+        }
+    }
+
+    func testParseDerSignature_sJustBelowCurveOrderAccepted() throws {
+        let der = derFor(r: Data([0x01]), s: curveOrderMinusOne)
+        let parsed = try SmartAccountUtils.parseDerSignature(der)
+        XCTAssertEqual(parsed.s, curveOrderMinusOne)
+    }
+
     func testParseDerSignature_tooShort() {
         XCTAssertThrowsError(try SmartAccountUtils.parseDerSignature(Data([0x30, 0x02, 0x02, 0x01]))) { error in
             XCTAssertTrue(error is SmartAccountValidationException.InvalidInput)
@@ -214,7 +251,7 @@ final class SmartAccountUtilsTests: XCTestCase {
         der.append(rContent)
         der.append(contentsOf: [0x02, 0x01, 0x01])
         let parsed = try SmartAccountUtils.parseDerSignature(der)
-        XCTAssertEqual(parsed.r.count, 32)
+        XCTAssertEqual(parsed.r, nMinus1)
         XCTAssertEqual(parsed.s, Data([0x01]))
     }
 
@@ -432,12 +469,55 @@ final class SmartAccountUtilsTests: XCTestCase {
         XCTAssertEqual(extracted[0], 0x04)
     }
 
-    func testExtractPublicKeyFromRegistration_wrappedPublicKey() throws {
+    func testExtractPublicKeyFromRegistration_wrappedPublicKeyRejected() {
+        // A key behind unknown leading bytes is neither a raw point nor a P-256 SPKI.
+        var wrapped = Data(repeating: 0xFF, count: 10)
+        wrapped.append(generatorPoint())
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromRegistration(publicKey: wrapped)) { error in
+            XCTAssertEqual(
+                (error as? SmartAccountValidationException.InvalidInput)?.message,
+                "Invalid input for publicKey: Expected a 65-byte uncompressed secp256r1 point or a P-256 SubjectPublicKeyInfo, got 75 bytes"
+            )
+        }
+    }
+
+    func testExtractPublicKeyFromRegistration_p256SpkiAccepted() throws {
         let pk = generatorPoint()
-        var wrapped = Data(repeating: 0xFF, count: 10) // wrapping prefix
-        wrapped.append(pk)
-        let extracted = try SmartAccountUtils.extractPublicKeyFromRegistration(publicKey: wrapped)
+        let extracted = try SmartAccountUtils.extractPublicKeyFromRegistration(publicKey: p256Spki(pk))
         XCTAssertEqual(extracted, pk)
+    }
+
+    func testExtractPublicKeyFromRegistration_spkiOfAnotherCurveRejected() {
+        // secp256k1 (OID 1.3.132.0.10) SPKI around a 65-byte point.
+        var spki = Data([0x30, 0x56, 0x30, 0x10, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01,
+                         0x06, 0x05, 0x2B, 0x81, 0x04, 0x00, 0x0A, 0x03, 0x42, 0x00])
+        spki.append(generatorPoint())
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromRegistration(publicKey: spki))
+    }
+
+    func testExtractPublicKeyFromRegistration_spkiWithOffCurvePointRejected() {
+        var bogus = generatorPoint()
+        bogus[64] ^= 0x01
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromRegistration(publicKey: p256Spki(bogus))) { error in
+            XCTAssertTrue((error as? SmartAccountValidationException.InvalidInput)?.message.contains("not on the P-256 curve") == true)
+        }
+    }
+
+    func testExtractPublicKeyFromRegistration_66BytesRejected() {
+        var pk = generatorPoint()
+        pk.append(0x00)
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromRegistration(publicKey: pk))
+    }
+
+    func testExtractPublicKeyFromRegistration_65BytesWith0x02Rejected() {
+        var pk = generatorPoint()
+        pk[0] = 0x02
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromRegistration(publicKey: pk)) { error in
+            XCTAssertEqual(
+                (error as? SmartAccountValidationException.InvalidInput)?.message,
+                "Invalid input for publicKey: Expected an uncompressed secp256r1 point (prefix 0x04), got prefix 0x02"
+            )
+        }
     }
 
     func testExtractPublicKeyFromRegistration_invalidDirectKeyNoFallback() throws {
@@ -454,15 +534,14 @@ final class SmartAccountUtilsTests: XCTestCase {
         }
     }
 
-    func testExtractPublicKeyFromRegistration_nonKeyDataFallsToAttestationObject() throws {
-        let pk = generatorPoint()
-        let attest = makeAttestationObject(publicKey: pk)
-        // Provide non-key-shaped bytes for publicKey (does not start with 0x04, not 0x02/0x03)
-        let nonKey = Data([0x10, 0x20, 0x30, 0x40])
-        let extracted = try SmartAccountUtils.extractPublicKeyFromRegistration(
-            publicKey: nonKey, attestationObject: attest
+    func testExtractPublicKeyFromRegistration_nonKeyDataRefusedDespiteAttestationObject() {
+        // A non-empty publicKey decides; the attestation object is not consulted.
+        let attest = makeAttestationObject(publicKey: generatorPoint())
+        XCTAssertThrowsError(
+            try SmartAccountUtils.extractPublicKeyFromRegistration(
+                publicKey: Data([0x10, 0x20, 0x30, 0x40]), attestationObject: attest
+            )
         )
-        XCTAssertEqual(extracted, pk)
     }
 
     func testExtractPublicKeyFromRegistration_fallbackToAuthenticatorData() throws {
@@ -593,11 +672,19 @@ final class SmartAccountUtilsTests: XCTestCase {
         XCTAssertNil(try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(auth))
     }
 
-    func testExtractPublicKeyFromAuthenticatorData_truncatedCOSEKey() throws {
-        // AuthData with AT flag set but no room for COSE key.
+    func testExtractPublicKeyFromAuthenticatorData_truncatedCOSEKeyThrows() {
+        // AuthData with the AT flag set but no complete COSE key.
         var auth = Data(count: 56)
         auth[32] = 0x40
-        XCTAssertNil(try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(auth))
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(auth))
+        auth.removeLast()
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(auth))
+    }
+
+    func testExtractPublicKeyFromAuthenticatorData_credentialIdLengthBeyondDataThrows() {
+        var auth = makeAuthenticatorData(publicKey: generatorPoint(), credentialId: Data())
+        auth[53] = 0x01 // credential ID length 256, longer than the data
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(auth))
     }
 
     func testExtractPublicKeyFromAuthenticatorData_bigEndianCredIdLength() throws {
@@ -620,18 +707,30 @@ final class SmartAccountUtilsTests: XCTestCase {
         }
     }
 
-    func testExtractPublicKeyFromAuthenticatorData_truncatedAfterXReturnsNull() throws {
+    func testExtractPublicKeyFromAuthenticatorData_truncatedAfterXThrows() {
         let pk = generatorPoint()
         var auth = makeAuthenticatorData(publicKey: pk, credentialId: Data())
         auth = auth.subdata(in: 0..<(55 + 10 + 32 + 2))
-        XCTAssertNil(try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(auth))
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(auth))
     }
 
-    func testExtractPublicKeyFromAuthenticatorData_wrongCosePrefixReturnsNull() throws {
+    func testExtractPublicKeyFromAuthenticatorData_coseKeyNotAMapThrows() {
         let pk = generatorPoint()
         var auth = makeAuthenticatorData(publicKey: pk, credentialId: Data())
-        auth[55] = 0xFF // corrupt COSE prefix
-        XCTAssertNil(try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(auth))
+        auth[55] = 0xFF
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(auth))
+    }
+
+    func testExtractPublicKeyFromAuthenticatorData_coseEntriesInAnyOrder() throws {
+        // y, x, crv, alg, kty: a structural parser reads the labels, not their positions.
+        let pk = generatorPoint()
+        var cose = Data([0xA5, 0x22, 0x58, 0x20])
+        cose.append(pk.subdata(in: 33..<65))
+        cose.append(contentsOf: [0x21, 0x58, 0x20])
+        cose.append(pk.subdata(in: 1..<33))
+        cose.append(contentsOf: [0x20, 0x01, 0x03, 0x26, 0x01, 0x02])
+        let extracted = try SmartAccountUtils.extractPublicKeyFromAuthenticatorData(authenticatorData(coseKey: cose))
+        XCTAssertEqual(extracted, pk)
     }
 
     func testExtractPublicKeyFromAuthData_invalidYMarkerThirdByteThrows() {
@@ -689,71 +788,36 @@ final class SmartAccountUtilsTests: XCTestCase {
     }
 
     func testExtractPublicKeyFromAttestationObject_wrongYMarkerThrows() {
-        let pk = generatorPoint()
-        var attest = makeAttestationObject(publicKey: pk)
-        // The attestation object built by `makeAttestationObject` has the COSE prefix at
-        // the start; corrupt the Y marker right after the X coordinate.
-        let yMarkerOffset = 10 + 32
-        attest[yMarkerOffset] = 0x00
-        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromAttestationObject(attest))
+        var auth = makeAuthenticatorData(publicKey: generatorPoint(), credentialId: Data([0xAA]))
+        // Corrupt the Y label right after the X coordinate.
+        auth[55 + 1 + 10 + 32] = 0x00
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromAttestationObject(attestationObject(authData: auth)))
     }
 
-    /// Feeds a real-attestation-shaped CBOR map through `extractPublicKeyFromAttestationObject`.
-    ///
-    /// The outer CBOR map (text keys: fmt / authData) causes `extractPublicKeyFromCoseKey`'s
-    /// map-iteration path to return nil at the top level (it finds text-string keys, not COSE
-    /// integer labels -2/-3). The pattern-matching fallback then locates the embedded COSE key
-    /// prefix and extracts the coordinates. This covers the map-iteration-returns-nil ->
-    /// pattern-fallback path inside `WebAuthnCborParser.extractPublicKeyFromCoseKey`.
-    func testExtractPublicKeyFromAttestationObject_realCborMapFallbackToPatternMatch() throws {
+    func testExtractPublicKeyFromAttestationObject_withAttestationStatement() throws {
+        // A non-empty attStmt before authData shifts the offsets; the map is iterated.
         let pk = generatorPoint()
-        // Build raw bytes that contain the COSE key structure, matching what `makeAttestationObject`
-        // produces (prefix + X + separator + Y). Embed these as the value of the "authData" key
-        // inside a proper CBOR attestation map so the top-level input is a CBOR map.
-        let coseRawBytes = makeAttestationObject(publicKey: pk)
-
-        // Build a CBOR map: { "fmt": "none", "authData": <coseRawBytes as bstr> }.
-        // CBOR map(2): header + text "fmt" + text "none" + text "authData" + bstr(coseRawBytes).
-        let fmtKey = buildCborTextString("fmt")
-        let fmtVal = buildCborTextString("none")
-        let authDataKey = buildCborTextString("authData")
-        let authDataVal = buildCborByteString(coseRawBytes)
-        var attestation = buildCborHead(majorType: 5, length: 2)
-        attestation.append(fmtKey)
-        attestation.append(fmtVal)
-        attestation.append(authDataKey)
-        attestation.append(authDataVal)
-
-        // extractPublicKeyFromAttestationObject probes for the COSE prefix anywhere in the
-        // raw bytes. The prefix is embedded inside the bstr, so findSubarray finds it.
-        // Then extractPublicKeyFromCoseKey sees the outer CBOR map header at byte 0 and
-        // tries map-iteration, which finds text keys (not integer COSE labels) and returns
-        // nil. The pattern-matching fallback then locates the prefix and extracts the key.
-        let extracted = try SmartAccountUtils.extractPublicKeyFromAttestationObject(attestation)
-        XCTAssertEqual(extracted, pk)
+        var attestation = buildCborHead(majorType: 5, length: 3)
+        attestation.append(buildCborTextString("fmt"))
+        attestation.append(buildCborTextString("packed"))
+        attestation.append(buildCborTextString("attStmt"))
+        attestation.append(buildCborHead(majorType: 5, length: 1))
+        attestation.append(buildCborTextString("sig"))
+        attestation.append(buildCborByteString(Data(repeating: 0x5A, count: 70)))
+        attestation.append(buildCborTextString("authData"))
+        attestation.append(buildCborByteString(makeAuthenticatorData(publicKey: pk, credentialId: Data([0x01, 0x02]))))
+        XCTAssertEqual(try SmartAccountUtils.extractPublicKeyFromAttestationObject(attestation), pk)
     }
 
-    /// Negative counterpart of the real-CBOR-map fallback test: a corrupted Y-coordinate
-    /// separator inside a text-keyed CBOR attestation map. The outer map iteration returns nil
-    /// (text keys), so the pattern-matching fallback is the SOLE rejecter — its strict
-    /// `[0x22, 0x58, 0x20]` check must fail, yielding no key, so the extractor throws.
-    func testExtractPublicKeyFromAttestationObject_realCborMapCorruptedSeparatorThrows() {
+    /// An attestation object whose `authData` holds a bare COSE key instead of authenticator
+    /// data has no attested credential data, so no key is extracted.
+    func testExtractPublicKeyFromAttestationObject_authDataWithoutAttestedCredentialDataThrows() {
         let pk = generatorPoint()
-        var coseRawBytes = makeAttestationObject(publicKey: pk)
-        // Corrupt the first separator byte (0x22) at offset prefix(10) + X(32) = 42.
-        coseRawBytes[coseRawBytes.startIndex + 42] = 0x00
-
-        let fmtKey = buildCborTextString("fmt")
-        let fmtVal = buildCborTextString("none")
-        let authDataKey = buildCborTextString("authData")
-        let authDataVal = buildCborByteString(coseRawBytes)
-        var attestation = buildCborHead(majorType: 5, length: 2)
-        attestation.append(fmtKey)
-        attestation.append(fmtVal)
-        attestation.append(authDataKey)
-        attestation.append(authDataVal)
-
-        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromAttestationObject(attestation))
+        var cose = Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20])
+        cose.append(pk.subdata(in: 1..<33))
+        cose.append(contentsOf: [0x22, 0x58, 0x20])
+        cose.append(pk.subdata(in: 33..<65))
+        XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromAttestationObject(attestationObject(authData: cose)))
     }
 
     // MARK: - On-curve validation
@@ -898,18 +962,16 @@ final class SmartAccountUtilsTests: XCTestCase {
         XCTAssertNotEqual(a, b)
     }
 
-    func testDeriveContractAddress_invalidDeployerKeyThrows() {
+    func testDeriveContractAddress_invalidDeployerKeyThrows() throws {
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
         do {
-            _ = try SmartAccountUtils.deriveContractAddress(
-                credentialId: Data(),
-                deployerPublicKey: "not-a-valid-account-id",
-                networkPassphrase: testNetwork
-            )
-            XCTFail("Expected throw")
-        } catch is SmartAccountValidationException.InvalidAddress {
-            // expected
+            _ = try SmartAccountUtils.deriveContractAddress(credentialId: Data(), deployerPublicKey: seed, networkPassphrase: testNetwork)
+            XCTFail("Expected InvalidAddress")
+        } catch let error as SmartAccountValidationException.InvalidAddress {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
         } catch {
-            XCTFail("Unexpected: \(error)")
+            XCTFail("Unexpected error type")
         }
     }
 
@@ -947,128 +1009,7 @@ final class SmartAccountUtilsTests: XCTestCase {
         }
     }
 
-    // MARK: - findSubarray
-
-    func testFindSubarray_findsAtBeginning() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(array: Data([0x01, 0x02, 0x03]), subarray: Data([0x01])),
-            0
-        )
-    }
-
-    func testFindSubarray_findsInMiddle() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(
-                array: Data([0x01, 0x02, 0x03]), subarray: Data([0x02])
-            ),
-            1
-        )
-    }
-
-    func testFindSubarray_findsAtEnd() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(
-                array: Data([0x01, 0x02, 0x03]), subarray: Data([0x03])
-            ),
-            2
-        )
-    }
-
-    func testFindSubarray_notFound() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(
-                array: Data([0x01, 0x02, 0x03]), subarray: Data([0x99])
-            ),
-            -1
-        )
-    }
-
-    func testFindSubarray_emptySubarray() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(array: Data([0x01]), subarray: Data()),
-            -1
-        )
-    }
-
-    func testFindSubarray_subarrayLargerThanArray() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(
-                array: Data([0x01]), subarray: Data([0x01, 0x02])
-            ),
-            -1
-        )
-    }
-
-    func testFindSubarray_exactMatch() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(
-                array: Data([0x01, 0x02]), subarray: Data([0x01, 0x02])
-            ),
-            0
-        )
-    }
-
-    func testFindSubarray_singleByteMatch() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(
-                array: Data([0xAA]), subarray: Data([0xAA])
-            ),
-            0
-        )
-    }
-
-    func testFindSubarray_firstOccurrence() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(
-                array: Data([0x01, 0x01, 0x01]), subarray: Data([0x01])
-            ),
-            0
-        )
-    }
-
-    func testFindSubarray_bothEmpty() {
-        XCTAssertEqual(
-            SmartAccountUtils.findSubarray(array: Data(), subarray: Data()),
-            -1
-        )
-    }
-
     // MARK: - Helpers
-
-    /// Encodes a CBOR text string (major type 3).
-    private func buildCborTextString(_ text: String) -> Data {
-        let utf8 = Data(text.utf8)
-        return buildCborHead(majorType: 3, length: utf8.count) + utf8
-    }
-
-    /// Encodes a CBOR byte string (major type 2).
-    private func buildCborByteString(_ data: Data) -> Data {
-        return buildCborHead(majorType: 2, length: data.count) + data
-    }
-
-    /// Builds a CBOR head byte (and any extended length bytes) for the given major type and length.
-    private func buildCborHead(majorType: Int, length: Int) -> Data {
-        let major = majorType << 5
-        if length < 24 {
-            return Data([UInt8(major | length)])
-        } else if length < 256 {
-            return Data([UInt8(major | 24), UInt8(length)])
-        } else if length < 65536 {
-            return Data([
-                UInt8(major | 25),
-                UInt8((length >> 8) & 0xFF),
-                UInt8(length & 0xFF)
-            ])
-        } else {
-            return Data([
-                UInt8(major | 26),
-                UInt8((length >> 24) & 0xFF),
-                UInt8((length >> 16) & 0xFF),
-                UInt8((length >> 8) & 0xFF),
-                UInt8(length & 0xFF)
-            ])
-        }
-    }
 
     /// secp256r1 generator point G in uncompressed form (0x04 || X || Y).
     private func generatorPoint() -> Data {
@@ -1102,41 +1043,21 @@ final class SmartAccountUtilsTests: XCTestCase {
         return der
     }
 
-    /// Builds authenticator data with the AT flag set, the given credential ID, and a
-    /// COSE ES256 key whose X/Y coordinates are taken from the supplied public key.
-    private func makeAuthenticatorData(publicKey: Data, credentialId: Data) -> Data {
-        var auth = Data()
-        auth.append(Data(repeating: 0x00, count: 32)) // rpIdHash
-        auth.append(0x40) // flags: AT bit
-        auth.append(Data(repeating: 0x00, count: 4)) // signCount
-        auth.append(Data(repeating: 0x00, count: 16)) // aaguid
-        let credIdLen = credentialId.count
-        auth.append(UInt8((credIdLen >> 8) & 0xFF))
-        auth.append(UInt8(credIdLen & 0xFF))
-        auth.append(credentialId)
-        // COSE ES256 prefix
-        auth.append(Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]))
-        // X coordinate from publicKey (skip leading 0x04 prefix when present).
-        let xStart = publicKey.first == 0x04 ? 1 : 0
-        auth.append(publicKey.subdata(in: xStart..<(xStart + 32)))
-        // Y separator
-        auth.append(Data([0x22, 0x58, 0x20]))
-        // Y coordinate
-        auth.append(publicKey.subdata(in: (xStart + 32)..<(xStart + 64)))
+    /// Authenticator data with the AT flag, an empty credential ID and `coseKey`.
+    private func authenticatorData(coseKey: Data) -> Data {
+        var auth = Data(repeating: 0x00, count: 55)
+        auth[32] = 0x40
+        auth.append(coseKey)
         return auth
     }
 
-    /// Builds a minimal raw attestation buffer that contains the COSE ES256 key prefix
-    /// followed by the supplied (X || Y) coordinates from the supplied public key.
-    private func makeAttestationObject(publicKey: Data) -> Data {
-        var attest = Data()
-        attest.append(Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]))
-        let xStart = publicKey.first == 0x04 ? 1 : 0
-        attest.append(publicKey.subdata(in: xStart..<(xStart + 32)))
-        attest.append(Data([0x22, 0x58, 0x20]))
-        attest.append(publicKey.subdata(in: (xStart + 32)..<(xStart + 64)))
-        return attest
-    }
+    /// The secp256r1 curve order minus one.
+    private let curveOrderMinusOne = Data([
+        0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xBC, 0xE6, 0xFA, 0xAD, 0xA7, 0x17, 0x9E, 0x84,
+        0xF3, 0xB9, 0xCA, 0xC2, 0xFC, 0x63, 0x25, 0x50
+    ])
 
 }
 

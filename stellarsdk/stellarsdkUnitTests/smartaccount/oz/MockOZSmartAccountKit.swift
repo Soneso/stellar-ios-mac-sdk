@@ -24,6 +24,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     let config: OZSmartAccountConfig
     let sorobanServer: SorobanServer
     var indexerClient: OZIndexerClient?
+    var horizonTransactions: TransactionsService?
     var relayerClient: OZRelayerClient?
     let events: OZSmartAccountEventEmitter
     let credentialManagerProtocol: OZCredentialManagerProtocol
@@ -34,11 +35,13 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     private let stateLock = NSLock()
     private var connectedCredentialId: String?
     private var connectedContractId: String?
+    private var generation: UInt64 = 0
 
     // MARK: - Pinned transactionOperations
 
     private let txOpsLock = NSLock()
     private var _transactionOperations: OZTransactionOperations?
+    var pollingClock: OZTestPollingClock?
 
     /// Lazy-init pinned transaction-operations instance. Constructing on first
     /// access avoids the circular declaration between the kit and the
@@ -50,7 +53,12 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
         if let existing = _transactionOperations {
             return existing
         }
-        let created = OZTransactionOperations(kit: self)
+        let created: OZTransactionOperations
+        if let clock = pollingClock {
+            created = OZTransactionOperations(kit: self, now: { clock.now() }, sleep: { try await clock.sleep($0) })
+        } else {
+            created = OZTransactionOperations(kit: self)
+        }
         _transactionOperations = created
         return created
     }
@@ -138,9 +146,14 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     /// Pre-set deployer keypair used for `getDeployer()`. When nil, a fresh
     /// random keypair is created on every call.
     var configuredDeployer: KeyPair?
+    var onGetDeployer: (@Sendable () throws -> Void)?
+    var onRequireConnected: (@Sendable () throws -> Void)?
 
-    /// Underlying storage adapter (also returned by `getStorage()`).
+    /// Underlying storage adapter (also returned by `getStorage()` unless `storageOverride` is set).
     let storage: OZInMemoryStorageAdapter
+
+    /// Optional storage adapter returned by `getStorage()` instead of `storage`.
+    var storageOverride: OZStorageAdapter?
 
     /// Records the last `setConnectedState` invocation so tests can assert
     /// state writes occurred. The credential id is `nil` for a headless connection.
@@ -175,20 +188,19 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     }
 
     func getStorage() -> OZStorageAdapter {
-        return storage
+        return storageOverride ?? storage
     }
 
     func getDeployer() async throws -> KeyPair {
+        try onGetDeployer?()
         if let deployer = configuredDeployer {
             return deployer
         }
-        if let configured = config.deployerKeypair {
-            return configured
-        }
-        return try await OZSmartAccountConfig.createDefaultDeployer()
+        return try await config.effectiveDeployer()
     }
 
     func requireConnected() throws -> ConnectedState {
+        try onRequireConnected?()
         stateLock.lock()
         defer { stateLock.unlock() }
         guard let contractId = connectedContractId else {
@@ -201,10 +213,67 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
 
     func setConnectedState(credentialId: String?, contractId: String) {
         stateLock.lock()
-        connectedCredentialId = credentialId
-        connectedContractId = contractId
+        writeConnection(credentialId: credentialId, contractId: contractId)
         setConnectedStateInvocations.append((credentialId, contractId))
         stateLock.unlock()
+    }
+
+    /// Writes the connection state and raises the generation, as the kit does; the caller holds `stateLock`.
+    private func writeConnection(credentialId: String?, contractId: String?) {
+        connectedCredentialId = credentialId
+        connectedContractId = contractId
+        generation += 1
+    }
+
+    var connectionGeneration: UInt64 {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return generation
+    }
+
+    func endConnection(atGeneration generation: UInt64, credentialId: String, contractId: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard self.generation == generation, connectedCredentialId == credentialId, connectedContractId == contractId else {
+            return false
+        }
+        writeConnection(credentialId: nil, contractId: nil)
+        return true
+    }
+
+    func dropRefusedWallet(contractId: String) async {
+        let cleared = clearConnectedStateIfMatching(contractId: contractId)
+        do {
+            try await removeSessionIfFor(contractId: contractId)
+        } catch {}
+        if cleared {
+            events.emit(.walletDisconnected(contractId: contractId))
+        }
+    }
+
+    func removeSessionIfFor(contractId: String) async throws {
+        let activeStorage = getStorage()
+        if let session = try await activeStorage.getSession(), session.contractId == contractId {
+            try await activeStorage.clearSession()
+        }
+    }
+
+    func clearConnection() -> String? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        let previous = connectedContractId
+        writeConnection(credentialId: nil, contractId: nil)
+        return previous
+    }
+
+    private func clearConnectedStateIfMatching(contractId: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard connectedContractId == contractId else {
+            return false
+        }
+        writeConnection(credentialId: nil, contractId: nil)
+        return true
     }
 
     // MARK: - Test helpers
@@ -225,10 +294,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
 
     /// Clears the connected state. Used by tests to model `disconnect`.
     func clearConnectedState() {
-        stateLock.lock()
-        connectedCredentialId = nil
-        connectedContractId = nil
-        stateLock.unlock()
+        _ = clearConnection()
     }
 }
 
@@ -246,33 +312,36 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
 
     // Recorded invocations
     private var _createPendingCalls: [(credentialId: String, publicKey: Data, contractId: String)] = []
-    private var _markDeploymentFailedCalls: [(credentialId: String, error: String)] = []
-    private var _setPrimaryCalls: [String] = []
+    private var _getCredentialCalls: [String] = []
+    private var _updateCalls: [(credentialId: String, updates: OZStoredCredentialUpdate)] = []
+    private var _savedRecords: [OZStoredCredential] = []
     private var _updateLastUsedCalls: [String] = []
-    private var _deleteCredentialCalls: [String] = []
 
     // Hooks
-    var throwOnCreatePending: SmartAccountException?
+    var throwOnCreatePending: Error?
     var throwOnGetCredential: SmartAccountException?
-    var throwOnMarkDeploymentFailed: SmartAccountException?
-    var throwOnSetPrimary: SmartAccountException?
+    /// Returns the error an update throws, nil to apply it.
+    var updateError: ((OZStoredCredentialUpdate) -> Error?)?
     var throwOnUpdateLastUsed: SmartAccountException?
-    var throwOnDeleteCredential: SmartAccountException?
 
     var createPendingCalls: [(credentialId: String, publicKey: Data, contractId: String)] {
         return stateQueue.sync { _createPendingCalls }
     }
-    var markDeploymentFailedCalls: [(credentialId: String, error: String)] {
-        return stateQueue.sync { _markDeploymentFailedCalls }
+    var getCredentialCalls: [String] {
+        return stateQueue.sync { _getCredentialCalls }
     }
-    var setPrimaryCalls: [String] {
-        return stateQueue.sync { _setPrimaryCalls }
+    var updateCalls: [(credentialId: String, updates: OZStoredCredentialUpdate)] {
+        return stateQueue.sync { _updateCalls }
+    }
+    /// The `.failed` updates, the deployment failures the operations recorded.
+    var failureUpdates: [(credentialId: String, updates: OZStoredCredentialUpdate)] {
+        return updateCalls.filter { $0.updates.deploymentStatus == .failed }
+    }
+    var savedRecords: [OZStoredCredential] {
+        return stateQueue.sync { _savedRecords }
     }
     var updateLastUsedCalls: [String] {
         return stateQueue.sync { _updateLastUsedCalls }
-    }
-    var deleteCredentialCalls: [String] {
-        return stateQueue.sync { _deleteCredentialCalls }
     }
 
     init(storage: OZInMemoryStorageAdapter) {
@@ -288,7 +357,23 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
         deviceType: String?,
         backedUp: Bool?
     ) async throws -> OZStoredCredential {
-        let hook: SmartAccountException? = stateQueue.sync {
+        return try await createPendingCredentialUnchecked(
+            credentialId: credentialId, publicKey: publicKey, contractId: contractId, nickname: nickname,
+            transports: transports, deviceType: deviceType, backedUp: backedUp, isPrimary: false)
+    }
+
+    /// Saves a completed ceremony without checking the caller's cancellation.
+    func createPendingCredentialUnchecked(
+        credentialId: String,
+        publicKey: Data,
+        contractId: String,
+        nickname: String?,
+        transports: [String]?,
+        deviceType: String?,
+        backedUp: Bool?,
+        isPrimary: Bool
+    ) async throws -> OZStoredCredential {
+        let hook: Error? = stateQueue.sync {
             _createPendingCalls.append((credentialId, publicKey, contractId))
             return throwOnCreatePending
         }
@@ -299,6 +384,7 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
             contractId: contractId,
             deploymentStatus: .pending,
             nickname: nickname,
+            isPrimary: isPrimary,
             transports: transports,
             deviceType: deviceType,
             backedUp: backedUp
@@ -308,31 +394,33 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
     }
 
     func getCredential(credentialId: String) async throws -> OZStoredCredential? {
-        if let hook = throwOnGetCredential { throw hook }
+        let hook: SmartAccountException? = stateQueue.sync {
+            _getCredentialCalls.append(credentialId)
+            return throwOnGetCredential
+        }
+        if let hook = hook { throw hook }
         return try await storage.get(credentialId: credentialId)
     }
 
-    func markDeploymentFailed(credentialId: String, error: String) async throws {
-        let hook: SmartAccountException? = stateQueue.sync {
-            _markDeploymentFailedCalls.append((credentialId, error))
-            return throwOnMarkDeploymentFailed
+    func updateCredential(credentialId: String, updates: OZStoredCredentialUpdate) async throws {
+        let hook: Error? = stateQueue.sync {
+            _updateCalls.append((credentialId, updates))
+            return updateError?(updates)
         }
         if let hook = hook { throw hook }
-        if let existing = try await storage.get(credentialId: credentialId) {
-            let updated = existing.applyUpdate(OZStoredCredentialUpdate(
-                deploymentStatus: .failed,
-                deploymentError: error
-            ))
-            try await storage.save(credential: updated)
-        }
+        try await storage.update(credentialId: credentialId, updates: updates)
     }
 
-    func setPrimary(credentialId: String) async throws {
-        let hook: SmartAccountException? = stateQueue.sync {
-            _setPrimaryCalls.append(credentialId)
-            return throwOnSetPrimary
+    func saveRecord(_ record: OZStoredCredential) async throws {
+        stateQueue.sync { _savedRecords.append(record) }
+        try await storage.save(credential: record)
+    }
+
+    func saveAdditionMarker(_ record: OZStoredCredential) async throws {
+        if try await storage.get(credentialId: record.credentialId)?.holdsApproval == true {
+            throw SmartAccountCredentialException.alreadyExists(credentialId: record.credentialId)
         }
-        if let hook = hook { throw hook }
+        try await storage.save(credential: record)
     }
 
     func updateLastUsed(credentialId: String) async throws {
@@ -341,15 +429,6 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
             return throwOnUpdateLastUsed
         }
         if let hook = hook { throw hook }
-    }
-
-    func deleteCredential(credentialId: String) async throws {
-        let hook: SmartAccountException? = stateQueue.sync {
-            _deleteCredentialCalls.append(credentialId)
-            return throwOnDeleteCredential
-        }
-        if let hook = hook { throw hook }
-        try await storage.delete(credentialId: credentialId)
     }
 }
 
@@ -366,6 +445,7 @@ final class StubContextRuleManager: OZContextRuleManagerProtocol, @unchecked Sen
     var listRulesResult: [OZParsedContextRule] = []
     var resolveContextRuleIdsResult: [UInt32] = []
     var getAllContextRulesResult: [SCValXDR] = []
+    var resolveLatestLedgers: [UInt32?] = []
 
     var throwOnListContextRules: SmartAccountException?
     var throwOnResolveContextRuleIdsForEntry: SmartAccountException?
@@ -379,8 +459,10 @@ final class StubContextRuleManager: OZContextRuleManagerProtocol, @unchecked Sen
     func resolveContextRuleIdsForEntry(
         entry: SorobanAuthorizationEntryXDR,
         signers: [any OZSmartAccountSigner],
-        contextRules: [OZParsedContextRule]
+        contextRules: [OZParsedContextRule],
+        latestLedger: UInt32?
     ) async throws -> [UInt32] {
+        resolveLatestLedgers.append(latestLedger)
         if let hook = throwOnResolveContextRuleIdsForEntry { throw hook }
         return resolveContextRuleIdsResult
     }
@@ -426,5 +508,19 @@ final class StubContextRuleManager: OZContextRuleManagerProtocol, @unchecked Sen
             field: "scVal",
             reason: "Stub holds no parsed rule"
         )
+    }
+}
+
+/// Advances visibility deadlines without making RPC-script tests wait in real time.
+final class OZTestPollingClock: Sendable {
+    private let time = LockedBox<UInt64>(1)
+
+    func now() -> DispatchTime {
+        DispatchTime(uptimeNanoseconds: time.get())
+    }
+
+    func sleep(_ nanoseconds: UInt64) async throws {
+        try Task.checkCancellation()
+        time.modify { $0 += nanoseconds }
     }
 }

@@ -12,6 +12,22 @@ import Security
 @available(iOS 13.0, macOS 10.15, *)
 final class OZKeychainStorageAdapterTests: XCTestCase {
 
+    func test_deploymentHash_roundTripsAndPartialUpdateKeepsIt() async throws {
+        let (adapter, _) = newAdapter()
+        let credential = fullCredential().applyUpdate(OZStoredCredentialUpdate(deploymentTransactionHash: "hash-one"))
+        try await adapter.save(credential: credential)
+        let saved = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(saved?.deploymentTransactionHash, "hash-one")
+        try await adapter.update(credentialId: credential.credentialId,
+            updates: OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: "retry failed"))
+        let retained = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(retained?.deploymentTransactionHash, "hash-one")
+        try await adapter.update(credentialId: credential.credentialId,
+            updates: OZStoredCredentialUpdate(deploymentTransactionHash: "hash-two"))
+        let updated = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(updated?.deploymentTransactionHash, "hash-two")
+    }
+
     // ========================================================================
     // Test Data Helpers
     // ========================================================================
@@ -413,7 +429,7 @@ final class OZKeychainStorageAdapterTests: XCTestCase {
     // Session Expiry / Cross-domain
     // ========================================================================
 
-    func test_expired_session_auto_cleared_on_get_session() async throws {
+    func test_expired_session_is_returned_and_kept() async throws {
         let (adapter, _) = newAdapter()
         let pastMs = Int64(Date().timeIntervalSince1970 * 1000) - 1000
         let expired = OZStoredSession(
@@ -424,13 +440,11 @@ final class OZKeychainStorageAdapterTests: XCTestCase {
         )
         try await adapter.saveSession(expired)
 
+        // The kit clears an expired session itself and emits sessionExpired.
         let first = try await adapter.getSession()
-        XCTAssertNil(first)
-
-        // The expired entry must have been removed; a follow-up read also
-        // returns nil without re-evaluating expiry.
+        XCTAssertEqual(first, expired)
         let second = try await adapter.getSession()
-        XCTAssertNil(second)
+        XCTAssertEqual(second, expired)
     }
 
     func test_non_expired_session_is_returned() async throws {
@@ -632,6 +646,17 @@ final class OZKeychainStorageAdapterTests: XCTestCase {
         } catch let error as SmartAccountStorageException.ReadFailed {
             XCTAssertEqual(error.code, .storageReadFailed)
             XCTAssertTrue(error.message.contains("any-credential-id"))
+        }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        do {
+            _ = try await adapter.getByContract(contractId: seed)
+            XCTFail("Expected ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+        } catch {
+            XCTFail("Unexpected error type")
         }
     }
 
@@ -890,18 +915,49 @@ final class OZKeychainStorageAdapterTests: XCTestCase {
         }
     }
 
-    func test_clear_wraps_decoding_error_from_index_into_write_failed() async throws {
+    func test_clear_removes_undecodable_entries_without_reading_them() async throws {
         let store = RawBackedKeychain()
         let service = uniqueServiceName()
         store.put(service: service, account: OZStorageKeys.credentialIndexKey, raw: "###")
+        store.put(service: service, account: OZStorageKeys.credentialKeyPrefix + "cred-bad", raw: "{ corrupt")
+        store.put(service: service, account: OZStorageKeys.sessionKey, raw: "not-a-session")
+        store.put(service: service, account: "app_owned_item", raw: "kept")
+        store.put(service: "other.service", account: OZStorageKeys.credentialKeyPrefix + "cred-other", raw: "{}")
         let adapter = OZKeychainStorageAdapter(serviceName: service, shim: store.makeShim())
 
+        try await adapter.clear()
+
+        XCTAssertEqual(store.accounts(service: service), ["app_owned_item"])
+        XCTAssertEqual(store.accounts(service: "other.service"), [OZStorageKeys.credentialKeyPrefix + "cred-other"])
+        let all = try await adapter.getAll()
+        XCTAssertTrue(all.isEmpty)
+    }
+
+    func test_clear_listing_failure_throws_read_failed() async throws {
+        let shim = ControllableShim()
+        shim.copyStatus = { _ in errSecInteractionNotAllowed }
+        let adapter = OZKeychainStorageAdapter(serviceName: uniqueServiceName(), shim: shim)
         do {
             try await adapter.clear()
-            XCTFail("expected SmartAccountStorageException.WriteFailed")
-        } catch let error as SmartAccountStorageException.WriteFailed {
-            XCTAssertEqual(error.code, .storageWriteFailed)
-            XCTAssertTrue(error.message.contains("clear all"))
+            XCTFail("expected SmartAccountStorageException.ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertTrue(error.message.contains("listing failed"))
+            XCTAssertTrue(error.message.contains("\(errSecInteractionNotAllowed)"))
+        }
+    }
+
+    func test_clear_listing_without_attribute_list_throws_read_failed() async throws {
+        let shim = ControllableShim()
+        shim.copyStatus = { result in
+            result?.pointee = "not-a-list" as CFString
+            return errSecSuccess
+        }
+        let adapter = OZKeychainStorageAdapter(serviceName: uniqueServiceName(), shim: shim)
+        do {
+            try await adapter.clear()
+            XCTFail("expected SmartAccountStorageException.ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertTrue(error.message.contains("returned no attribute list"))
         }
     }
 
@@ -1002,10 +1058,9 @@ final class OZKeychainStorageAdapterTests: XCTestCase {
     // keychainRead — success status with a non-Data result yields nil
     // ========================================================================
 
-    func test_keychain_read_success_with_non_data_result_returns_nil() async throws {
-        // `copyMatching` reports success but writes a non-`Data` value into the
-        // result pointer. The `resultRef as? Data` cast fails, so the read
-        // returns nil and `get` surfaces nil rather than throwing.
+    func test_keychain_read_success_with_non_data_result_throws_read_failed() async throws {
+        // `copyMatching` reports success but writes a non-`Data` value into the result
+        // pointer: the entry exists but cannot be read, so the read throws.
         let shim = ControllableShim()
         shim.copyStatus = { result in
             if let result = result {
@@ -1015,8 +1070,52 @@ final class OZKeychainStorageAdapterTests: XCTestCase {
         }
         let adapter = OZKeychainStorageAdapter(serviceName: uniqueServiceName(), shim: shim)
 
-        let loaded = try await adapter.get(credentialId: "any")
-        XCTAssertNil(loaded)
+        do {
+            _ = try await adapter.get(credentialId: "any")
+            XCTFail("expected SmartAccountStorageException.ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertTrue(error.message.contains("is not UTF-8 data"))
+        }
+    }
+
+    func test_non_utf8_entry_throws_in_single_and_list_reads() async throws {
+        let store = RawBackedKeychain()
+        let service = uniqueServiceName()
+        let adapter = OZKeychainStorageAdapter(serviceName: service, shim: store.makeShim())
+        try await adapter.save(credential: fullCredential(id: "Y3JlZA"))
+        store.putBytes(service: service, account: OZStorageKeys.credentialKeyPrefix + "Y3JlZA", bytes: Data([0xFF, 0xFE]))
+
+        for read in [
+            { _ = try await adapter.get(credentialId: "Y3JlZA") },
+            { _ = try await adapter.getAll() },
+            { _ = try await adapter.getByContract(contractId: "CTARGET") },
+        ] as [() async throws -> Void] {
+            do {
+                try await read()
+                XCTFail("expected SmartAccountStorageException.ReadFailed")
+            } catch let error as SmartAccountStorageException.ReadFailed {
+                XCTAssertTrue(error.message.contains("is not UTF-8 data"))
+            }
+        }
+    }
+
+    func test_connect_fields_and_statuses_round_trip() async throws {
+        let (adapter, _) = newAdapter()
+        for status in OZCredentialDeploymentStatus.allCases {
+            let credential = OZStoredCredential(
+                credentialId: "Y3JlZA",
+                publicKey: testPublicKey(),
+                contractId: "CTARGET",
+                deploymentStatus: status,
+                deploymentTransactionHash: "hash",
+                contextRuleId: 4_000_000_000,
+                birthWasmHash: String(repeating: "ab", count: 32),
+                createdAt: 1_700_000_000_000
+            )
+            try await adapter.save(credential: credential)
+            let loaded = try await adapter.get(credentialId: "Y3JlZA")
+            XCTAssertEqual(loaded, credential)
+        }
     }
 }
 
@@ -1093,6 +1192,18 @@ final class RawBackedKeychain: @unchecked Sendable {
         storage[Key(service: service, account: account)] = raw.data(using: .utf8)!
     }
 
+    /// Plants raw bytes at the given service/account.
+    func putBytes(service: String, account: String, bytes: Data) {
+        lock.lock(); defer { lock.unlock() }
+        storage[Key(service: service, account: account)] = bytes
+    }
+
+    /// The accounts stored under `service`, sorted.
+    func accounts(service: String) -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return storage.keys.filter { $0.service == service }.map(\.account).sorted()
+    }
+
     func makeShim() -> OZSecItemShim {
         let store = self
         return FakeSecItemShim(
@@ -1119,6 +1230,22 @@ final class RawBackedKeychain: @unchecked Sendable {
         return nsDict[kSecValueData] as? Data
     }
 
+    private func copyMatching(
+        query: CFDictionary,
+        result: UnsafeMutablePointer<CFTypeRef?>?
+    ) -> OSStatus {
+        lock.lock(); defer { lock.unlock() }
+        if let listed = keychainAttributeList(query: query, items: storage.keys.map { ($0.service, $0.account) }) {
+            if listed.isEmpty { return errSecItemNotFound }
+            result?.pointee = listed as CFArray
+            return errSecSuccess
+        }
+        guard let key = key(from: query) else { return errSecParam }
+        guard let stored = storage[key] else { return errSecItemNotFound }
+        if let result = result { result.pointee = stored as CFData }
+        return errSecSuccess
+    }
+
     private func add(query: CFDictionary) -> OSStatus {
         guard let key = key(from: query), let payload = payload(from: query) else {
             return errSecParam
@@ -1129,16 +1256,6 @@ final class RawBackedKeychain: @unchecked Sendable {
         return errSecSuccess
     }
 
-    private func copyMatching(
-        query: CFDictionary,
-        result: UnsafeMutablePointer<CFTypeRef?>?
-    ) -> OSStatus {
-        guard let key = key(from: query) else { return errSecParam }
-        lock.lock(); defer { lock.unlock() }
-        guard let stored = storage[key] else { return errSecItemNotFound }
-        if let result = result { result.pointee = stored as CFData }
-        return errSecSuccess
-    }
 
     private func update(query: CFDictionary, attrs: CFDictionary) -> OSStatus {
         guard let key = key(from: query) else { return errSecParam }
@@ -1223,9 +1340,14 @@ final class InMemoryKeychain: @unchecked Sendable {
         query: CFDictionary,
         result: UnsafeMutablePointer<CFTypeRef?>?
     ) -> OSStatus {
-        guard let key = key(from: query) else { return errSecParam }
         lock.lock()
         defer { lock.unlock() }
+        if let listed = keychainAttributeList(query: query, items: storage.keys.map { ($0.service, $0.account) }) {
+            if listed.isEmpty { return errSecItemNotFound }
+            result?.pointee = listed as CFArray
+            return errSecSuccess
+        }
+        guard let key = key(from: query) else { return errSecParam }
         guard let stored = storage[key] else {
             return errSecItemNotFound
         }
@@ -1254,4 +1376,15 @@ final class InMemoryKeychain: @unchecked Sendable {
         }
         return errSecSuccess
     }
+}
+
+/// The attribute list a `kSecMatchLimitAll` / `kSecReturnAttributes` query returns from a fake
+/// store holding `items` as (service, account) pairs, or `nil` for any other query.
+private func keychainAttributeList(query: CFDictionary, items: [(String, String)]) -> [[String: Any]]? {
+    let dict = query as NSDictionary
+    guard (dict[kSecReturnAttributes] as? Bool) == true,
+          let requestedService = dict[kSecAttrService] as? String else {
+        return nil
+    }
+    return items.filter { $0.0 == requestedService }.map { [kSecAttrAccount as String: $0.1] }
 }

@@ -10,7 +10,7 @@ import XCTest
 
 /// Unit tests for ``OZContextRuleManager/parseContextRule(scVal:)``,
 /// ``OZContextRuleType/toScVal()``, the ``OZParsedContextRule`` data shape, and
-/// ``OZContextRuleManager/addContextRule(contextType:name:validUntil:signers:policies:selectedSigners:forceMethod:)``
+/// ``OZContextRuleManager/addContextRule(contextType:name:validUntil:signers:policies:selectedSigners:forceMethod:resolveContextRuleIds:)``
 /// input validation.
 ///
 /// These tests exercise the parser, encoder, and validation paths without
@@ -43,7 +43,7 @@ final class OZContextRuleParsingTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractAddress
         )
     }
@@ -264,19 +264,28 @@ final class OZContextRuleParsingTests: XCTestCase {
         XCTAssertEqual(result.validUntil, 12_345_678)
     }
 
-    func testParseContextRule_validUntilFieldMissing_returnsNil() throws {
+    func testParseContextRule_requiredFieldMissing_throws() throws {
         let manager = try disconnectedManager()
-        let ruleMap = buildMapScVal([
+        let complete: [(String, SCValXDR)] = [
             ("id", .u32(1)),
             ("name", .string("NoExpiry")),
             ("context_type", defaultContextTypeScVal()),
             ("signers", .vec([])),
-            ("signer_ids", .vec([])),
             ("policies", .vec([])),
-            ("policy_ids", .vec([]))
-        ])
-        let result = try manager.parseContextRule(scVal: ruleMap)
+            ("valid_until", .void)
+        ]
+        for missing in ["signers", "policies", "valid_until"] {
+            let ruleMap = buildMapScVal(complete.filter { $0.0 != missing })
+            XCTAssertThrowsError(try manager.parseContextRule(scVal: ruleMap), missing) { error in
+                XCTAssertEqual((error as? SmartAccountValidationException)?.message,
+                               "Invalid input for contextRule: Missing required field: \(missing)")
+            }
+        }
+        // Builds before 1b5f4534 lack signer_ids and policy_ids, which read as empty.
+        let result = try manager.parseContextRule(scVal: buildMapScVal(complete))
         XCTAssertNil(result.validUntil)
+        XCTAssertEqual(result.signerIds, [])
+        XCTAssertEqual(result.policyIds, [])
     }
 
     func testParseContextRule_multiplePolicies() throws {
@@ -451,7 +460,10 @@ final class OZContextRuleParsingTests: XCTestCase {
             ("id", .u32(1)),
             ("name", .string("TestRule")),
             ("context_type", defaultContextTypeScVal()),
-            ("signer_ids", .vec([.string("not-a-u32")]))
+            ("signer_ids", .vec([.string("not-a-u32")])),
+            ("signers", .vec([])),
+            ("policies", .vec([])),
+            ("valid_until", .void)
         ])
         XCTAssertThrowsError(try manager.parseContextRule(scVal: ruleMap)) { error in
             guard let validation = error as? SmartAccountValidationException else {
@@ -958,23 +970,26 @@ final class OZContextRuleParsingTests: XCTestCase {
     }
 
     // ========================================================================
-    // parseContextRule — Non-symbol keys silently skipped (1 case)
+    // parseContextRule: unknown and non-symbol keys refused
     // ========================================================================
 
-    func testParseContextRule_nonSymbolKeysIgnored() throws {
+    func testParseContextRule_keyThatIsNoFieldName_throws() throws {
         let manager = try disconnectedManager()
-        // Mix non-Symbol keys (U32, Bytes) alongside the valid Symbol keys to
-        // confirm the parser ignores non-Symbol keys silently.
-        let entries: [SCMapEntryXDR] = [
-            SCMapEntryXDR(key: .u32(0), val: .string("ignored")),
+        let fields: [SCMapEntryXDR] = [
             SCMapEntryXDR(key: .symbol("id"), val: .u32(7)),
             SCMapEntryXDR(key: .symbol("name"), val: .string("WithExtra")),
             SCMapEntryXDR(key: .symbol("context_type"), val: defaultContextTypeScVal()),
-            SCMapEntryXDR(key: .bytes(Data([0, 1, 2, 3])), val: .void)
+            SCMapEntryXDR(key: .symbol("signers"), val: .vec([])),
+            SCMapEntryXDR(key: .symbol("policies"), val: .vec([])),
+            SCMapEntryXDR(key: .symbol("valid_until"), val: .void)
         ]
-        let result = try manager.parseContextRule(scVal: .map(entries))
-        XCTAssertEqual(result.id, 7)
-        XCTAssertEqual(result.name, "WithExtra")
+        XCTAssertNoThrow(try manager.parseContextRule(scVal: .map(fields)))
+        for extra in [SCMapEntryXDR(key: .u32(0), val: .string("ignored")),
+                      SCMapEntryXDR(key: .symbol("extra"), val: .void)] {
+            XCTAssertThrowsError(try manager.parseContextRule(scVal: .map(fields + [extra]))) { error in
+                XCTAssertTrue((error as? SmartAccountValidationException)?.message.contains("Unexpected context rule key") == true)
+            }
+        }
     }
 
     // ========================================================================
@@ -987,7 +1002,9 @@ final class OZContextRuleParsingTests: XCTestCase {
             ("id", .u32(1)),
             ("name", .string("BadPolicies")),
             ("context_type", defaultContextTypeScVal()),
-            ("policies", .vec([.string("not-an-address")]))
+            ("policies", .vec([.string("not-an-address")])),
+            ("signers", .vec([])),
+            ("valid_until", .void)
         ])
         XCTAssertThrowsError(try manager.parseContextRule(scVal: ruleMap)) { error in
             guard let validation = error as? SmartAccountValidationException else {
@@ -1007,7 +1024,10 @@ final class OZContextRuleParsingTests: XCTestCase {
             ("id", .u32(1)),
             ("name", .string("BadPolicyIds")),
             ("context_type", defaultContextTypeScVal()),
-            ("policy_ids", .string("not-a-vec"))
+            ("policy_ids", .string("not-a-vec")),
+            ("signers", .vec([])),
+            ("policies", .vec([])),
+            ("valid_until", .void)
         ])
         XCTAssertThrowsError(try manager.parseContextRule(scVal: ruleMap)) { error in
             guard let validation = error as? SmartAccountValidationException else {
@@ -1023,7 +1043,10 @@ final class OZContextRuleParsingTests: XCTestCase {
             ("id", .u32(1)),
             ("name", .string("BadPolicyIdEntry")),
             ("context_type", defaultContextTypeScVal()),
-            ("policy_ids", .vec([.string("not-a-u32")]))
+            ("policy_ids", .vec([.string("not-a-u32")])),
+            ("signers", .vec([])),
+            ("policies", .vec([])),
+            ("valid_until", .void)
         ])
         XCTAssertThrowsError(try manager.parseContextRule(scVal: ruleMap)) { error in
             guard let validation = error as? SmartAccountValidationException else {

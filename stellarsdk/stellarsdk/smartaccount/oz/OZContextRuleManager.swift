@@ -19,6 +19,9 @@ internal enum ContextRuleField {
     static let policies = "policies"
     static let policyIds = "policy_ids"
     static let validUntil = "valid_until"
+
+    /// Every field name of the struct.
+    static let all: Set<String> = [id, name, contextType, signers, signerIds, policies, policyIds, validUntil]
 }
 
 /// Contract-ABI discriminant strings for ``OZContextRuleType`` arms.
@@ -36,7 +39,7 @@ internal enum SignerDiscriminant {
 }
 
 /// Contract method names invoked by ``OZContextRuleManager``.
-private enum ContextRuleMethod {
+internal enum ContextRuleMethod {
     static let addContextRule = "add_context_rule"
     static let getContextRule = "get_context_rule"
     static let getContextRulesCount = "get_context_rules_count"
@@ -50,7 +53,8 @@ private enum ContextRuleMethod {
 ///
 /// Context rules define authorization requirements per operation category. Each
 /// rule specifies a context type (default, `callContract`, `createContract`, or
-/// `createContractExternalRef`), a name, signers, optional policies, and an optional expiration ledger. The
+/// `createContractExternalRef`), a name, signers, optional policies, and an optional last
+/// ledger at which the rule applies. The
 /// smart-account contract evaluates inbound transactions against the rule set to
 /// determine which signers must sign and which policy contracts must approve.
 ///
@@ -70,6 +74,10 @@ private enum ContextRuleMethod {
 ///     policies: [policyAddress: installParamsScVal]
 /// )
 /// ```
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// A transaction already submitted stays submitted; the `transactionSubmitted` event
+/// carries its hash even if the call subsequently ends with cancellation.
 public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManagerHelpers, @unchecked Sendable {
 
     // MARK: - Stored properties
@@ -102,7 +110,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///   - contextType: Operation-matching type for the rule.
     ///   - name: Human-readable rule name (must be non-empty and at most
     ///     ``OZConstants/maxNameSize`` UTF-8 bytes).
-    ///   - validUntil: Optional ledger number when this rule expires; `nil`
+    ///   - validUntil: The last ledger at which the rule applies; `nil`
     ///     means the rule never expires.
     ///   - signers: Signers authorized by this rule. Either `signers` or
     ///     `policies` must be non-empty. A Delegated signer must be a Stellar
@@ -116,6 +124,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///     routes through single-signer submission; non-empty routes through
     ///     the multi-signer collaborator.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws:
     ///   - ``SmartAccountWalletException/NotConnected`` when no wallet is connected.
@@ -126,6 +135,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///     malformed or a Delegated signer is not a `G…` address.
     ///   - ``SmartAccountTransactionException`` for simulation, signing, or submission
     ///     failures.
+    ///   - ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///     default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func addContextRule(
         contextType: OZContextRuleType,
         name: String,
@@ -133,7 +144,23 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         signers: [any OZSmartAccountSigner],
         policies: [String: SCValXDR] = [:],
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performAddContextRule(contextType: contextType, name: name, validUntil: validUntil, signers: signers, policies: policies, selectedSigners: selectedSigners, forceMethod: forceMethod, resolveContextRuleIds: resolveContextRuleIds)
+        }
+    }
+
+    private func performAddContextRule(
+        contextType: OZContextRuleType,
+        name: String,
+        validUntil: UInt32?,
+        signers: [any OZSmartAccountSigner],
+        policies: [String: SCValXDR],
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
 
@@ -199,7 +226,9 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         return try await routeSubmission(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
@@ -210,6 +239,12 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     /// - Returns: The raw `SCValXDR` returned by the contract.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountTransactionException/SimulationFailed``.
     public func getContextRule(id: UInt32) async throws -> SCValXDR {
+        return try await endingCancelledCallAsCancellation {
+            try await performGetContextRule(id: id)
+        }
+    }
+
+    private func performGetContextRule(id: UInt32) async throws -> SCValXDR {
         let connected = try kit.requireConnected()
 
         let invokeArgs = InvokeContractArgsXDR(
@@ -230,36 +265,24 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     /// This is a read-only operation that issues a simulated invocation
     /// against the connected contract.
     ///
-    /// - Returns: The active rule count parsed as `UInt32`.
+    /// - Returns: The stored rule count, expired rules included, parsed as `UInt32`.
     /// - Throws:
     ///   - ``SmartAccountWalletException/NotConnected`` when no wallet is connected.
     ///   - ``SmartAccountTransactionException`` when the simulation fails.
     ///   - ``SmartAccountValidationException/InvalidInput`` when the on-chain result is
     ///     not a `U32`.
     public func getContextRulesCount() async throws -> UInt32 {
-        let connected = try kit.requireConnected()
-
-        let invokeArgs = InvokeContractArgsXDR(
-            contractAddress: try SCAddressXDR(contractId: connected.contractId),
-            functionName: ContextRuleMethod.getContextRulesCount,
-            args: []
-        )
-        let hostFunction = HostFunctionXDR.invokeContract(invokeArgs)
-
-        let resultScVal = try await kit.transactionOperations.simulateAndExtractResult(
-            hostFunction: hostFunction
-        )
-
-        guard case .u32(let count) = resultScVal else {
-            throw SmartAccountValidationException.invalidInput(
-                field: "result",
-                reason: "Expected U32 result from \(ContextRuleMethod.getContextRulesCount), got: \(resultScVal.messageText)"
-            )
+        return try await endingCancelledCallAsCancellation {
+            try await performGetContextRulesCount()
         }
-        return count
     }
 
-    /// Retrieves every active context rule on the connected contract as raw
+    private func performGetContextRulesCount() async throws -> UInt32 {
+        let connected = try kit.requireConnected()
+        return try await kit.transactionOperations.readContextRuleCount(contractId: connected.contractId).count
+    }
+
+    /// Retrieves the stored context rules of the connected contract as raw
     /// `SCValXDR` map payloads, with an optional per-call scan upper bound
     /// override.
     ///
@@ -271,51 +294,29 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     /// The contract assigns monotonically increasing identifiers; when a rule
     /// is removed its slot becomes empty but the identifier is never reused,
     /// creating gaps. This method iterates identifiers from zero upward,
-    /// skipping gaps reported as ``SmartAccountTransactionException/SimulationFailed`` by
-    /// the underlying simulation, until either the active rule count has been
-    /// collected or the effective scan upper bound is reached.
+    /// skipping gaps, which the contract reports as error #3000, until either the stored
+    /// rule count has been collected or the effective scan upper bound is reached.
     ///
     /// - Parameter maxScanId: Per-call scan upper bound override. When `nil`,
     ///   the kit configuration's ``OZSmartAccountConfig/maxContextRuleScanId``
     ///   is used.
-    /// - Returns: One raw `SCValXDR` per active context rule in ascending id
+    /// - Returns: One raw `SCValXDR` per collected context rule in ascending id
     ///   order.
     /// - Throws:
     ///   - ``SmartAccountWalletException/NotConnected`` when no wallet is connected.
-    ///   - ``SmartAccountTransactionException`` for non-gap simulation failures.
+    ///   - ``SmartAccountTransactionException`` for every simulation failure other than a gap.
     ///   - ``SmartAccountValidationException`` when ``getContextRulesCount()`` returns a
     ///     non-`U32` value.
     public func getAllContextRules(maxScanId: UInt32? = nil) async throws -> [SCValXDR] {
-        let activeCount = try await getContextRulesCount()
-        if activeCount == 0 { return [] }
-
-        let effectiveScanId = maxScanId ?? kit.config.maxContextRuleScanId
-        var result: [SCValXDR] = []
-        // why: the count comes from the RPC simulation, while the scan below
-        // visits at most `effectiveScanId` identifiers and so collects at most
-        // that many rules; the smaller of the two bounds the reservation.
-        result.reserveCapacity(Int(min(activeCount, effectiveScanId)))
-
-        var id: UInt32 = 0
-        while id < effectiveScanId {
-            try Task.checkCancellation()
-            // why: stop as soon as the active rules have been collected — the
-            // count fetched at the start of the scan is the authoritative
-            // termination signal.
-            if UInt32(result.count) >= activeCount { break }
-            do {
-                let ruleScVal = try await getContextRule(id: id)
-                result.append(ruleScVal)
-            } catch is SmartAccountTransactionException.SimulationFailed {
-                // Gap from a previously removed rule — skip and continue.
-            }
-            id &+= 1
+        return try await endingCancelledCallAsCancellation {
+            let connected = try kit.requireConnected()
+            return try await kit.transactionOperations.readContextRules(
+                contractId: connected.contractId, maxScanId: maxScanId ?? kit.config.maxContextRuleScanId
+            ).rules
         }
-
-        return result
     }
 
-    /// Returns the parsed view of every active context rule on the connected
+    /// Returns the parsed view of the stored context rules on the connected
     /// smart account contract, with an optional per-call scan upper bound
     /// override.
     ///
@@ -348,60 +349,67 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
 
     // MARK: - Resolution helpers
 
-    // Internal overload: refetches rules each call; prefer the three-arg form when iterating.
-    internal func resolveContextRuleIdsForEntry(
-        entry: SorobanAuthorizationEntryXDR,
-        signers: [any OZSmartAccountSigner]
-    ) async throws -> [UInt32] {
-        let rules = try await listContextRules()
-        return try await resolveContextRuleIdsForEntry(
-            entry: entry,
-            signers: signers,
-            contextRules: rules
-        )
-    }
-
     /// Resolves context rule identifiers using a pre-fetched rule list.
     ///
-    /// Implements the three-tier resolution algorithm:
+    /// Resolution per invocation context:
     /// 1. Filter rules by context-type match
     ///    (``contextRuleTypeMatches(ruleType:requiredType:)``).
-    /// 2. If exactly one rule matches, use it (fast path).
-    /// 3. **Tier 1** — exact signer match: same signer count plus bidirectional
+    /// 2. If exactly one rule matches, use it, whatever its signers (fast path).
+    /// 3. **Tier 1**, exact signer match: same signer count plus bidirectional
     ///    containment between `signers` and the rule's signer list.
-    /// 4. **Tier 2** — rule-signers-subset-of-selected with no policies: every
+    /// 4. **Tier 2**, rule signers subset of selected with no policies: every
     ///    rule signer must appear in `signers`, and the rule must have no
     ///    installed policies.
-    /// 5. **Tier 3** — selected-signers-subset-of-rule: every selected signer
-    ///    must appear in the rule (threshold scenarios where the user picks
-    ///    fewer signers than the rule has).
+    /// 5. Within a tier, when its matches hold a rule whose context type is not
+    ///    ``OZContextRuleType/defaultRule``, the Default rules are dropped from
+    ///    that tier's matches. A rule for the exact context is preferred over a
+    ///    Default rule that matches equally, so the policies of the specific
+    ///    rule are checked.
+    /// 6. The first tier with exactly one remaining match decides. The
+    ///    preference holds per tier: when the specific rules of tier 1 tie,
+    ///    tier 2 can still choose a Default rule.
+    ///
+    /// With `latestLedger`, a rule whose `validUntil` lies before that ledger is
+    /// dropped before the choice. A rule whose `validUntil` equals the latest
+    /// ledger is still valid, as the contract judges it. Without `latestLedger`
+    /// no rule is dropped.
     ///
     /// Failure semantics:
     /// - No candidates after the context-type filter → ``SmartAccountValidationException``
-    ///   advising the caller to add a Default rule.
-    /// - Multiple candidates whose signer sets all contain every selected
-    ///   signer → ``SmartAccountValidationException`` listing the matching rule ids.
-    /// - Candidates exist but none contains every selected signer →
-    ///   ``SmartAccountValidationException`` advising the caller that no rule contains all
-    ///   selected signers.
+    ///   advising the caller to add a Default rule. It names the rules the expiry
+    ///   filter dropped for the context.
+    /// - Several candidates and no tier decides → ``SmartAccountValidationException``
+    ///   that lists the candidate rule ids and asks the caller to pass the rule ids
+    ///   through `resolveContextRuleIds`.
     ///
     /// - Parameters:
     ///   - entry: The authorization entry being signed.
     ///   - signers: The signer values participating in the current ceremony.
     ///   - contextRules: Pre-fetched rule list.
+    ///   - latestLedger: The latest ledger of the signing operation, or `nil` to keep expired rules.
     /// - Returns: One identifier per invocation context.
     /// - Throws: ``SmartAccountValidationException`` for unresolvable or ambiguous cases.
     internal func resolveContextRuleIdsForEntry(
         entry: SorobanAuthorizationEntryXDR,
         signers: [any OZSmartAccountSigner],
-        contextRules: [OZParsedContextRule]
+        contextRules: [OZParsedContextRule],
+        latestLedger: UInt32?
     ) async throws -> [UInt32] {
         let contexts = try buildInvocationContextTypes(entry: entry)
+        var activeRules: [OZParsedContextRule] = []
+        var expiredRules: [OZParsedContextRule] = []
+        for rule in contextRules {
+            if let latestLedger, let validUntil = rule.validUntil, validUntil < latestLedger {
+                expiredRules.append(rule)
+            } else {
+                activeRules.append(rule)
+            }
+        }
         var result: [UInt32] = []
         result.reserveCapacity(contexts.count)
 
         for contextType in contexts {
-            let candidates = contextRules.filter { rule in
+            let candidates = activeRules.filter { rule in
                 contextRuleTypeMatches(ruleType: rule.contextType, requiredType: contextType)
             }
 
@@ -414,7 +422,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
             }
 
             // Tier 1: bidirectional exact match between selected signers and rule signers.
-            let exactSignerMatches = candidates.filter { rule in
+            let exactSignerMatches = preferSpecificRules(candidates.filter { rule in
                 if rule.signers.count != signers.count { return false }
                 let allSelectedInRule = signers.allSatisfy { selected in
                     rule.signers.contains { OZSmartAccountBuilders.signersEqual($0, selected) }
@@ -423,60 +431,43 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
                     signers.contains { OZSmartAccountBuilders.signersEqual(ruleSigner, $0) }
                 }
                 return allSelectedInRule && allRuleInSelected
-            }
+            })
             if exactSignerMatches.count == 1 {
                 result.append(exactSignerMatches[0].id)
                 continue
             }
 
             // Tier 2: rule signers are a subset of selected and the rule has no policies.
-            let signerSubsetMatches = candidates.filter { rule in
+            let signerSubsetMatches = preferSpecificRules(candidates.filter { rule in
                 if !rule.policies.isEmpty { return false }
                 return rule.signers.allSatisfy { ruleSigner in
                     signers.contains { OZSmartAccountBuilders.signersEqual(ruleSigner, $0) }
                 }
-            }
+            })
             if signerSubsetMatches.count == 1 {
                 result.append(signerSubsetMatches[0].id)
                 continue
             }
 
-            // Tier 3: selected signers are a subset of the rule's signers.
-            let selectedSubsetMatches = candidates.filter { rule in
-                signers.allSatisfy { selected in
-                    rule.signers.contains { OZSmartAccountBuilders.signersEqual($0, selected) }
-                }
-            }
-            if selectedSubsetMatches.count == 1 {
-                result.append(selectedSubsetMatches[0].id)
-                continue
-            }
-
-            // Failure paths.
             if candidates.isEmpty {
-                throw SmartAccountValidationException.invalidInput(
-                    field: "contextRuleIds",
-                    reason: "No context rule matches \(contextType). Add a rule for this context type or a Default rule."
-                )
-            }
-
-            // Collect every candidate whose signer set contains every selected signer.
-            let containsAll = candidates.filter { rule in
-                signers.allSatisfy { selected in
-                    rule.signers.contains { OZSmartAccountBuilders.signersEqual($0, selected) }
+                var reason = "No context rule matches \(contextType). Add a rule for this context type or a Default rule."
+                let expiredIds = expiredRules
+                    .filter { contextRuleTypeMatches(ruleType: $0.contextType, requiredType: contextType) }
+                    .map { String($0.id) }
+                    .joined(separator: ", ")
+                // why: the public listing still returns expired rules, so the error says why they did not count.
+                if let latestLedger, !expiredIds.isEmpty {
+                    reason += " Automatic resolution left out the rules that expired before ledger \(latestLedger): \(expiredIds)."
                 }
-            }
-            if containsAll.count > 1 {
-                let ids = containsAll.map { String($0.id) }.joined(separator: ", ")
-                throw SmartAccountValidationException.invalidInput(
-                    field: "contextRuleIds",
-                    reason: "Selected signers match multiple context rules: \(ids)."
-                )
+                throw SmartAccountValidationException.invalidInput(field: "contextRuleIds", reason: reason)
             }
 
+            let ids = candidates.map { String($0.id) }.joined(separator: ", ")
             throw SmartAccountValidationException.invalidInput(
                 field: "contextRuleIds",
-                reason: "No context rule contains all selected signers."
+                reason: "Unable to resolve a unique context rule for \(contextType). "
+                    + "Pass the rule IDs through resolveContextRuleIds. "
+                    + "Matched \(candidates.count) rules: \(ids)."
             )
         }
 
@@ -589,6 +580,17 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         return address
     }
 
+    /// Drops the Default rules from `matches`, the matches of one tier, when they hold
+    /// a rule for the exact context.
+    ///
+    /// Within a tier a rule for the exact context is preferred over a Default rule that
+    /// matches equally, so the policies of the specific rule are checked. A later tier
+    /// can still choose a Default rule.
+    private func preferSpecificRules(_ matches: [OZParsedContextRule]) -> [OZParsedContextRule] {
+        let specific = matches.filter { $0.contextType != .defaultRule }
+        return specific.isEmpty ? matches : specific
+    }
+
     /// Returns `true` when the rule's context type matches the required
     /// context type.
     ///
@@ -614,15 +616,20 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///     ``OZConstants/maxNameSize`` UTF-8 bytes).
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``,
     ///   ``SmartAccountValidationException/InvalidInput``, ``SmartAccountTransactionException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func updateName(
         id: UInt32,
         name: String,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         try requireValidContextRuleName(name)
@@ -640,11 +647,13 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         return try await routeSubmission(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
-    /// Updates the expiration ledger of an existing context rule.
+    /// Updates the last ledger at which an existing context rule applies.
     ///
     /// Pass `nil` to clear the expiration (the rule becomes non-expiring).
     /// On chain the field is `Option<u32>`, encoded as `Void` for `None` and
@@ -652,17 +661,22 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///
     /// - Parameters:
     ///   - id: The context-rule identifier to update.
-    ///   - validUntil: The new expiration ledger, or `nil` to clear.
+    ///   - validUntil: The last ledger at which the rule applies, or `nil` to clear.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountTransactionException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func updateValidUntil(
         id: UInt32,
         validUntil: UInt32?,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         let validUntilScVal: SCValXDR
@@ -685,7 +699,9 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         return try await routeSubmission(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
@@ -698,13 +714,18 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///   - id: The context-rule identifier to remove.
     ///   - selectedSigners: Optional multi-signer participants list.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountTransactionException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func removeContextRule(
         id: UInt32,
         selectedSigners: [OZSelectedSigner] = [],
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         let invokeArgs = InvokeContractArgsXDR(
@@ -717,7 +738,9 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         return try await routeSubmission(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 

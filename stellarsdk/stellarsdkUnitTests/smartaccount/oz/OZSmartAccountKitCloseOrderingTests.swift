@@ -101,7 +101,7 @@ final class OZSmartAccountKitCloseOrderingTests: XCTestCase {
 
     private let validRpcUrl = "http://127.0.0.1:1"
     private let validPassphrase = Network.testnet.passphrase
-    private let validWasmHash = "a" + String(repeating: "0", count: 63)
+    private let validWasmHash = "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a"
     private let validVerifier = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
 
     private func makeConfig(

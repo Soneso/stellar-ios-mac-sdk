@@ -10,6 +10,22 @@ import XCTest
 
 final class OZStorageAdapterTests: XCTestCase {
 
+    func test_deploymentHash_roundTripsAndPartialUpdateKeepsIt() async throws {
+        let adapter = newAdapter()
+        let credential = fullCredential().applyUpdate(OZStoredCredentialUpdate(deploymentTransactionHash: "hash-one"))
+        try await adapter.save(credential: credential)
+        let saved = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(saved?.deploymentTransactionHash, "hash-one")
+        try await adapter.update(credentialId: credential.credentialId,
+            updates: OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: "retry failed"))
+        let retained = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(retained?.deploymentTransactionHash, "hash-one")
+        try await adapter.update(credentialId: credential.credentialId,
+            updates: OZStoredCredentialUpdate(deploymentTransactionHash: "hash-two"))
+        let updated = try await adapter.get(credentialId: credential.credentialId)
+        XCTAssertEqual(updated?.deploymentTransactionHash, "hash-two")
+    }
+
     // MARK: - Test Data Helpers
 
     /// Creates a test public key (65 bytes, uncompressed secp256r1 format starting with 0x04).
@@ -549,9 +565,9 @@ final class OZStorageAdapterTests: XCTestCase {
         XCTAssertNil(result)
     }
 
-    // MARK: - Session: Expiry Auto-Clear
+    // MARK: - Session: Expiry
 
-    func testExpiredSessionAutoClearedOnGetSession() async throws {
+    func testExpiredSessionIsReturnedAndKept() async throws {
         let adapter = newAdapter()
         let session = OZStoredSession(
             credentialId: "cred-expired",
@@ -561,11 +577,11 @@ final class OZStorageAdapterTests: XCTestCase {
         )
         try await adapter.saveSession(session)
 
+        // The kit clears an expired session itself and emits sessionExpired.
         let result = try await adapter.getSession()
-        XCTAssertNil(result, "Expired session should be auto-cleared and return nil")
-
+        XCTAssertEqual(result, session)
         let secondResult = try await adapter.getSession()
-        XCTAssertNil(secondResult, "Session should remain cleared after auto-eviction")
+        XCTAssertEqual(secondResult, session)
     }
 
     func testNonExpiredSessionIsReturned() async throws {
@@ -585,7 +601,7 @@ final class OZStorageAdapterTests: XCTestCase {
 
     // MARK: - Session and Credentials Independence
 
-    func testClearCredentialsDoesNotAffectSession() async throws {
+    func testClearRemovesCredentialsAndSession() async throws {
         let adapter = newAdapter()
         try await adapter.save(credential: fullCredential())
         try await adapter.saveSession(OZStoredSession(
@@ -600,7 +616,7 @@ final class OZStorageAdapterTests: XCTestCase {
         let all = try await adapter.getAll()
         XCTAssertTrue(all.isEmpty)
         let session = try await adapter.getSession()
-        XCTAssertNotNil(session)
+        XCTAssertNil(session)
     }
 
     func testClearSessionDoesNotAffectCredentials() async throws {
@@ -952,6 +968,51 @@ final class OZStorageAdapterTests: XCTestCase {
 
         XCTAssertEqual(cred1, cred2)
         XCTAssertEqual(cred1.hashValue, cred2.hashValue)
+    }
+
+    func testStoredCredentialConnectFieldsEnterEqualityHashAndSurviveUpdates() {
+        let base = OZStoredCredential(
+            credentialId: "cred-eq",
+            publicKey: testPublicKey(seed: 1),
+            deploymentStatus: .deployed,
+            contextRuleId: 3,
+            birthWasmHash: String(repeating: "ab", count: 32),
+            createdAt: 1_700_000_000_000
+        )
+        let otherRule = OZStoredCredential(
+            credentialId: "cred-eq",
+            publicKey: testPublicKey(seed: 1),
+            deploymentStatus: .deployed,
+            contextRuleId: 4,
+            birthWasmHash: String(repeating: "ab", count: 32),
+            createdAt: 1_700_000_000_000
+        )
+        let otherHash = OZStoredCredential(
+            credentialId: "cred-eq",
+            publicKey: testPublicKey(seed: 1),
+            deploymentStatus: .deployed,
+            contextRuleId: 3,
+            birthWasmHash: String(repeating: "cd", count: 32),
+            createdAt: 1_700_000_000_000
+        )
+        XCTAssertNotEqual(base, otherRule)
+        XCTAssertNotEqual(base, otherHash)
+        XCTAssertEqual(Set([base, otherRule, otherHash]).count, 3)
+
+        let updated = base.applyUpdate(OZStoredCredentialUpdate(nickname: "renamed"))
+        XCTAssertEqual(updated.contextRuleId, 3)
+        XCTAssertEqual(updated.birthWasmHash, String(repeating: "ab", count: 32))
+        XCTAssertTrue(updated.holdsApproval)
+    }
+
+    func testHoldsApprovalNeedsDeployedStatusAndBirthWasmHash() {
+        let hash = String(repeating: "ab", count: 32)
+        for status in OZCredentialDeploymentStatus.allCases {
+            let withHash = OZStoredCredential(credentialId: "c", publicKey: testPublicKey(), deploymentStatus: status, birthWasmHash: hash)
+            XCTAssertEqual(withHash.holdsApproval, status == .deployed, "\(status)")
+        }
+        let deployedWithoutHash = OZStoredCredential(credentialId: "c", publicKey: testPublicKey(), deploymentStatus: .deployed)
+        XCTAssertFalse(deployedWithoutHash.holdsApproval)
     }
 
     func testStoredCredentialInequalityWithDifferentPublicKey() {

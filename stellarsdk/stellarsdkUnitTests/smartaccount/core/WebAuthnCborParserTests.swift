@@ -598,7 +598,7 @@ final class WebAuthnCborParserTests: XCTestCase {
     }
 
     // =========================================================================
-    // 7. extractPublicKeyFromCoseKey (10 cases)
+    // 7. extractPublicKeyFromCoseKey
     // =========================================================================
 
     func test_extract_public_key_from_cose_key_standard_order() {
@@ -691,85 +691,113 @@ final class WebAuthnCborParserTests: XCTestCase {
         XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromCoseKey(Data()))
     }
 
-    func test_extract_public_key_from_cose_key_non_map_input_falls_back_to_pattern_matching() {
-        let prefix = Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20])
-        let yHeader = Data([0x22, 0x58, 0x20])
-        // Lead with a non-map byte (major type 0, not 5) so extractPublicKeyFromCoseKey skips
-        // map-iteration and goes straight to the pattern-matching fallback, which locates the
-        // embedded COSE prefix at offset 1.
-        let rawData = Data([0x00]) + prefix + testX + yHeader + testY
-        let result = WebAuthnCborParser.extractPublicKeyFromCoseKey(rawData)
-        XCTAssertNotNil(result)
-        XCTAssertEqual(result!.count, 65)
-        XCTAssertEqual(result!.subdata(in: 1..<33), testX)
-        XCTAssertEqual(result!.subdata(in: 33..<65), testY)
+    func test_extract_public_key_from_cose_key_non_map_input_returns_null() {
+        // A COSE key embedded after a leading byte is not found: only a map at the start parses.
+        let rawData = Data([0x00]) + buildCoseKey(x: testX, y: testY)
+        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromCoseKey(rawData))
     }
 
-    func test_extract_public_key_from_cose_key_map_parsing_fails_then_pattern_succeeds() {
-        let prefix = Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20])
-        let yHeader = Data([0x22, 0x58, 0x20])
-        let fullData = prefix + testX + yHeader + testY
-        let result = WebAuthnCborParser.extractPublicKeyFromCoseKey(fullData)
-        XCTAssertNotNil(result)
-        XCTAssertEqual(result!.count, 65)
+    func test_extract_public_key_from_cose_key_ignores_bytes_after_the_map() {
+        let data = buildCoseKey(x: testX, y: testY) + Data([0xFF, 0xFF])
+        XCTAssertEqual(WebAuthnCborParser.extractPublicKeyFromCoseKey(data), Data([0x04]) + testX + testY)
     }
 
-    /// A well-formed COSE key with Y before X extracts correctly via map-iteration.
-    ///
-    /// `extractCoseKeyByMapIteration` reads coordinates by CBOR label (-2 for X, -3 for Y)
-    /// regardless of map-entry order. This test uses the secp256r1 generator-point coordinates
-    /// to ensure the extracted bytes match a known on-curve point.
+    func test_extract_public_key_from_cose_key_requires_ec2_es256_p256() {
+        // kty 1 (OKP), alg -8 (EdDSA), crv 2 (P-384): each alone makes the key unusable.
+        for (label, value) in [(UInt8(0x01), UInt8(0x01)), (0x03, 0x27), (0x20, 0x02)] {
+            var data = Data([0xA5])
+            for (entryLabel, entryValue) in [(UInt8(0x01), UInt8(0x02)), (0x03, 0x26), (0x20, 0x01)] {
+                data.append(contentsOf: [entryLabel, entryLabel == label ? value : entryValue])
+            }
+            data.append(0x21)
+            data.append(buildCborByteString(testX))
+            data.append(0x22)
+            data.append(buildCborByteString(testY))
+            XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromCoseKey(data), "label \(label)")
+        }
+    }
+
+    func test_extract_public_key_from_cose_key_missing_kty_returns_null() {
+        var data = Data([0xA4])
+        data.append(contentsOf: [0x03, 0x26, 0x20, 0x01])
+        data.append(0x21)
+        data.append(buildCborByteString(testX))
+        data.append(0x22)
+        data.append(buildCborByteString(testY))
+        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromCoseKey(data))
+    }
+
+    func test_extract_public_key_from_cose_key_duplicate_label_returns_null() {
+        var data = Data([0xA6])
+        data.append(contentsOf: [0x01, 0x02, 0x03, 0x26, 0x20, 0x01])
+        data.append(0x21)
+        data.append(buildCborByteString(testX))
+        data.append(0x21)
+        data.append(buildCborByteString(testY))
+        data.append(0x22)
+        data.append(buildCborByteString(testY))
+        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromCoseKey(data))
+    }
+
+    func test_extract_public_key_from_cose_key_duplicate_label_after_text_value_returns_null() {
+        // The first x entry holds a text string, which is not stored as a coordinate.
+        var data = Data([0xA6])
+        data.append(contentsOf: [0x01, 0x02, 0x03, 0x26, 0x20, 0x01])
+        data.append(contentsOf: [0x21, 0x61, 0x78])
+        data.append(0x21)
+        data.append(buildCborByteString(testX))
+        data.append(0x22)
+        data.append(buildCborByteString(testY))
+        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromCoseKey(data))
+    }
+
+    func test_extract_public_key_from_cose_key_truncated_map_returns_null() {
+        let data = buildCoseKey(x: testX, y: testY).dropLast(1)
+        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromCoseKey(Data(data)))
+    }
 
     // =========================================================================
-    // 8. extractPublicKeyFromSpki (8 cases)
+    // 8. extractPublicKeyFromSpki
     // =========================================================================
 
-    func test_extract_public_key_from_spki_exact_65_bytes_with_prefix() {
-        let spki = Data([0x04]) + testX + testY
-        XCTAssertEqual(spki.count, 65)
-        let result = WebAuthnCborParser.extractPublicKeyFromSpki(spki)
-        XCTAssertEqual(result, spki)
-    }
+    private let p256SpkiHeader = Data([0x30, 0x59, 0x30, 0x13,
+                                       0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01,
+                                       0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
+                                       0x03, 0x42, 0x00])
 
-    func test_extract_public_key_from_spki_91byte_spki_with_prefix_at_26() {
-        let header = Data(repeating: 0x30, count: 26)
-        let keyBytes = Data([0x04]) + testX + testY
-        let spki = header + keyBytes
+    func test_extract_public_key_from_spki_p256_returns_point() {
+        let point = Data([0x04]) + testX + testY
+        let spki = p256SpkiHeader + point
         XCTAssertEqual(spki.count, 91)
-        let result = WebAuthnCborParser.extractPublicKeyFromSpki(spki)
-        XCTAssertEqual(result, keyBytes)
+        XCTAssertEqual(WebAuthnCborParser.extractPublicKeyFromSpki(spki), point)
     }
 
-    func test_extract_public_key_from_spki_larger_than_91bytes_with_prefix_at_correct_position() {
-        var spki = Data(count: 100)
-        spki[35] = 0x04
-        let result = WebAuthnCborParser.extractPublicKeyFromSpki(spki)
-        XCTAssertNotNil(result)
-        XCTAssertEqual(result!.count, 65)
-        XCTAssertEqual(result![0], 0x04)
+    func test_extract_public_key_from_spki_raw_point_returns_null() {
+        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromSpki(Data([0x04]) + testX + testY))
     }
 
-    func test_extract_public_key_from_spki_shorter_than_65bytes_returns_null() {
-        let spki = Data(repeating: 0x01, count: 64)
+    func test_extract_public_key_from_spki_unknown_header_returns_null() {
+        let spki = Data(repeating: 0x30, count: 26) + Data([0x04]) + testX + testY
         XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromSpki(spki))
+    }
+
+    func test_extract_public_key_from_spki_trailing_byte_returns_null() {
+        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromSpki(p256SpkiHeader + Data([0x04]) + testX + testY + Data([0x00])))
+    }
+
+    func test_extract_public_key_from_spki_compressed_point_prefix_returns_null() {
+        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromSpki(p256SpkiHeader + Data([0x02]) + testX + testY))
+    }
+
+    func test_extract_public_key_from_spki_other_curve_returns_null() {
+        // The curve OID 1.2.840.10045.3.1.8 in place of prime256v1 (1.2.840.10045.3.1.7).
+        var header = p256SpkiHeader
+        header[22] = 0x08
+        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromSpki(header + Data([0x04]) + testX + testY))
     }
 
     func test_extract_public_key_from_spki_empty_input_returns_null() {
         XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromSpki(Data()))
-    }
-
-    func test_extract_public_key_from_spki_65bytes_without_prefix_returns_null() {
-        var spki = Data(repeating: 0x01, count: 65)
-        spki[0] = 0x03
-        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromSpki(spki))
-    }
-
-    func test_extract_public_key_from_spki_exactly_64bytes_returns_null() {
-        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromSpki(Data(repeating: 0x04, count: 64)))
-    }
-
-    func test_extract_public_key_from_spki_91bytes_with_wrong_prefix_byte_returns_null() {
-        XCTAssertNil(WebAuthnCborParser.extractPublicKeyFromSpki(Data(count: 91)))
     }
 
     // =========================================================================

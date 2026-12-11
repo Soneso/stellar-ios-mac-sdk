@@ -39,6 +39,10 @@ import Security
 ///     selectedSigners: [.passkey(credentialId: id, credentialIdBytes: idBytes, keyData: key)]
 /// )
 /// ```
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// A transaction already submitted stays submitted; the `transactionSubmitted` event
+/// carries its hash even if the call subsequently ends with cancellation.
 // non-final to allow internal test subclassing in the unit-test target.
 public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
 
@@ -65,6 +69,10 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// the connected passkey should sign. Signatures are collected in list
     /// order; passkey entries trigger one OS WebAuthn prompt each, wallet
     /// entries trigger one external-wallet request each.
+    ///
+    /// Refuses an authorization entry of the smart account that calls a wallet mutation
+    /// function on it; use `adminContractCall` or `multiSignerAdminContractCall` for such a
+    /// call.
     ///
     /// Validation order:
     /// Steps 1-4 run inline here; steps 5-6 are enforced downstream by
@@ -103,6 +111,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///           ``SmartAccountTransactionException`` for simulation, signing, or
     ///           submission failures;
     ///           ``WebAuthnException`` for biometric-authentication failures.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerTransfer(
         tokenContract: String,
         recipient: String,
@@ -112,6 +122,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         try requireStellarAddress(recipient, fieldName: "recipient")
@@ -131,6 +142,9 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         if let decimals = decimals {
             resolvedDecimals = decimals
         } else {
+            try requireContractAddress(tokenContract, fieldName: "tokenContract")
+            try OZTransactionOperations.requireAmountFormatAndSign(amount)
+            try await requireNotSignOnlyDeployerSource(forceMethod: forceMethod, selectedSigners: selectedSigners)
             resolvedDecimals = try await kit.transactionOperations.fetchTokenDecimals(
                 tokenContract: tokenContract
             )
@@ -167,11 +181,15 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// authorization, bypassing the smart account's `execute` indirection.
     ///
     /// Builds a host function that invokes `target.targetFn(targetArgs)`
-    /// directly. Context rules of type `CallContract(target)` match the
+    /// directly. A `CallContract(target)` rule or a Default rule matches the
     /// authorization, allowing contract-specific multi-signer rules to apply.
     ///
     /// This is the multi-signer counterpart to
     /// ``OZTransactionOperations/contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``.
+    ///
+    /// Refuses an authorization entry of the smart account that calls a wallet mutation
+    /// function on it; use `adminContractCall` or `multiSignerAdminContractCall` for such a
+    /// call.
     ///
     /// - Parameters:
     ///   - target: Target contract address (`C…` strkey).
@@ -186,6 +204,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerContractCall(
         target: String,
         targetFn: String,
@@ -193,6 +213,77 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         selectedSigners: [OZSelectedSigner],
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
+        return try await multiSignerContractCallWithIntent(
+            target: target,
+            targetFn: targetFn,
+            targetArgs: targetArgs,
+            selectedSigners: selectedSigners,
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .generic
+        )
+    }
+
+    /// Calls `targetFn` on `target` on the admin signing path.
+    ///
+    /// The authorization entry of the smart account may carry one call that changes the
+    /// wallet (`execute`, `upgrade`, `add_policy`, `remove_policy`, `add_signer`,
+    /// `remove_signer`, `add_context_rule`, `remove_context_rule`, `batch_add_signer`,
+    /// `update_context_rule_name`, `update_context_rule_valid_until`), as its root and equal
+    /// to this call in target, function and arguments. The generic call methods refuse such a
+    /// call on the smart account. An `upgrade` call needs a target hash from
+    /// ``OZSmartAccountConfig/acceptedWasmHashes`` and the smart account as operator. A call
+    /// that changes nothing on the wallet is signed as the generic methods sign it.
+    ///
+    /// - Parameters:
+    ///   - target: Target contract address (`C…` strkey).
+    ///   - targetFn: Function name to invoke. Must not be blank.
+    ///   - targetArgs: Pre-encoded `SCValXDR` arguments forwarded to the
+    ///     function. Defaults to an empty list.
+    ///   - selectedSigners: All signers that must sign, in collection order.
+    ///     Must be non-empty.
+    ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
+    /// - Returns: An ``OZTransactionResult`` describing the on-chain outcome.
+    /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
+    ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
+    ///           ``SmartAccountConfigurationException``.
+    ///           ``SmartAccountValidationException/InvalidInput`` (code 7003) when the smart
+    ///           account's entry carries a nested or repeated wallet call, a root wallet call
+    ///           that differs from this call, or an `upgrade` call with a refused hash or
+    ///           operator.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
+    public func multiSignerAdminContractCall(
+        target: String,
+        targetFn: String,
+        targetArgs: [SCValXDR] = [],
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
+        return try await multiSignerContractCallWithIntent(
+            target: target,
+            targetFn: targetFn,
+            targetArgs: targetArgs,
+            selectedSigners: selectedSigners,
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
+        )
+    }
+
+    private func multiSignerContractCallWithIntent(
+        target: String,
+        targetFn: String,
+        targetArgs: [SCValXDR],
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
     ) async throws -> OZTransactionResult {
         _ = try kit.requireConnected()
         try validateContractCallArgs(
@@ -208,11 +299,12 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         )
         let hostFunction = HostFunctionXDR.invokeContract(invokeArgs)
 
-        return try await submitWithMultipleSigners(
+        return try await submitWithMultipleSignersWithIntent(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: mutationIntent
         )
     }
 
@@ -242,6 +334,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerExecuteAndSubmit(
         target: String,
         targetFn: String,
@@ -250,6 +344,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
         try validateContractCallArgs(
             target: target,
@@ -271,53 +366,18 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         )
         let hostFunction = HostFunctionXDR.invokeContract(invokeArgs)
 
-        return try await submitWithMultipleSigners(
+        return try await submitWithMultipleSignersWithIntent(
             hostFunction: hostFunction,
             selectedSigners: selectedSigners,
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
-        )
-    }
-
-    // MARK: - Sibling-Manager Submission Entry Point
-
-    /// Three-argument overload consumed by sibling managers
-    /// (signer / policy / context-rule) when one of their state-changing
-    /// methods is invoked with a non-empty `selectedSigners` list.
-    ///
-    /// Routes through the four-argument
-    /// ``submitWithMultipleSigners(hostFunction:selectedSigners:forceMethod:resolveContextRuleIds:)``
-    /// with `resolveContextRuleIds = nil` so sibling managers do not need to
-    /// know about the context-rule resolver override.
-    ///
-    /// Declared in the main class body (not an extension) so test doubles can
-    /// override this overload.
-    ///
-    /// - Parameters:
-    ///   - hostFunction: Host function being authorized.
-    ///   - selectedSigners: Signers participating in the ceremony. Must be
-    ///     non-empty.
-    ///   - forceMethod: Optional submission-method override.
-    /// - Returns: The on-chain submission outcome.
-    /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
-    ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
-    ///           ``SmartAccountConfigurationException``.
-    internal func submitWithMultipleSigners(
-        hostFunction: HostFunctionXDR,
-        selectedSigners: [OZSelectedSigner],
-        forceMethod: OZSubmissionMethod?
-    ) async throws -> OZTransactionResult {
-        return try await submitWithMultipleSigners(
-            hostFunction: hostFunction,
-            selectedSigners: selectedSigners,
-            forceMethod: forceMethod,
-            resolveContextRuleIds: nil
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
     // MARK: - Shared Multi-Signer Submission Pipeline
 
-    /// Shared multi-signer signing pipeline.
+    /// Submits a host function through the multi-signer signing pipeline.
     ///
     /// Validates the wallet-signer set, simulates the supplied host function
     /// to discover the authorization entries, signs every matching entry with
@@ -325,25 +385,31 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// resource fees reflect the real signature payload size, and submits the
     /// final envelope through ``OZTransactionOperations/submitMultiSignerTransaction(hostFunction:signedAuthEntries:signedTransaction:simulation:forceMethod:)``.
     ///
-    /// Caller-facing entry points (``multiSignerTransfer(tokenContract:recipient:amount:selectedSigners:forceMethod:resolveContextRuleIds:)``,
-    /// ``multiSignerContractCall(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``,
-    /// ``multiSignerExecuteAndSubmit(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``)
-    /// build the host function and delegate to this method. Sibling managers
-    /// (signer / policy / context-rule) call this method directly on
-    /// ``OZSmartAccountKitProtocol/multiSignerManager`` when a non-empty
-    /// `selectedSigners` list is supplied to one of their state-changing
-    /// methods.
+    /// This is the generic multi-signer entry point for a host function the
+    /// caller builds. It shares the internal signing pipeline with
+    /// ``multiSignerTransfer(tokenContract:recipient:amount:decimals:selectedSigners:forceMethod:resolveContextRuleIds:)``
+    /// and ``multiSignerContractCall(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``,
+    /// and with the admin entry points
+    /// ``multiSignerAdminContractCall(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``,
+    /// ``multiSignerExecuteAndSubmit(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``
+    /// and the submitting methods of the signer, policy and context-rule
+    /// managers with a non-empty `selectedSigners` list.
     ///
-    /// Before the first signer is asked, foreign entries included, it
-    /// validates the signers that the smart account entries add to the wallet
-    /// through `add_signer`, `batch_add_signer` or `add_context_rule`, and
-    /// reads the wallet's WASM hash once to select its ``OZAuthDigestScheme``
+    /// Before the first signer is asked, foreign entries included, it checks
+    /// that the credential address of every `ADDRESS` or `ADDRESS_V2` entry is
+    /// an account or contract address, and reads the wallet's WASM hash once to
+    /// select its ``OZAuthDigestScheme``
     /// (``OZSmartAccountConfig/authDigestSchemes``); the same response sets the
     /// signature expiration. Passkey and Ed25519 signers sign the scheme's
-    /// digest and wallet signers authorize its `__check_auth` arguments. A
-    /// Delegated signer that `OZSignerManager.addDelegated` or
-    /// `OZContextRuleManager.addContextRule` refuses, and a muxed contract
-    /// address (`W…`) as a Delegated address or an External verifier, throw a
+    /// digest and wallet signers authorize its `__check_auth` arguments.
+    ///
+    /// Refuses an authorization entry of the smart account that calls a wallet mutation
+    /// function on it; use `adminContractCall` or `multiSignerAdminContractCall` for such a
+    /// call. Wallet mutations need an admin entry point, where the signers that a root
+    /// `add_signer`, `batch_add_signer` or `add_context_rule` call adds are validated after
+    /// the mutation guard: a Delegated signer that `OZSignerManager.addDelegated` or
+    /// `OZContextRuleManager.addContextRule` refuses, and a muxed contract address (`W…`) as
+    /// a Delegated address or an External verifier, throw a
     /// ``SmartAccountValidationException`` before any signer is asked.
     ///
     /// Validation order (each step is exercised by a dedicated unit test):
@@ -366,11 +432,41 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
+    ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func submitWithMultipleSigners(
         hostFunction: HostFunctionXDR,
         selectedSigners: [OZSelectedSigner],
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        return try await submitWithMultipleSignersWithIntent(
+            hostFunction: hostFunction,
+            selectedSigners: selectedSigners,
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .generic
+        )
+    }
+
+    internal func submitWithMultipleSignersWithIntent(
+        hostFunction: HostFunctionXDR,
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
+    ) async throws -> OZTransactionResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performSubmitWithMultipleSignersWithIntent(hostFunction: hostFunction, selectedSigners: selectedSigners, forceMethod: forceMethod, resolveContextRuleIds: resolveContextRuleIds, mutationIntent: mutationIntent)
+        }
+    }
+
+    private func performSubmitWithMultipleSignersWithIntent(
+        hostFunction: HostFunctionXDR,
+        selectedSigners: [OZSelectedSigner],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
     ) async throws -> OZTransactionResult {
         let connected = try kit.requireConnected()
 
@@ -380,23 +476,28 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
             selectedSigners: selectedSigners
         )
 
-        // Step 1: initial simulation against the deployer account.
+        // Step 1: refuse a sign-only deployer on the envelope route, then run the
+        // initial simulation from the placeholder source.
         let deployer = try await kit.getDeployer()
-        let simulationResult = try await runInitialSimulation(
-            hostFunction: hostFunction,
-            deployerAccountId: deployer.accountId
+        try await requireNotSignOnlyDeployerSource(deployer: deployer, forceMethod: forceMethod)
+        let simulationResult = try await runInitialSimulation(hostFunction: hostFunction)
+        try await requireNotSignOnlyDeployerSource(
+            deployer: deployer,
+            forceMethod: forceMethod,
+            sourceAccountAuth: hasSourceAccountAuth(simulationResult.authEntries)
         )
 
-        // Step 2: validate the signers the smart account entries add, select
-        // the digest scheme and set the expiration once, before any signer is
-        // asked, wallet signers of foreign entries included.
+        // Step 2: validate the auth entries, select the digest scheme and set
+        // the expiration once, before any signer is asked, wallet signers of
+        // foreign entries included.
         let signingState = try await prepareSigningOperation(
             contractId: connected.contractId,
-            authEntries: simulationResult.authEntries
+            authEntries: simulationResult.authEntries,
+            walletMutationHostFunction: mutationIntent == .admin ? hostFunction : nil
         )
         let expirationLedger = signingState.expirationLedger
 
-        // Step 3a: pre-fetch the active context rules ONCE so the auth-entry
+        // Step 3a: pre-fetch the stored context rules ONCE so the auth-entry
         // loop does not perform N additional RPC calls.
         let contextRules = try await kit.contextRuleManagerProtocol.listContextRules(maxScanId: nil)
 
@@ -479,7 +580,8 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
                 resolvedContextRuleIds = try await kit.contextRuleManagerProtocol.resolveContextRuleIdsForEntry(
                     entry: workingEntry,
                     signers: smartAccountSigners,
-                    contextRules: contextRules
+                    contextRules: contextRules,
+                    latestLedger: signingState.latestLedger
                 )
             }
 
@@ -533,10 +635,10 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
 
         // Step 4f: best-effort lastUsedAt update for every passkey credential
         // that participated. The credential manager's storage write is a
-        // tracking concern and must never block submission — wrap each call
-        // in a do/catch so a storage failure does not derail the result.
+        // tracking concern; storage failures do not block an active caller's submission.
         for signer in selectedSigners {
             if case .passkey(let credentialId, _, _, _) = signer {
+                try Task.checkCancellation()
                 do {
                     try await kit.credentialManagerProtocol.updateLastUsed(credentialId: credentialId)
                 } catch {
@@ -567,7 +669,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Parameter selectedSigners: The signer set supplied by the caller.
     /// - Returns: The extracted wallet signer addresses.
     /// - Throws: ``SmartAccountValidationException`` when any of the preconditions fail.
-    private func validateSignerSet(
+    internal func validateSignerSet(
         selectedSigners: [OZSelectedSigner]
     ) async throws -> [String] {
         var walletSigners: [String] = []
@@ -604,7 +706,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
             if !canSign {
                 throw SmartAccountValidationException.invalidInput(
                     field: "selectedSigners",
-                    reason: "No signing source available for wallet address: \(walletAddress). " +
+                    reason: "No signing source available for wallet address: \(SecretSeedRedaction.keyPositionText(walletAddress)). " +
                         "Register a keypair via kit.externalSigners.addFromSecret(secretKey:), " +
                         "or supply a wallet adapter via config.externalWallet at kit construction."
                 )
@@ -646,7 +748,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
             if !verifierAddress.isValidContractId() {
                 throw SmartAccountValidationException.invalidInput(
                     field: "selectedSigners",
-                    reason: "Ed25519 signer has an invalid verifier address (must be a C... contract strkey): \(verifierAddress)"
+                    reason: "Ed25519 signer has an invalid verifier address (must be a C... contract strkey): \(SecretSeedRedaction.keyPositionText(verifierAddress))"
                 )
             }
 
@@ -680,24 +782,17 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         let authEntries: [SorobanAuthorizationEntryXDR]
     }
 
-    /// Builds the deployer-source transaction, simulates it, and returns the
-    /// auth entries the host function asks for.
-    ///
-    /// Use of the deployer account matches the single-signer pipeline: the
-    /// deployer pays the fee in the no-relayer case and the relayer rebuilds
-    /// the envelope around the host function in the relayer case.
+    /// Simulates the host function from the placeholder source, as the
+    /// single-signer pipeline does, and returns the auth entries it asks for.
     private func runInitialSimulation(
-        hostFunction: HostFunctionXDR,
-        deployerAccountId: String
+        hostFunction: HostFunctionXDR
     ) async throws -> InitialSimulationResult {
-        let deployerAccount = try await fetchAccount(accountId: deployerAccountId)
-
         let initialOperation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
             auth: []
         )
         let initialTransaction = try buildTransaction(
-            sourceAccount: deployerAccount,
+            sourceAccount: try placeholderSourceAccount(),
             operations: [initialOperation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )
@@ -823,15 +918,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
                     allowCredentials: allowCredentials
                 )
             } catch let error as WebAuthnException {
-                // why: per-signer human numbering uses 1-based indices so a
-                // non-developer caller can correlate the prompt order with
-                // the failure message.
-                throw WebAuthnException.authenticationFailed(
-                    reason: "WebAuthn authentication failed for passkey signer " +
-                        "\(signerIndex + 1)/\(selectedSigners.count): " +
-                        (SmartAccountException.messageOf(error) ?? "unknown"),
-                    cause: error
-                )
+                throw error
             } catch {
                 throw WebAuthnException.authenticationFailed(
                     reason: "WebAuthn authentication failed for passkey signer " +
@@ -1063,13 +1150,17 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
         forceMethod: OZSubmissionMethod?
     ) async throws -> OZTransactionResult {
         try Task.checkCancellation()
-        let refreshedDeployerAccount = try await fetchAccount(accountId: deployer.accountId)
+        let sourceAccount = try await resimulationSourceAccount(
+            deployer: deployer,
+            forceMethod: forceMethod,
+            signedAuthEntries: signedAuthEntries
+        )
         let signedOperation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
             auth: signedAuthEntries
         )
         let signedTransaction = try buildTransaction(
-            sourceAccount: refreshedDeployerAccount,
+            sourceAccount: sourceAccount,
             operations: [signedOperation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )

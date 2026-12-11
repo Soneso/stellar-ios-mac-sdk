@@ -43,8 +43,9 @@ final class OZManagerSelectedSignersTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
-            webauthnVerifierAddress: validVerifierAddress
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
+            webauthnVerifierAddress: validVerifierAddress,
+            deployerKeypair: try KeyPair.generateRandomKeyPair()
         )
     }
 
@@ -687,6 +688,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
         XCTAssertTrue(result.success)
         XCTAssertEqual(recordingSubmitter.invocations.count, 1)
         let recorded = recordingSubmitter.invocations[0]
+        XCTAssertEqual(recorded.mutationIntent, .admin)
         XCTAssertEqual(recorded.selectedSigners.count, 3)
         XCTAssertEqual(recorded.selectedSigners, signers)
     }
@@ -717,6 +719,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
 
         XCTAssertEqual(recordingSubmitter.invocations.count, 1)
         let recorded = recordingSubmitter.invocations[0]
+        XCTAssertEqual(recorded.mutationIntent, .admin)
         XCTAssertEqual(recorded.selectedSigners.count, 2)
         guard case .passkey(let cid, let cidBytes, let keyData, _) = recorded.selectedSigners[0] else {
             return XCTFail("first signer must remain a passkey entry")
@@ -797,6 +800,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
 
         XCTAssertEqual(recordingSubmitter.invocations.count, 1)
         let recorded = recordingSubmitter.invocations[0]
+        XCTAssertEqual(recorded.mutationIntent, .admin)
         XCTAssertEqual(recorded.selectedSigners.count, 2)
         guard case .ed25519(let verifier, let key) = recorded.selectedSigners[1] else {
             return XCTFail("second signer must remain an Ed25519 entry")
@@ -830,6 +834,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
 
         XCTAssertEqual(recordingSubmitter.invocations.count, 1)
         let recorded = recordingSubmitter.invocations[0]
+        XCTAssertEqual(recorded.mutationIntent, .admin)
         XCTAssertEqual(recorded.selectedSigners.count, 1)
         guard case .ed25519(let verifier, let key) = recorded.selectedSigners[0] else {
             return XCTFail("signer must remain an Ed25519 entry after routing")
@@ -869,6 +874,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
 
         XCTAssertEqual(recordingSubmitter.invocations.count, 1)
         let recorded = recordingSubmitter.invocations[0]
+        XCTAssertEqual(recorded.mutationIntent, .admin)
         XCTAssertEqual(recorded.selectedSigners.count, 3)
 
         guard case .passkey(let cid, _, _, _) = recorded.selectedSigners[0] else {
@@ -919,6 +925,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
 
         XCTAssertEqual(recordingSubmitter.invocations.count, 1)
         let recorded = recordingSubmitter.invocations[0]
+        XCTAssertEqual(recorded.mutationIntent, .admin)
         XCTAssertEqual(recorded.selectedSigners.count, 1)
 
         guard case .passkey(_, _, _, let recordedTransports) = recorded.selectedSigners[0] else {
@@ -929,5 +936,681 @@ final class OZManagerSelectedSignersTests: XCTestCase {
             transports,
             "transports list must propagate verbatim through the routing hop"
         )
+    }
+
+    /// Every submitting manager method hands `resolveContextRuleIds` to the multi-signer submitter.
+    func test_submittingMethods_selectedSignersAndResolver_handTheCallbackToTheMultiSignerSubmitter() async throws {
+        let signer = try OZDelegatedSigner(address: validAccountAddress)
+        let rule = OZParsedContextRule(
+            id: 0,
+            contextType: .defaultRule,
+            name: "rule-0",
+            signers: [signer],
+            signerIds: [7],
+            policies: [validVerifierAddress],
+            policyIds: [9],
+            validUntil: nil
+        )
+        let parser = FixedRuleParser(rule: rule)
+        let entry = try OZPipelineFixtures.addressCredentialsAuthEntry(contractAddress: validContractId)
+        let selected = multiSigners
+        var passkeyPublicKey = Data(count: 65)
+        passkeyPublicKey[0] = 0x04
+        let publicKey = passkeyPublicKey
+
+        typealias Call = (MockOZSmartAccountKit, @escaping OZResolveContextRuleIds) async throws -> Void
+        let cases: [(name: String, call: Call)] = [
+            ("addPasskey", { kit, r in _ = try await kit.signerManager.addPasskey(contextRuleId: 0, publicKey: publicKey, credentialId: Data(count: 16), selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addDelegated", { kit, r in _ = try await kit.signerManager.addDelegated(contextRuleId: 0, address: self.validAccountAddress, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addEd25519", { kit, r in _ = try await kit.signerManager.addEd25519(contextRuleId: 0, verifierAddress: self.validVerifierAddress, publicKey: Data(repeating: 0x22, count: 32), selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removeSigner", { kit, r in _ = try await kit.signerManager.removeSigner(contextRuleId: 0, signerId: 1, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removeSignerBySigner", { kit, r in _ = try await kit.signerManager.removeSignerBySigner(contextRuleId: 0, signer: signer, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addSimpleThreshold", { kit, r in _ = try await kit.policyManager.addSimpleThreshold(contextRuleId: 0, policyAddress: self.validVerifierAddress, threshold: 1, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addWeightedThreshold", { kit, r in _ = try await kit.policyManager.addWeightedThreshold(contextRuleId: 0, policyAddress: self.validVerifierAddress, signerWeights: [OZSignerWeightEntry(signer: signer, weight: 1)], threshold: 1, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addSpendingLimit", { kit, r in _ = try await kit.policyManager.addSpendingLimit(contextRuleId: 0, policyAddress: self.validVerifierAddress, spendingLimit: "10", periodLedgers: 100, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removePolicy", { kit, r in _ = try await kit.policyManager.removePolicy(contextRuleId: 0, policyId: 1, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removePolicyByAddress", { kit, r in _ = try await kit.policyManager.removePolicyByAddress(contextRuleId: 0, policyAddress: self.validVerifierAddress, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addPolicy", { kit, r in _ = try await kit.policyManager.addPolicy(contextRuleId: 0, policyAddress: self.validVerifierAddress, installParams: .void, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("addContextRule", { kit, r in _ = try await self.contextRuleManager(for: kit).addContextRule(contextType: .defaultRule, name: "rule", signers: [signer], selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("updateName", { kit, r in _ = try await self.contextRuleManager(for: kit).updateName(id: 1, name: "rule", selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("updateValidUntil", { kit, r in _ = try await self.contextRuleManager(for: kit).updateValidUntil(id: 1, validUntil: 2000, selectedSigners: selected, resolveContextRuleIds: r) }),
+            ("removeContextRule", { kit, r in _ = try await self.contextRuleManager(for: kit).removeContextRule(id: 1, selectedSigners: selected, resolveContextRuleIds: r) })
+        ]
+
+        for testCase in cases {
+            let kit = try connectedKit(contextRuleParser: parser)
+            kit.policyManagerOverride = OZPolicyManager(kit: kit, contextRuleParser: parser)
+            let recordingSubmitter = MockOZMultiSignerManager(kit: kit)
+            kit.multiSignerManagerOverride = recordingSubmitter
+
+            do {
+                try await testCase.call(kit) { _, _ in [42] }
+            } catch {
+                XCTFail("\(testCase.name): \(error)")
+                continue
+            }
+            guard recordingSubmitter.invocations.count == 1,
+                  let resolver = recordingSubmitter.invocations[0].resolveContextRuleIds else {
+                XCTFail("\(testCase.name): the multi-signer submitter received no callback")
+                continue
+            }
+            XCTAssertEqual(
+                recordingSubmitter.invocations[0].mutationIntent,
+                .admin,
+                "\(testCase.name): manager submission must pass admin intent"
+            )
+            let ids = try await resolver(entry, 0)
+            XCTAssertEqual(ids, [UInt32(42)], "\(testCase.name): the multi-signer submitter must receive the callback")
+        }
+    }
+
+    // ========================================================================
+    // MARK: - Admin mutation intent across all manager submission paths
+    // ========================================================================
+
+    /// Converts an `invokeContract` host function into a matching smart-account
+    /// authorization entry whose root invocation equals that host function.
+    private func matchingRootEntry(for hostFunction: HostFunctionXDR) throws -> SorobanAuthorizationEntryXDR {
+        guard case .invokeContract(let invokeArgs) = hostFunction else {
+            throw SmartAccountValidationException.InvalidInput(message: "expected invokeContract host function")
+        }
+        let credentials = SorobanAddressCredentialsXDR(
+            address: try SCAddressXDR(contractId: validContractId),
+            nonce: 1,
+            signatureExpirationLedger: 0,
+            signature: .void
+        )
+        return SorobanAuthorizationEntryXDR(
+            credentials: .address(credentials),
+            rootInvocation: SorobanAuthorizedInvocationXDR(
+                function: .contractFn(invokeArgs),
+                subInvocations: []
+            )
+        )
+    }
+
+    /// Every submitting method of `OZSignerManager`, `OZPolicyManager` and
+    /// `OZContextRuleManager` passes `.admin` through both submission routes
+    /// (single-signer real pipeline and multi-signer real pipeline) so a
+    /// simulated root matching the built host function signs and submits.
+    func test_allSubmittingManagerMethods_passAdminIntent_onSingleAndMultiSignerPipelines() async throws {
+        let signer = try OZDelegatedSigner(address: validAccountAddress)
+        let rule = OZParsedContextRule(
+            id: 0,
+            contextType: .defaultRule,
+            name: "rule-0",
+            signers: [signer],
+            signerIds: [7],
+            policies: [validVerifierAddress],
+            policyIds: [9],
+            validUntil: nil
+        )
+        let parser = FixedRuleParser(rule: rule)
+        var passkeyPublicKey = Data(count: 65)
+        passkeyPublicKey[0] = 0x04
+        let publicKey = passkeyPublicKey
+        let passkeyCredId = Data(count: 16)
+        let ed25519Key = Data(repeating: 0x22, count: 32)
+        let registration = registrationResult(credentialId: Data("added".utf8))
+        let walletAddr = try SCAddressXDR(contractId: validContractId)
+
+        let simpleParams = try OZPolicyInstallParams.simpleThreshold(threshold: 1).toScVal()
+        let weightedParams = try OZPolicyInstallParams.weightedThreshold(
+            signerWeights: [OZSignerWeightEntry(signer: signer, weight: 1)],
+            threshold: 1
+        ).toScVal()
+        let spendingParams = try OZPolicyInstallParams.spendingLimit(
+            spendingLimit: try OZTransactionOperations.amountToBaseUnits("10", decimals: 7),
+            periodLedgers: 100
+        ).toScVal()
+
+        typealias SingleCall = (MockOZSmartAccountKit) async throws -> OZTransactionResult
+        typealias MultiCall = (MockOZSmartAccountKit, [OZSelectedSigner]) async throws -> OZTransactionResult
+
+        let cases: [(name: String, expectedHostFn: HostFunctionXDR, single: SingleCall, multi: MultiCall)] = [
+            (
+                "addPasskey",
+                try OZSignerManager.buildAddSignerFunction(
+                    contractId: validContractId,
+                    contextRuleId: 0,
+                    signer: try OZExternalSigner.webAuthn(verifierAddress: validVerifierAddress, publicKey: publicKey, credentialId: passkeyCredId)
+                ),
+                { kit in try await kit.signerManager.addPasskey(contextRuleId: 0, publicKey: publicKey, credentialId: passkeyCredId, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.signerManager.addPasskey(contextRuleId: 0, publicKey: publicKey, credentialId: passkeyCredId, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "addDelegated",
+                try OZSignerManager.buildAddSignerFunction(
+                    contractId: validContractId,
+                    contextRuleId: 0,
+                    signer: signer
+                ),
+                { kit in try await kit.signerManager.addDelegated(contextRuleId: 0, address: self.validAccountAddress, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.signerManager.addDelegated(contextRuleId: 0, address: self.validAccountAddress, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "addEd25519",
+                try OZSignerManager.buildAddSignerFunction(
+                    contractId: validContractId,
+                    contextRuleId: 0,
+                    signer: try OZExternalSigner.ed25519(verifierAddress: validVerifierAddress, publicKey: ed25519Key)
+                ),
+                { kit in try await kit.signerManager.addEd25519(contextRuleId: 0, verifierAddress: self.validVerifierAddress, publicKey: ed25519Key, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.signerManager.addEd25519(contextRuleId: 0, verifierAddress: self.validVerifierAddress, publicKey: ed25519Key, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "addNewPasskeySigner",
+                try OZSignerManager.buildAddSignerFunction(
+                    contractId: validContractId,
+                    contextRuleId: 0,
+                    signer: try OZExternalSigner.webAuthn(verifierAddress: validVerifierAddress, publicKey: registration.publicKey, credentialId: registration.credentialId)
+                ),
+                { kit in try await kit.signerManager.addNewPasskeySigner(contextRuleId: 0, userName: "alice", resolveContextRuleIds: { _, _ in [0] }).transactionResult },
+                { kit, s in try await kit.signerManager.addNewPasskeySigner(contextRuleId: 0, userName: "alice", selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }).transactionResult }
+            ),
+            (
+                "removeSigner",
+                try OZSignerManager.buildRemoveSignerFunction(contractId: validContractId, contextRuleId: 0, signerId: 1),
+                { kit in try await kit.signerManager.removeSigner(contextRuleId: 0, signerId: 1, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.signerManager.removeSigner(contextRuleId: 0, signerId: 1, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "removeSignerBySigner",
+                try OZSignerManager.buildRemoveSignerFunction(contractId: validContractId, contextRuleId: 0, signerId: 7),
+                { kit in try await kit.signerManager.removeSignerBySigner(contextRuleId: 0, signer: signer, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.signerManager.removeSignerBySigner(contextRuleId: 0, signer: signer, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "addPolicy",
+                try OZPolicyManager.buildAddPolicyFunction(contractId: validContractId, contextRuleId: 0, policyAddress: validVerifierAddress, installParams: .void),
+                { kit in try await kit.policyManager.addPolicy(contextRuleId: 0, policyAddress: self.validVerifierAddress, installParams: .void, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.policyManager.addPolicy(contextRuleId: 0, policyAddress: self.validVerifierAddress, installParams: .void, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "addSimpleThreshold",
+                try OZPolicyManager.buildAddPolicyFunction(contractId: validContractId, contextRuleId: 0, policyAddress: validVerifierAddress, installParams: simpleParams),
+                { kit in try await kit.policyManager.addSimpleThreshold(contextRuleId: 0, policyAddress: self.validVerifierAddress, threshold: 1, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.policyManager.addSimpleThreshold(contextRuleId: 0, policyAddress: self.validVerifierAddress, threshold: 1, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "addWeightedThreshold",
+                try OZPolicyManager.buildAddPolicyFunction(contractId: validContractId, contextRuleId: 0, policyAddress: validVerifierAddress, installParams: weightedParams),
+                { kit in try await kit.policyManager.addWeightedThreshold(contextRuleId: 0, policyAddress: self.validVerifierAddress, signerWeights: [OZSignerWeightEntry(signer: signer, weight: 1)], threshold: 1, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.policyManager.addWeightedThreshold(contextRuleId: 0, policyAddress: self.validVerifierAddress, signerWeights: [OZSignerWeightEntry(signer: signer, weight: 1)], threshold: 1, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "addSpendingLimit",
+                try OZPolicyManager.buildAddPolicyFunction(contractId: validContractId, contextRuleId: 0, policyAddress: validVerifierAddress, installParams: spendingParams),
+                { kit in try await kit.policyManager.addSpendingLimit(contextRuleId: 0, policyAddress: self.validVerifierAddress, spendingLimit: "10", periodLedgers: 100, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.policyManager.addSpendingLimit(contextRuleId: 0, policyAddress: self.validVerifierAddress, spendingLimit: "10", periodLedgers: 100, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "removePolicy",
+                try OZPolicyManager.buildRemovePolicyFunction(contractId: validContractId, contextRuleId: 0, policyId: 1),
+                { kit in try await kit.policyManager.removePolicy(contextRuleId: 0, policyId: 1, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.policyManager.removePolicy(contextRuleId: 0, policyId: 1, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "removePolicyByAddress",
+                try OZPolicyManager.buildRemovePolicyFunction(contractId: validContractId, contextRuleId: 0, policyId: 9),
+                { kit in try await kit.policyManager.removePolicyByAddress(contextRuleId: 0, policyAddress: self.validVerifierAddress, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await kit.policyManager.removePolicyByAddress(contextRuleId: 0, policyAddress: self.validVerifierAddress, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "addContextRule",
+                .invokeContract(InvokeContractArgsXDR(
+                    contractAddress: walletAddr,
+                    functionName: "add_context_rule",
+                    args: [
+                        try OZContextRuleType.defaultRule.toScVal(),
+                        .string("rule"),
+                        .void,
+                        .vec([try signer.toScVal()]),
+                        try OZPolicyManager.policiesToScVal([:])
+                    ]
+                )),
+                { kit in try await self.contextRuleManager(for: kit).addContextRule(contextType: .defaultRule, name: "rule", signers: [signer], resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await self.contextRuleManager(for: kit).addContextRule(contextType: .defaultRule, name: "rule", signers: [signer], selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "updateName",
+                .invokeContract(InvokeContractArgsXDR(
+                    contractAddress: walletAddr,
+                    functionName: "update_context_rule_name",
+                    args: [.u32(1), .string("rule")]
+                )),
+                { kit in try await self.contextRuleManager(for: kit).updateName(id: 1, name: "rule", resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await self.contextRuleManager(for: kit).updateName(id: 1, name: "rule", selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "updateValidUntil",
+                .invokeContract(InvokeContractArgsXDR(
+                    contractAddress: walletAddr,
+                    functionName: "update_context_rule_valid_until",
+                    args: [.u32(1), .u32(2000)]
+                )),
+                { kit in try await self.contextRuleManager(for: kit).updateValidUntil(id: 1, validUntil: 2000, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await self.contextRuleManager(for: kit).updateValidUntil(id: 1, validUntil: 2000, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            ),
+            (
+                "removeContextRule",
+                .invokeContract(InvokeContractArgsXDR(
+                    contractAddress: walletAddr,
+                    functionName: "remove_context_rule",
+                    args: [.u32(1)]
+                )),
+                { kit in try await self.contextRuleManager(for: kit).removeContextRule(id: 1, resolveContextRuleIds: { _, _ in [0] }) },
+                { kit, s in try await self.contextRuleManager(for: kit).removeContextRule(id: 1, selectedSigners: s, resolveContextRuleIds: { _, _ in [0] }) }
+            )
+        ]
+
+        let connectedCredId = "aGVsbG8tc21hcnQtYWNjb3VudA"
+        let connectedCredBytes = try Data(base64URLEncoded: connectedCredId)
+        // Adding needs the approval of the connected wallet; it reads its rule before the
+        // registration and after the outcome.
+        let approval = OZStoredCredential(
+            credentialId: connectedCredId, publicKey: publicKey, contractId: validContractId,
+            deploymentStatus: .deployed, birthWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a")
+
+        for testCase in cases {
+            let rootEntry = try matchingRootEntry(for: testCase.expectedHostFn)
+
+            // Route 1: single-signer real pipeline (no selectedSigners).
+            do {
+                let script = MockSorobanServerScript()
+                MockSorobanServer.activate(script: script)
+                defer {
+                    MockSorobanServer.deactivate()
+                    MockURLProtocol.reset()
+                }
+                let deployer = try KeyPair.generateRandomKeyPair()
+                let provider = RecordingWebAuthnProvider()
+                let storage = OZInMemoryStorageAdapter()
+                try await storage.save(credential: approval)
+                let config = try OZSmartAccountConfig(
+                    rpcUrl: "https://mock-rpc.invalid/rpc",
+                    networkPassphrase: Network.testnet.passphrase,
+                    accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
+                    webauthnVerifierAddress: validVerifierAddress,
+                    deployerKeypair: deployer,
+                    webauthnProvider: provider,
+                    storage: storage
+                )
+                let kit = MockOZSmartAccountKit(config: config, sorobanServer: MockSorobanServer.makeMockedSorobanServer())
+                kit.configuredDeployer = deployer
+                kit.setConnectedState(credentialId: connectedCredId, contractId: validContractId)
+                kit.signerManagerOverride = OZSignerManager(kit: kit, contextRuleParser: parser)
+                kit.policyManagerOverride = OZPolicyManager(kit: kit, contextRuleParser: parser)
+
+                let adds = testCase.name == "addNewPasskeySigner"
+                if adds {
+                    provider.enqueueRegister(registration)
+                    (kit.contextRuleManagerProtocol as? StubContextRuleManager)?.parseContextRuleResult = rule
+                    script.enqueueSimulate(resultXdr: SCValXDR.void.xdrEncoded)
+                }
+                provider.enqueueAuthenticate(RecordingWebAuthnFixtures.authenticationResult(credentialId: connectedCredBytes))
+                script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
+                script.enqueueSimulate(authEntries: [rootEntry])
+                try script.setWalletInstanceResponse(contractId: validContractId, latestLedger: 1000)
+                script.enqueueSimulate(authEntries: [], minResourceFee: 200)
+                if adds { script.enqueueSimulate(resultXdr: SCValXDR.void.xdrEncoded) }
+                script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "single-\(testCase.name)")
+                script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1001)
+
+                let result = try await testCase.single(kit)
+                XCTAssertTrue(result.success, "\(testCase.name) single-signer must succeed, got: \(result.error ?? "nil")")
+                XCTAssertEqual(provider.authenticateCalls.count, 1, "\(testCase.name) single-signer must sign once")
+                XCTAssertEqual(script.sendCallCount, 1, "\(testCase.name) single-signer must submit once")
+            }
+
+            // Route 2: multi-signer real pipeline (with selectedSigners).
+            do {
+                let script = MockSorobanServerScript()
+                MockSorobanServer.activate(script: script)
+                defer {
+                    MockSorobanServer.deactivate()
+                    MockURLProtocol.reset()
+                }
+                let deployer = try KeyPair.generateRandomKeyPair()
+                let provider = RecordingWebAuthnProvider()
+                let ed25519Adapter = try OZRecordingEd25519Adapter()
+                let storage = OZInMemoryStorageAdapter()
+                try await storage.save(credential: approval)
+                let config = try OZSmartAccountConfig(
+                    rpcUrl: "https://mock-rpc.invalid/rpc",
+                    networkPassphrase: Network.testnet.passphrase,
+                    accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
+                    webauthnVerifierAddress: validVerifierAddress,
+                    deployerKeypair: deployer,
+                    webauthnProvider: provider,
+                    storage: storage
+                )
+                let kit = MockOZSmartAccountKit(config: config, sorobanServer: MockSorobanServer.makeMockedSorobanServer())
+                kit.configuredDeployer = deployer
+                kit.setConnectedState(credentialId: connectedCredId, contractId: validContractId)
+                kit.externalSignersOverride = OZExternalSignerManager(
+                    networkPassphrase: Network.testnet.passphrase,
+                    ed25519Adapter: ed25519Adapter
+                )
+                kit.signerManagerOverride = OZSignerManager(kit: kit, contextRuleParser: parser)
+                kit.policyManagerOverride = OZPolicyManager(kit: kit, contextRuleParser: parser)
+
+                let adds = testCase.name == "addNewPasskeySigner"
+                if adds {
+                    provider.enqueueRegister(registration)
+                    (kit.contextRuleManagerProtocol as? StubContextRuleManager)?.parseContextRuleResult = rule
+                    script.enqueueSimulate(resultXdr: SCValXDR.void.xdrEncoded)
+                }
+                script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
+                script.enqueueSimulate(authEntries: [rootEntry])
+                try script.setWalletInstanceResponse(contractId: validContractId, latestLedger: 1000)
+                script.enqueueSimulate(authEntries: [], minResourceFee: 200)
+                if adds { script.enqueueSimulate(resultXdr: SCValXDR.void.xdrEncoded) }
+                script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "multi-\(testCase.name)")
+                script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1001)
+
+                let selected: [OZSelectedSigner] = [
+                    .ed25519(verifierAddress: validVerifierAddress, publicKey: ed25519Adapter.publicKey)
+                ]
+                let result = try await testCase.multi(kit, selected)
+                XCTAssertTrue(result.success, "\(testCase.name) multi-signer must succeed, got: \(result.error ?? "nil")")
+                XCTAssertEqual(ed25519Adapter.digests.count, 1, "\(testCase.name) multi-signer must sign once")
+                XCTAssertEqual(script.sendCallCount, 1, "\(testCase.name) multi-signer must submit once")
+            }
+        }
+    }
+
+    // MARK: - Shared deployer on the RPC route
+
+    /// A connected kit with `deployerKeypair` and `deployerSigner`, by default the shared default
+    /// deployer, a recording passkey provider and, when `relayer` is set, a relayer client; every
+    /// request counts in `requests` and fails.
+    private func sharedDeployerKit(
+        relayer: Bool,
+        requests: LockedBox<Int>,
+        deployerKeypair: KeyPair? = nil,
+        deployerSigner: OZDeployerSigner? = nil
+    ) async throws -> (kit: MockOZSmartAccountKit, provider: RecordingWebAuthnProvider) {
+        MockURLProtocol.requestHandler = { _ in
+            requests.modify { $0 += 1 }
+            return .failure(MockURLProtocol.timeoutError)
+        }
+        let provider = RecordingWebAuthnProvider()
+        let config = try OZSmartAccountConfig(
+            rpcUrl: "https://mock-rpc.invalid/rpc",
+            networkPassphrase: Network.testnet.passphrase,
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
+            webauthnVerifierAddress: validVerifierAddress,
+            deployerKeypair: deployerKeypair,
+            deployerSigner: deployerSigner,
+            webauthnProvider: provider
+        )
+        let sessionConfiguration = URLSessionConfiguration.ephemeral
+        sessionConfiguration.protocolClasses = [MockURLProtocol.self]
+        let relayerClient = relayer
+            ? try OZRelayerClient(relayerUrl: "https://relayer.example.com", urlSession: URLSession(configuration: sessionConfiguration))
+            : nil
+        let kit = MockOZSmartAccountKit(config: config, sorobanServer: MockSorobanServer.makeMockedSorobanServer(), relayerClient: relayerClient)
+        kit.setConnectedState(credentialId: "Y3JlZA", contractId: validContractId)
+        // Adding a passkey needs this device's approval of the connected wallet.
+        try await kit.storage.save(credential: OZStoredCredential(
+            credentialId: "Y3JlZA", publicKey: generatorPointPublicKey(), contractId: validContractId,
+            deploymentStatus: .deployed, birthWasmHash: config.accountWasmHash))
+        return (kit, provider)
+    }
+
+    private var sharedDeployerToken: String { "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC" }
+
+    private var sharedDeployerPasskey: OZSelectedSigner {
+        .passkey(credentialId: "cred", credentialIdBytes: Data([1]), keyData: Data([4] + Array(repeating: UInt8(1), count: 64)))
+    }
+
+    /// On every route where the deployer would source the envelope, each submitting entry point
+    /// refuses a sign-only deployer (the shared default, a `deployerSigner`, a keypair without a
+    /// secret key) before any passkey prompt and any request.
+    func test_signOnlyDeployerOnTheRpcRoute_everySubmittingEntryPointRefusesBeforeAnyPromptOrRequest() async throws {
+        let requests = LockedBox(0)
+        defer { MockURLProtocol.reset() }
+        let shared = try await OZSmartAccountConfig.createDefaultDeployer()
+        let signer = OZRecordingDeployerSigner(keyPair: try KeyPair.generateRandomKeyPair())
+        let publicOnly = try KeyPair(accountId: try KeyPair.generateRandomKeyPair().accountId)
+        let deployers: [(keypair: KeyPair?, signer: OZDeployerSigner?, name: String)] = [
+            (nil, nil, "the shared default deployer \(shared.accountId)"),
+            (nil, signer, "the `deployerSigner` deployer \(signer.address)"),
+            (publicOnly, nil, "the deployer \(publicOnly.accountId) without a secret key")]
+        let token = sharedDeployerToken
+        let account = validAccountAddress
+        let passkey = sharedDeployerPasskey
+        let delegated = try OZDelegatedSigner(address: account)
+        let routes: [(name: String, forceMethod: OZSubmissionMethod?, relayer: Bool)] = [
+            ("forced RPC", .rpc, true),
+            ("no relayer", nil, false),
+            ("forced relayer without a relayer", .relayer, false)
+        ]
+        for deployer in deployers {
+            let expected = OZPipelineFixtures.signOnlyDeployerRefusal(deployer.name)
+            for route in routes {
+                let (kit, provider) = try await sharedDeployerKit(relayer: route.relayer, requests: requests,
+                                                            deployerKeypair: deployer.keypair, deployerSigner: deployer.signer)
+                let txOps = OZTransactionOperations(kit: kit)
+                let multi = OZMultiSignerManager(kit: kit)
+                let rules = OZContextRuleManager(kit: kit)
+                let signers = OZSignerManager(kit: kit, contextRuleParser: rules)
+                let policies = OZPolicyManager(kit: kit, contextRuleParser: rules)
+                let method = route.forceMethod
+                let hostFunction = HostFunctionXDR.invokeContract(
+                    InvokeContractArgsXDR(contractAddress: try SCAddressXDR(contractId: token), functionName: "noop", args: []))
+                let rows: [(String, () async throws -> Void)] = [
+                    ("transfer", { _ = try await txOps.transfer(tokenContract: token, recipient: account, amount: "1", decimals: 7, forceMethod: method) }),
+                    ("transfer without decimals", { _ = try await txOps.transfer(tokenContract: token, recipient: account, amount: "1", forceMethod: method) }),
+                    ("contractCall", { _ = try await txOps.contractCall(target: token, targetFn: "noop", forceMethod: method) }),
+                    ("adminContractCall", { _ = try await txOps.adminContractCall(target: token, targetFn: "noop", forceMethod: method) }),
+                    ("executeAndSubmit", { _ = try await txOps.executeAndSubmit(target: token, targetFn: "noop", forceMethod: method) }),
+                    ("submit", { _ = try await txOps.submit(hostFunction: hostFunction, auth: [], forceMethod: method) }),
+                    ("multiSignerTransfer", { _ = try await multi.multiSignerTransfer(tokenContract: token, recipient: account, amount: "1", decimals: 7, selectedSigners: [passkey], forceMethod: method) }),
+                    ("multiSignerTransfer without decimals", { _ = try await multi.multiSignerTransfer(tokenContract: token, recipient: account, amount: "1", selectedSigners: [passkey], forceMethod: method) }),
+                    ("multiSignerContractCall", { _ = try await multi.multiSignerContractCall(target: token, targetFn: "noop", selectedSigners: [passkey], forceMethod: method) }),
+                    ("multiSignerAdminContractCall", { _ = try await multi.multiSignerAdminContractCall(target: token, targetFn: "noop", selectedSigners: [passkey], forceMethod: method) }),
+                    ("multiSignerExecuteAndSubmit", { _ = try await multi.multiSignerExecuteAndSubmit(target: token, targetFn: "noop", selectedSigners: [passkey], forceMethod: method) }),
+                    ("submitWithMultipleSigners", { _ = try await multi.submitWithMultipleSigners(hostFunction: hostFunction, selectedSigners: [passkey], forceMethod: method) }),
+                    ("addNewPasskeySigner", { _ = try await signers.addNewPasskeySigner(contextRuleId: 0, userName: "erin", forceMethod: method) }),
+                    ("addPasskey", { _ = try await signers.addPasskey(contextRuleId: 0, publicKey: Data([4] + Array(repeating: UInt8(2), count: 64)), credentialId: Data([2]), forceMethod: method) }),
+                    ("addDelegated", { _ = try await signers.addDelegated(contextRuleId: 0, address: account, forceMethod: method) }),
+                    ("addDelegated with selected signers", { _ = try await signers.addDelegated(contextRuleId: 0, address: account, selectedSigners: [passkey], forceMethod: method) }),
+                    ("addEd25519", { _ = try await signers.addEd25519(contextRuleId: 0, verifierAddress: token, publicKey: Data(repeating: 3, count: 32), forceMethod: method) }),
+                    ("removeSigner", { _ = try await signers.removeSigner(contextRuleId: 0, signerId: 1, forceMethod: method) }),
+                    ("removeSignerBySigner", { _ = try await signers.removeSignerBySigner(contextRuleId: 0, signer: delegated, forceMethod: method) }),
+                    ("addSimpleThreshold", { _ = try await policies.addSimpleThreshold(contextRuleId: 0, policyAddress: token, threshold: 1, forceMethod: method) }),
+                    ("addWeightedThreshold", { _ = try await policies.addWeightedThreshold(contextRuleId: 0, policyAddress: token,
+                        signerWeights: [OZSignerWeightEntry(signer: delegated, weight: 1)], threshold: 1, forceMethod: method) }),
+                    ("addSpendingLimit", { _ = try await policies.addSpendingLimit(contextRuleId: 0, policyAddress: token, spendingLimit: "1", periodLedgers: 1, forceMethod: method) }),
+                    ("addPolicy", { _ = try await policies.addPolicy(contextRuleId: 0, policyAddress: token, installParams: .void, forceMethod: method) }),
+                    ("removePolicy", { _ = try await policies.removePolicy(contextRuleId: 0, policyId: 1, forceMethod: method) }),
+                    ("removePolicyByAddress", { _ = try await policies.removePolicyByAddress(contextRuleId: 0, policyAddress: token, forceMethod: method) }),
+                    ("addContextRule", { _ = try await rules.addContextRule(contextType: .defaultRule, name: "rule", signers: [delegated], forceMethod: method) }),
+                    ("updateName", { _ = try await rules.updateName(id: 0, name: "renamed", forceMethod: method) }),
+                    ("updateValidUntil", { _ = try await rules.updateValidUntil(id: 0, validUntil: nil, forceMethod: method) }),
+                    ("removeContextRule", { _ = try await rules.removeContextRule(id: 0, forceMethod: method) })
+                ]
+                for (name, call) in rows {
+                    let label = "\(route.name), \(name)"
+                    do {
+                        try await call()
+                        XCTFail("\(label): expected SmartAccountTransactionException.SubmissionFailed")
+                    } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                        XCTAssertEqual(error.code.code, 5003, label)
+                        XCTAssertEqual(error.message, expected, label)
+                    } catch {
+                        XCTFail("\(label): expected SmartAccountTransactionException.SubmissionFailed, got \(error)")
+                    }
+                }
+                XCTAssertEqual(provider.registerCalls.count, 0, route.name)
+                XCTAssertEqual(provider.authenticateCalls.count, 0, route.name)
+            }
+        }
+        XCTAssertEqual(requests.get(), 0)
+        XCTAssertTrue(signer.calls.isEmpty)
+    }
+
+    /// The local input checks of every entry point with an early shared deployer refusal run
+    /// before that refusal: amount and token of the transfers, with and without explicit
+    /// decimals, and the selected signers.
+    func test_sharedDeployerOnTheRpcRoute_inputErrorsComeBeforeTheRefusal() async throws {
+        let requests = LockedBox(0)
+        defer { MockURLProtocol.reset() }
+        let (kit, provider) = try await sharedDeployerKit(relayer: false, requests: requests)
+        let txOps = OZTransactionOperations(kit: kit)
+        let multi = OZMultiSignerManager(kit: kit)
+        let rules = OZContextRuleManager(kit: kit)
+        let signers = OZSignerManager(kit: kit, contextRuleParser: rules)
+        let policies = OZPolicyManager(kit: kit, contextRuleParser: rules)
+        let token = sharedDeployerToken
+        let account = validAccountAddress
+        let passkey = sharedDeployerPasskey
+        let delegated = try OZDelegatedSigner(address: account)
+        let isInvalidAmount: (Error) -> Bool = { $0 is SmartAccountValidationException.InvalidAmount }
+        let isInvalidAddress: (Error) -> Bool = { $0 is SmartAccountValidationException.InvalidAddress }
+        let isInvalidInput: (Error) -> Bool = { $0 is SmartAccountValidationException.InvalidInput }
+        var rows: [(String, (Error) -> Bool, () async throws -> Void)] = []
+        for decimals in [7, nil] as [Int?] {
+            let suffix = "decimals \(String(describing: decimals))"
+            rows += [
+                ("transfer, zero amount, \(suffix)", isInvalidAmount, { _ = try await txOps.transfer(tokenContract: token, recipient: account, amount: "0", decimals: decimals) }),
+                ("transfer, malformed token, \(suffix)", isInvalidAddress, { _ = try await txOps.transfer(tokenContract: "not-a-contract", recipient: account, amount: "1", decimals: decimals) }),
+                ("multiSignerTransfer, zero amount, \(suffix)", isInvalidAmount, { _ = try await multi.multiSignerTransfer(tokenContract: token, recipient: account,
+                    amount: "0", decimals: decimals, selectedSigners: [passkey]) }),
+                ("multiSignerTransfer, malformed token, \(suffix)", isInvalidAddress, { _ = try await multi.multiSignerTransfer(tokenContract: "not-a-contract", recipient: account,
+                    amount: "1", decimals: decimals, selectedSigners: [passkey]) })
+            ]
+        }
+        let invalidSigners: [(String, OZSelectedSigner)] = [
+            ("passkey without keyData", .passkey(credentialId: "cred", credentialIdBytes: Data([1]), keyData: nil)),
+            ("Ed25519 with a malformed verifier", .ed25519(verifierAddress: "not-a-contract", publicKey: Data(repeating: 3, count: 32)))
+        ]
+        for (signerName, signer) in invalidSigners {
+            for decimals in [7, nil] as [Int?] {
+                rows.append(("multiSignerTransfer, \(signerName), decimals \(String(describing: decimals))", isInvalidInput, {
+                    _ = try await multi.multiSignerTransfer(tokenContract: token, recipient: account, amount: "1", decimals: decimals, selectedSigners: [signer]) }))
+            }
+            rows += [
+                ("multiSignerContractCall, \(signerName)", isInvalidInput, { _ = try await multi.multiSignerContractCall(target: token, targetFn: "noop", selectedSigners: [signer]) }),
+                ("addNewPasskeySigner, \(signerName)", isInvalidInput, { _ = try await signers.addNewPasskeySigner(contextRuleId: 0, userName: "erin", selectedSigners: [signer]) }),
+                ("removeSignerBySigner, \(signerName)", isInvalidInput, { _ = try await signers.removeSignerBySigner(contextRuleId: 0, signer: delegated, selectedSigners: [signer]) }),
+                ("removePolicyByAddress, \(signerName)", isInvalidInput, { _ = try await policies.removePolicyByAddress(contextRuleId: 0, policyAddress: token, selectedSigners: [signer]) })
+            ]
+        }
+        for (label, isExpected, call) in rows {
+            do {
+                try await call()
+                XCTFail("\(label): expected a validation error")
+            } catch where isExpected(error) {
+                // expected: the input check runs first
+            } catch {
+                XCTFail("\(label): expected a validation error, got \(error)")
+            }
+        }
+        XCTAssertEqual(provider.registerCalls.count, 0)
+        XCTAssertEqual(provider.authenticateCalls.count, 0)
+        XCTAssertEqual(requests.get(), 0)
+    }
+
+    /// On a headless connection the entry points without selected signers throw the headless
+    /// error before the early shared deployer refusal, and on the relayer route before any
+    /// request or prompt.
+    func test_headlessConnection_entryPointsWithoutSelectedSigners_throwTheHeadlessErrorFirst() async throws {
+        let requests = LockedBox(0)
+        defer { MockURLProtocol.reset() }
+        let token = sharedDeployerToken
+        let account = validAccountAddress
+        let delegated = try OZDelegatedSigner(address: account)
+        let routes: [(name: String, forceMethod: OZSubmissionMethod?, relayer: Bool)] = [
+            ("forced RPC", .rpc, true),
+            ("no relayer", nil, false),
+            ("forced relayer without a relayer", .relayer, false),
+            ("relayer", nil, true)
+        ]
+        for route in routes {
+            let (kit, provider) = try await sharedDeployerKit(relayer: route.relayer, requests: requests)
+            kit.setConnectedState(credentialId: nil, contractId: validContractId)
+            let rules = OZContextRuleManager(kit: kit)
+            let txOps = OZTransactionOperations(kit: kit)
+            let signers = OZSignerManager(kit: kit, contextRuleParser: rules)
+            let policies = OZPolicyManager(kit: kit, contextRuleParser: rules)
+            let method = route.forceMethod
+            let rows: [(String, () async throws -> Void)] = [
+                ("transfer without decimals", { _ = try await txOps.transfer(tokenContract: token, recipient: account, amount: "1", forceMethod: method) }),
+                ("removeSignerBySigner", { _ = try await signers.removeSignerBySigner(contextRuleId: 0, signer: delegated, forceMethod: method) }),
+                ("removePolicyByAddress", { _ = try await policies.removePolicyByAddress(contextRuleId: 0, policyAddress: token, forceMethod: method) })
+            ]
+            for (name, call) in rows {
+                await assertInvalidInput(OZPipelineFixtures.headlessConnectionMessage) {
+                    try await call()
+                }
+                XCTAssertEqual(requests.get(), 0, "\(route.name), \(name)")
+            }
+            XCTAssertEqual(provider.registerCalls.count, 0, route.name)
+            XCTAssertEqual(provider.authenticateCalls.count, 0, route.name)
+        }
+    }
+
+    /// A caller cancellation inside a wallet adapter's `canSignFor` stays a cancellation when the
+    /// selected signers are validated before the early refusal, as it does in the pipeline.
+    func test_sharedDeployerOnTheRpcRoute_cancellationInTheEarlySignerValidation_endsAsCancellation() async throws {
+        let requests = LockedBox(0)
+        defer { MockURLProtocol.reset() }
+        let (kit, provider) = try await sharedDeployerKit(relayer: false, requests: requests)
+        kit.externalSignersOverride = OZExternalSignerManager(
+            networkPassphrase: Network.testnet.passphrase,
+            walletAdapter: CancellingWalletAdapter(),
+            ed25519Adapter: nil
+        )
+        let rules = OZContextRuleManager(kit: kit)
+        let multi = OZMultiSignerManager(kit: kit)
+        let signers = OZSignerManager(kit: kit, contextRuleParser: rules)
+        let policies = OZPolicyManager(kit: kit, contextRuleParser: rules)
+        let token = sharedDeployerToken
+        let account = validAccountAddress
+        let delegated = try OZDelegatedSigner(address: account)
+        let wallet: [OZSelectedSigner] = [.wallet(accountId: account)]
+        await assertCancelledCalls([
+            ("multiSignerContractCall", { _ = try await multi.multiSignerContractCall(target: token, targetFn: "noop", selectedSigners: wallet) }),
+            ("multiSignerTransfer without decimals", { _ = try await multi.multiSignerTransfer(tokenContract: token, recipient: account, amount: "1", selectedSigners: wallet) }),
+            ("addNewPasskeySigner", { _ = try await signers.addNewPasskeySigner(contextRuleId: 0, userName: "erin", selectedSigners: wallet) }),
+            ("removeSignerBySigner", { _ = try await signers.removeSignerBySigner(contextRuleId: 0, signer: delegated, selectedSigners: wallet) }),
+            ("removePolicyByAddress", { _ = try await policies.removePolicyByAddress(contextRuleId: 0, policyAddress: token, selectedSigners: wallet) })
+        ])
+        XCTAssertEqual(provider.registerCalls.count, 0)
+        XCTAssertEqual(requests.get(), 0)
+    }
+}
+
+/// Parser stub that returns one fixed rule for every lookup.
+private final class FixedRuleParser: OZContextRuleParser {
+    private let rule: OZParsedContextRule
+
+    init(rule: OZParsedContextRule) {
+        self.rule = rule
+    }
+
+    func getContextRule(contextRuleId: UInt32) async throws -> SCValXDR {
+        SCValXDR.void
+    }
+
+    func parseContextRule(_ scVal: SCValXDR) throws -> OZParsedContextRule {
+        rule
+    }
+}
+
+/// A wallet adapter that cancels the calling task when asked whether it can sign.
+private final class CancellingWalletAdapter: OZExternalWalletAdapter, @unchecked Sendable {
+    func canSignFor(address: String) -> Bool {
+        cancelCurrentTask()
+        return false
+    }
+    func connect() async throws -> OZConnectedWallet? { return nil }
+    func disconnect() async throws {}
+    func getConnectedWallets() -> [OZConnectedWallet] { return [] }
+    func signAuthEntry(preimageXdr: String, options: OZSignAuthEntryOptions?) async throws -> OZSignAuthEntryResult {
+        throw CancellationError()
     }
 }

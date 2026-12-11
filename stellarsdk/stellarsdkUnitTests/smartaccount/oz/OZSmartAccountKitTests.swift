@@ -74,11 +74,51 @@ private final class TestHolder<Element>: @unchecked Sendable {
 
 final class OZSmartAccountKitTests: XCTestCase {
 
+    func test_cancellationBoundary_table() async throws {
+        let backing = OZInMemoryStorageAdapter()
+        let storage = ObservingSessionStorageAdapter(backing: backing)
+        storage.onOperation = { _ in cancelCurrentTask() }
+        let kit = OZSmartAccountKit.create(config: try makeConfig(storage: storage))
+        _ = try await kit.getDeployer() // Exercise the cached fast path below.
+        let events = TestRecorder<OZSmartAccountEvent>()
+        _ = kit.events.addListener { events.append($0) }
+        kit.setConnectedState(credentialId: testCredentialId, contractId: testContractId)
+        await assertCancelledCalls([
+            ("disconnect", { try await kit.disconnect() }),
+            ("getDeployer", { cancelCurrentTask(); _ = try await kit.getDeployer() })
+        ])
+        XCTAssertFalse(kit.isConnected, "The disconnect already started before storage cancelled it")
+        XCTAssertEqual(events.count, 1, "A completed disconnect keeps its event")
+        await kit.close()
+    }
+
+    func test_disconnect_cancelledOnEntry_keepsConnectionAndSession() async throws {
+        let backing = OZInMemoryStorageAdapter()
+        let storage = ObservingSessionStorageAdapter(backing: backing)
+        let clears = TestCounter()
+        storage.onOperation = { if $0 == "clearSession" { clears.increment() } }
+        let kit = OZSmartAccountKit.create(config: try makeConfig(storage: storage))
+        kit.setConnectedState(credentialId: testCredentialId, contractId: testContractId)
+        let session = OZStoredSession(credentialId: testCredentialId, contractId: testContractId,
+                                      connectedAt: 0, expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 60_000)
+        try await backing.saveSession(session)
+        let events = TestRecorder<OZSmartAccountEvent>()
+        _ = kit.events.addListener { events.append($0) }
+        await assertCancelledCalls([("disconnect", { try await kit.disconnect() })], onEntry: true)
+        XCTAssertEqual(clears.value, 0)
+        XCTAssertEqual(kit.contractId, testContractId)
+        let stored = try await backing.getSession()
+        XCTAssertEqual(stored, session)
+        XCTAssertEqual(events.count, 0)
+        await kit.close()
+    }
+
+
     // MARK: - Test fixtures
 
     private let validRpcUrl = "https://soroban-testnet.stellar.org"
     private let validPassphrase = Network.testnet.passphrase
-    private let validWasmHash = "a" + String(repeating: "0", count: 63)
+    private let validWasmHash = "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a"
     private let validVerifier = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
     private let testCredentialId = "test-credential-id"
     private let testContractId = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
@@ -370,7 +410,7 @@ final class OZSmartAccountKitTests: XCTestCase {
             let walletError = error as? SmartAccountWalletException.NotConnected
             XCTAssertEqual(
                 walletError?.message,
-                "No wallet connected. Call createWallet() or connectWallet() first."
+                "No wallet connected. Call connectWallet() first."
             )
         }
     }
@@ -422,6 +462,20 @@ final class OZSmartAccountKitTests: XCTestCase {
 
         let deployer = try await kit.getDeployer()
         XCTAssertEqual(deployer.accountId, configuredDeployer.accountId)
+    }
+
+    func testGetDeployer_withDeployerSigner_returnsCachedKeyPairWithoutSecret() async throws {
+        let signer = OZRecordingDeployerSigner(keyPair: try KeyPair.generateRandomKeyPair())
+        let config = try OZSmartAccountConfig(rpcUrl: validRpcUrl, networkPassphrase: validPassphrase,
+            accountWasmHash: validWasmHash, webauthnVerifierAddress: validVerifier, deployerSigner: signer)
+        let kit = OZSmartAccountKit.create(config: config)
+
+        let first = try await kit.getDeployer()
+        let second = try await kit.getDeployer()
+        XCTAssertEqual(first.accountId, signer.address)
+        XCTAssertNil(first.privateKey)
+        XCTAssertTrue(first === second)
+        XCTAssertTrue(signer.calls.isEmpty)
     }
 
     // ========================================================================

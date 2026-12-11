@@ -86,26 +86,57 @@ extension UnkeyedDecodingContainer {
 
 // MARK: - Response Models
 
-/// Response from looking up a credential ID in the indexer.
+/// Response from looking up a credential ID in the indexer, in the indexer's schema 2.
 ///
-/// Contains the credential ID, all contracts where this credential is registered as a
-/// signer, and the total count of contracts. The indexer's JSON uses camelCase at the
-/// top level even though the inner contract summaries use snake_case keys.
+/// Contains the credential ID in hex, all contracts where this credential is registered as a
+/// signer, and the total count of contracts. The contracts are unverified candidates: anyone
+/// can add the passkey to a wallet as a signer. The indexer's JSON uses camelCase at the top
+/// level and snake case for `indexed_through_ledger` and the contract summaries.
 public struct OZCredentialLookupResponse: Decodable, Equatable, Sendable {
     public let credentialId: String
     public let contracts: [OZIndexedContractSummary]
     public let count: Int
 
-    public init(credentialId: String, contracts: [OZIndexedContractSummary], count: Int) {
+    /// The answer's schema version; ``OZIndexerClient/lookupByCredentialId(credentialId:)``
+    /// accepts only 2.
+    public let schema: Int
+
+    /// Whether the indexer scanned every source and confirmed every candidate through RPC.
+    public let complete: Bool
+
+    /// The latest ledger the answer reflects.
+    public let indexedThroughLedger: Int
+
+    /// Why the answer is incomplete (`reducer_errors`, `index_behind`); `nil` for a complete
+    /// answer and when the indexer names no reason.
+    public let incompleteReasons: [String]?
+
+    public init(
+        credentialId: String,
+        contracts: [OZIndexedContractSummary],
+        count: Int,
+        schema: Int,
+        complete: Bool,
+        indexedThroughLedger: Int,
+        incompleteReasons: [String]? = nil
+    ) {
         self.credentialId = credentialId
         self.contracts = contracts
         self.count = count
+        self.schema = schema
+        self.complete = complete
+        self.indexedThroughLedger = indexedThroughLedger
+        self.incompleteReasons = incompleteReasons
     }
 
     private enum CodingKeys: String, CodingKey {
         case credentialId
         case contracts
         case count
+        case schema
+        case complete
+        case indexedThroughLedger = "indexed_through_ledger"
+        case incompleteReasons
     }
 
     public init(from decoder: Decoder) throws {
@@ -113,6 +144,10 @@ public struct OZCredentialLookupResponse: Decodable, Equatable, Sendable {
         self.credentialId = try container.decode(String.self, forKey: .credentialId)
         self.contracts = try container.decode([OZIndexedContractSummary].self, forKey: .contracts)
         self.count = try container.decodeFlexibleInt(forKey: .count)
+        self.schema = try container.decode(Int.self, forKey: .schema)
+        self.complete = try container.decode(Bool.self, forKey: .complete)
+        self.indexedThroughLedger = try container.decodeFlexibleInt(forKey: .indexedThroughLedger)
+        self.incompleteReasons = try container.decodeIfPresent([String].self, forKey: .incompleteReasons)
     }
 }
 
@@ -179,6 +214,31 @@ public struct OZIndexedContractSummary: Decodable, Equatable, Sendable {
     public let lastSeenLedger: Int
     public let contextRuleIds: [Int]
 
+    /// The WASM hash the wallet was created with (hex), when the indexer knows it.
+    public let birthWasmHash: String?
+
+    /// The hash of the transaction that created the wallet (hex), when the indexer knows it.
+    public let creationTransactionHash: String?
+
+    /// The ledger of the transaction that created the wallet, when the indexer knows it.
+    public let creationLedger: Int?
+
+    /// The WASM hash the wallet runs (hex), as the indexer confirmed it through RPC.
+    public let currentWasmHash: String?
+
+    /// Whether the indexer found the address derived from its deployer and the credential.
+    /// The kit does not rely on it; it derives the addresses itself.
+    public let derivedAddress: Bool?
+
+    /// Whether derived and non-derived candidates exist for the credential.
+    public let collision: Bool?
+
+    /// Whether a fact the indexer needs for this candidate is unavailable.
+    public let incomplete: Bool?
+
+    /// Why the candidate is incomplete; present only when ``incomplete`` is `true`.
+    public let incompleteReasons: [String]?
+
     public init(
         contractId: String,
         contextRuleCount: Int,
@@ -187,8 +247,24 @@ public struct OZIndexedContractSummary: Decodable, Equatable, Sendable {
         nativeSignerCount: Int,
         firstSeenLedger: Int,
         lastSeenLedger: Int,
-        contextRuleIds: [Int]
+        contextRuleIds: [Int],
+        birthWasmHash: String? = nil,
+        creationTransactionHash: String? = nil,
+        creationLedger: Int? = nil,
+        currentWasmHash: String? = nil,
+        derivedAddress: Bool? = nil,
+        collision: Bool? = nil,
+        incomplete: Bool? = nil,
+        incompleteReasons: [String]? = nil
     ) {
+        self.birthWasmHash = birthWasmHash
+        self.creationTransactionHash = creationTransactionHash
+        self.creationLedger = creationLedger
+        self.currentWasmHash = currentWasmHash
+        self.derivedAddress = derivedAddress
+        self.collision = collision
+        self.incomplete = incomplete
+        self.incompleteReasons = incompleteReasons
         self.contractId = contractId
         self.contextRuleCount = contextRuleCount
         self.externalSignerCount = externalSignerCount
@@ -208,10 +284,27 @@ public struct OZIndexedContractSummary: Decodable, Equatable, Sendable {
         case firstSeenLedger = "first_seen_ledger"
         case lastSeenLedger = "last_seen_ledger"
         case contextRuleIds = "context_rule_ids"
+        case birthWasmHash = "birth_wasm_hash"
+        case creationTransactionHash = "creation_transaction_hash"
+        case creationLedger = "creation_ledger"
+        case currentWasmHash = "current_wasm_hash"
+        case derivedAddress = "derived_address"
+        case collision
+        case incomplete
+        case incompleteReasons
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.birthWasmHash = try container.decodeIfPresent(String.self, forKey: .birthWasmHash)
+        self.creationTransactionHash = try container.decodeIfPresent(String.self, forKey: .creationTransactionHash)
+        self.creationLedger = try container.contains(.creationLedger) && !container.decodeNil(forKey: .creationLedger)
+            ? container.decodeFlexibleInt(forKey: .creationLedger) : nil
+        self.currentWasmHash = try container.decodeIfPresent(String.self, forKey: .currentWasmHash)
+        self.derivedAddress = try container.decodeIfPresent(Bool.self, forKey: .derivedAddress)
+        self.collision = try container.decodeIfPresent(Bool.self, forKey: .collision)
+        self.incomplete = try container.decodeIfPresent(Bool.self, forKey: .incomplete)
+        self.incompleteReasons = try container.decodeIfPresent([String].self, forKey: .incompleteReasons)
         self.contractId = try container.decode(String.self, forKey: .contractId)
         self.contextRuleCount = try container.decodeFlexibleInt(forKey: .contextRuleCount)
         self.externalSignerCount = try container.decodeFlexibleInt(forKey: .externalSignerCount)
@@ -438,6 +531,9 @@ public typealias OZJSONValue = StellarJSONValue
 /// Subclassing contract: subclassable inside the SDK (and from `@testable`
 /// consumers); not designed for outside-module subclassing — inject a custom
 /// `URLSession` instead.
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// The nonthrowing `isHealthy` keeps its return value when the task is cancelled.
 public class OZIndexerClient: @unchecked Sendable {
 
     // MARK: - Configuration
@@ -582,17 +678,46 @@ public class OZIndexerClient: @unchecked Sendable {
 
     /// Looks up smart account contracts by WebAuthn credential ID.
     ///
+    /// The answer must be a well-formed schema-2 answer for this credential: `schema` 2,
+    /// `complete` and a positive `indexed_through_ledger`, the requested credential ID, a
+    /// `count` equal to the number of contracts, and incomplete reasons only where the
+    /// schema allows them. The listed contracts are unverified candidates.
+    ///
     /// - Parameter credentialId: The credential ID to look up, base64url-encoded with
     ///   no padding. The client converts it to hex before contacting the indexer.
     /// - Returns: The decoded `OZCredentialLookupResponse`.
     /// - Throws: `SmartAccountValidationException.InvalidInput` when the credential ID is not
     ///   valid base64url. `SmartAccountIndexerException.RequestFailed` on network failure,
-    ///   non-2xx response, or decoding failure. `SmartAccountIndexerException.Timeout` when the
-    ///   request exceeds the configured timeout.
+    ///   non-2xx response, decoding failure, or an answer that is not a well-formed schema-2
+    ///   answer. `SmartAccountIndexerException.Timeout` when the request exceeds the
+    ///   configured timeout.
     public func lookupByCredentialId(credentialId: String) async throws -> OZCredentialLookupResponse {
-        let hexCredentialId = try base64UrlToHex(credentialId)
-        let url = "\(baseUrl)/api/lookup/\(hexCredentialId)"
-        return try await performRequest(url: url)
+        do {
+            return try await validatedLookup(credentialId: credentialId)
+        } catch let malformed as OZMalformedIndexerAnswer {
+            throw SmartAccountIndexerException.requestFailed(reason: malformed.message, cause: malformed)
+        }
+    }
+
+    /// The schema-2 lookup of `credentialId`.
+    ///
+    /// - Throws: ``OZMalformedIndexerAnswer`` for an answer that does not decode or is not a
+    ///   well-formed schema-2 answer; the indexer errors of a failed request.
+    internal func validatedLookup(credentialId: String) async throws -> OZCredentialLookupResponse {
+        return try await endingCancelledCallAsCancellation {
+            let hexCredentialId = try base64UrlToHex(credentialId)
+            let data = try await fetchData(url: "\(baseUrl)/api/lookup/\(hexCredentialId)")
+            let response: OZCredentialLookupResponse
+            do {
+                response = try JSONDecoder().decode(OZCredentialLookupResponse.self, from: data)
+            } catch {
+                throw OZMalformedIndexerAnswer(message: "Indexer returned an invalid schema-2 credential response: \(error.localizedDescription)")
+            }
+            if let violation = response.schema2Violation(requestedHex: hexCredentialId) {
+                throw OZMalformedIndexerAnswer(message: "Indexer returned an invalid schema-2 credential response: \(violation)")
+            }
+            return response
+        }
     }
 
     /// Looks up smart account contracts by signer address.
@@ -603,6 +728,7 @@ public class OZIndexerClient: @unchecked Sendable {
     ///   `SmartAccountIndexerException.RequestFailed` on network failure, non-2xx response, or
     ///   decoding failure. `SmartAccountIndexerException.Timeout` on per-request timeout.
     public func lookupByAddress(address: String) async throws -> OZAddressLookupResponse {
+        try Task.checkCancellation()
         try requireStellarAddress(address, fieldName: "address")
         let url = "\(baseUrl)/api/lookup/address/\(address)"
         return try await performRequest(url: url)
@@ -617,6 +743,7 @@ public class OZIndexerClient: @unchecked Sendable {
     ///   response, or decoding failure. `SmartAccountIndexerException.Timeout` on per-request
     ///   timeout.
     public func getContract(contractId: String) async throws -> OZContractDetailsResponse {
+        try Task.checkCancellation()
         try requireContractAddress(contractId, fieldName: "contractId")
         let url = "\(baseUrl)/api/contract/\(contractId)"
         return try await performRequest(url: url)
@@ -718,7 +845,24 @@ public class OZIndexerClient: @unchecked Sendable {
 
     // MARK: - Private helpers
 
-    private func performRequest<T: Decodable>(url: String) async throws -> T {
+    private func performRequest<T: Decodable & Sendable>(url: String) async throws -> T {
+        return try await endingCancelledCallAsCancellation {
+            let data = try await fetchData(url: url)
+            do {
+                return try JSONDecoder().decode(T.self, from: data)
+            } catch let exception as SmartAccountException {
+                throw exception
+            } catch {
+                throw SmartAccountIndexerException.requestFailed(reason: error.localizedDescription, cause: error)
+            }
+        }
+    }
+
+    /// Fetches the JSON body at `url`.
+    ///
+    /// - Throws: The indexer errors of a failed request, a non-2xx status, an oversize body
+    ///   or a body that is not JSON.
+    private func fetchData(url: String) async throws -> Data {
         guard let urlObject = URL(string: url) else {
             throw SmartAccountIndexerException.requestFailed(reason: "Invalid URL: \(url)")
         }
@@ -767,15 +911,7 @@ public class OZIndexerClient: @unchecked Sendable {
                 reason: "Unexpected Content-Type: \(ozTruncateBody(contentType))"
             )
         }
-
-        do {
-            let decoder = JSONDecoder()
-            return try decoder.decode(T.self, from: data)
-        } catch let exception as SmartAccountException {
-            throw exception
-        } catch {
-            throw SmartAccountIndexerException.requestFailed(reason: error.localizedDescription, cause: error)
-        }
+        return data
     }
 
     /// Converts a base64url-encoded string to lowercase hex with no `0x` prefix.
@@ -793,5 +929,73 @@ public class OZIndexerClient: @unchecked Sendable {
                 reason: "Failed to decode base64url credential ID"
             )
         }
+    }
+}
+
+/// An indexer answer that does not decode or is not a well-formed schema-2 answer.
+internal struct OZMalformedIndexerAnswer: Error {
+    let message: String
+}
+
+/// The reasons a schema-2 answer may give for an incomplete answer and an incomplete
+/// candidate (smart-account-kit `src/indexer.ts`).
+private enum OZIndexerIncompleteReason {
+    static let answer: Set<String> = ["reducer_errors", "index_behind"]
+    static let candidate: Set<String> = [
+        "missing_birth", "rpc_unchecked", "signer_unconfirmed",
+        "instance_missing", "wasm_unresolved", "inconsistent_creation_ledger",
+    ]
+}
+
+extension OZCredentialLookupResponse {
+
+    /// Whether the indexer reports reducer errors.
+    var hasReducerErrors: Bool {
+        return incompleteReasons?.contains("reducer_errors") == true
+    }
+
+    /// Whether the indexer has not reflected `latestLedger` yet.
+    func isBehind(latestLedger: Int) -> Bool {
+        return incompleteReasons?.contains("index_behind") == true || indexedThroughLedger < latestLedger
+    }
+
+    /// What makes the answer not a well-formed schema-2 answer for `requestedHex`, or `nil`.
+    fileprivate func schema2Violation(requestedHex: String) -> String? {
+        if schema != 2 {
+            return "schema \(schema)"
+        }
+        if indexedThroughLedger < 1 {
+            return "indexed_through_ledger \(indexedThroughLedger)"
+        }
+        if OZCredentialLookupResponse.normalizedHex(credentialId) != requestedHex {
+            return "credentialId \(credentialId) does not name the requested credential"
+        }
+        if count < 0 || count != contracts.count {
+            return "count \(count) for \(contracts.count) contracts"
+        }
+        if !OZCredentialLookupResponse.reasonsFit(incompleteReasons, required: false, allowed: complete ? [] : OZIndexerIncompleteReason.answer) {
+            return "incompleteReasons \(incompleteReasons ?? []) for complete \(complete)"
+        }
+        for contract in contracts where !OZCredentialLookupResponse.reasonsFit(
+            contract.incompleteReasons, required: contract.incomplete == true,
+            allowed: contract.incomplete == true ? OZIndexerIncompleteReason.candidate : []) {
+            return "incompleteReasons \(contract.incompleteReasons ?? []) of contract \(contract.contractId)"
+        }
+        return nil
+    }
+
+    /// Lowercase hex without a `0x` prefix.
+    static func normalizedHex(_ value: String) -> String {
+        let lowercased = value.lowercased()
+        return lowercased.hasPrefix("0x") ? String(lowercased.dropFirst(2)) : lowercased
+    }
+
+    /// Absent reasons fit unless `required`; present ones must form a non-empty list of
+    /// `allowed` values.
+    private static func reasonsFit(_ reasons: [String]?, required: Bool, allowed: Set<String>) -> Bool {
+        guard let reasons else {
+            return !required
+        }
+        return !reasons.isEmpty && reasons.allSatisfy { allowed.contains($0) }
     }
 }

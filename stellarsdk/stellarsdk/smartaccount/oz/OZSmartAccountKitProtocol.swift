@@ -65,6 +65,19 @@ internal protocol OZCredentialManagerProtocol: AnyObject, Sendable {
         backedUp: Bool?
     ) async throws -> OZStoredCredential
 
+    /// Saves a completed ceremony without checking the caller's cancellation; `isPrimary`
+    /// is written with the record.
+    func createPendingCredentialUnchecked(
+        credentialId: String,
+        publicKey: Data,
+        contractId: String,
+        nickname: String?,
+        transports: [String]?,
+        deviceType: String?,
+        backedUp: Bool?,
+        isPrimary: Bool
+    ) async throws -> OZStoredCredential
+
     /// Fetches a previously stored credential by identifier.
     ///
     /// - Parameter credentialId: Base64URL-encoded credential identifier.
@@ -72,45 +85,45 @@ internal protocol OZCredentialManagerProtocol: AnyObject, Sendable {
     /// - Throws: ``SmartAccountStorageException`` on read failure.
     func getCredential(credentialId: String) async throws -> OZStoredCredential?
 
-    /// Marks the credential's deployment as failed and stores the supplied error message.
+    /// Applies the non-nil fields of `updates` to the stored credential.
     ///
-    /// - Parameters:
-    ///   - credentialId: Base64URL-encoded credential identifier.
-    ///   - error: Human-readable failure description preserved on the credential.
-    /// - Throws: ``SmartAccountCredentialException``, ``SmartAccountStorageException``.
-    func markDeploymentFailed(credentialId: String, error: String) async throws
+    /// - Throws: ``SmartAccountCredentialException/NotFound``, ``SmartAccountStorageException``.
+    func updateCredential(credentialId: String, updates: OZStoredCredentialUpdate) async throws
 
-    /// Sets the supplied credential as the primary credential for the user.
+    /// Replaces the stored record of `record.credentialId` with `record`, clearing every
+    /// field `record` leaves nil.
     ///
-    /// - Parameter credentialId: Base64URL-encoded credential identifier.
-    /// - Throws: ``SmartAccountCredentialException``, ``SmartAccountStorageException``.
-    func setPrimary(credentialId: String) async throws
+    /// - Throws: ``SmartAccountValidationException/InvalidInput`` for an ID that is not
+    ///   base64url; ``SmartAccountStorageException``.
+    func saveRecord(_ record: OZStoredCredential) async throws
+
+    /// Saves `record`, the marker of a passkey addition, unless the stored record of its
+    /// credential holds an approval. A completed registration is saved also in a cancelled
+    /// task.
+    ///
+    /// - Throws: ``SmartAccountCredentialException/AlreadyExists`` when the stored record holds
+    ///   an approval; ``SmartAccountStorageException`` when storage fails.
+    func saveAdditionMarker(_ record: OZStoredCredential) async throws
 
     /// Updates the credential's last-used timestamp to the current wall-clock time.
     ///
     /// - Parameter credentialId: Base64URL-encoded credential identifier.
     /// - Throws: ``SmartAccountCredentialException``, ``SmartAccountStorageException``.
     func updateLastUsed(credentialId: String) async throws
-
-    /// Deletes the credential from storage if present.
-    ///
-    /// - Parameter credentialId: Base64URL-encoded credential identifier.
-    /// - Throws: ``SmartAccountStorageException`` on write failure.
-    func deleteCredential(credentialId: String) async throws
 }
 
 // MARK: - Context Rule Manager Protocol
 
 /// Context-rule introspection surface consumed by transaction operations.
 ///
-/// Wallet operations pre-fetch the active context rule set before iterating
+/// Wallet operations pre-fetch the stored context rule set before iterating
 /// authorization entries so the auth-entry signing loop avoids `N+1` RPC round
 /// trips. The raw `SCValXDR` accessor supports inline credential-id discovery
 /// for entries whose verifier key data is only available on-chain.
 internal protocol OZContextRuleManagerProtocol: AnyObject, Sendable {
 
-    /// Returns the parsed view of every active context rule on the connected smart
-    /// account contract.
+    /// Returns the parsed view of the stored context rules on the connected smart
+    /// account contract, up to the scan bound.
     ///
     /// - Returns: Parsed context rules in ascending rule-id order.
     /// - Throws: ``SmartAccountTransactionException`` on simulation failure, ``SmartAccountIndexerException``
@@ -124,18 +137,20 @@ internal protocol OZContextRuleManagerProtocol: AnyObject, Sendable {
     ///   - entry: The authorization entry being signed.
     ///   - signers: The signer values participating in the current ceremony.
     ///   - contextRules: Pre-fetched rule view, supplied to avoid repeated RPC calls.
-    /// - Returns: Identifiers of every rule whose root authorizes the entry.
-    /// - Throws: ``SmartAccountValidationException`` when no rule matches the supplied signer set.
+    ///   - latestLedger: The latest ledger of the signing operation, or `nil` to keep expired rules.
+    /// - Returns: One rule identifier per invocation context of the entry.
+    /// - Throws: ``SmartAccountValidationException`` when no unique rule matches a context.
     func resolveContextRuleIdsForEntry(
         entry: SorobanAuthorizationEntryXDR,
         signers: [any OZSmartAccountSigner],
-        contextRules: [OZParsedContextRule]
+        contextRules: [OZParsedContextRule],
+        latestLedger: UInt32?
     ) async throws -> [UInt32]
 
-    /// Returns the raw `SCValXDR` representation of every active context rule, used
+    /// Returns the raw `SCValXDR` representation of the stored context rules, used
     /// for low-level credential-id lookups when local storage is not authoritative.
     ///
-    /// - Returns: Raw `Map` ScVal representation of each active rule.
+    /// - Returns: Raw `Map` ScVal representation of each stored rule up to the scan bound.
     /// - Throws: ``SmartAccountTransactionException`` on simulation failure.
     func getAllContextRules(maxScanId: UInt32?) async throws -> [SCValXDR]
 
@@ -157,7 +172,7 @@ internal protocol OZContextRuleManagerProtocol: AnyObject, Sendable {
     ///
     /// - Parameter scVal: The raw `SCValXDR` payload returned by the contract.
     /// - Returns: A typed view over the rule's signers, signer ids, policies,
-    ///   policy ids, name, and expiration ledger.
+    ///   policy ids, name, and the last ledger at which the rule applies.
     /// - Throws: ``SmartAccountValidationException`` when the payload is malformed.
     func parseContextRule(_ scVal: SCValXDR) throws -> OZParsedContextRule
 }
@@ -192,6 +207,10 @@ internal protocol OZSmartAccountKitProtocol: AnyObject, Sendable {
     /// surfaces a "no contract found" error instead of falling through.
     var indexerClient: OZIndexerClient? { get }
 
+    /// Horizon transactions service that reads wallet creations the RPC no longer holds;
+    /// `nil` without a Horizon source.
+    var horizonTransactions: TransactionsService? { get }
+
     /// Optional relayer client used for fee-sponsored submission. Auto-detection
     /// in `resolveSubmissionMethod(forceMethod:)` falls back to RPC when this is `nil`.
     var relayerClient: OZRelayerClient? { get }
@@ -218,8 +237,12 @@ internal protocol OZSmartAccountKitProtocol: AnyObject, Sendable {
     /// Returns the deployer keypair, deriving the default deterministic deployer
     /// when no explicit deployer is configured.
     ///
-    /// - Returns: The keypair used to deploy smart-account contracts and to pay
-    ///   transaction fees when no relayer is configured.
+    /// - Returns: The keypair used to deploy smart-account contracts. A custom deployer
+    ///   sources and pays every transaction submitted through the RPC or as a signed
+    ///   envelope; the shared default signs only the deployment authorization entry and
+    ///   requires a relayer for every deployment and transaction. With
+    ///   ``OZSmartAccountConfig/deployerSigner`` it is the keypair of the signer's address,
+    ///   which holds no secret key.
     /// - Throws: ``SmartAccountConfigurationException`` when default-deployer construction
     ///           fails.
     func getDeployer() async throws -> KeyPair
@@ -239,6 +262,30 @@ internal protocol OZSmartAccountKitProtocol: AnyObject, Sendable {
     ///     headless connection bound to the contract alone.
     ///   - contractId: Smart account contract address.
     func setConnectedState(credentialId: String?, contractId: String)
+
+    /// Raised by every write of the connection state, so a session restore can tell whether
+    /// the connection it started from is still the current one.
+    var connectionGeneration: UInt64 { get }
+
+    /// Ends the connection when it is still the connection of `credentialId` and `contractId`
+    /// at `generation`. Emits nothing.
+    ///
+    /// - Returns: Whether it ended the connection.
+    func endConnection(atGeneration generation: UInt64, credentialId: String, contractId: String) -> Bool
+
+    /// Removes the stored session when it names this contract, and disconnects the kit when it
+    /// is connected to this contract. Any other connection and any other session stay untouched.
+    /// A failure to remove the stored session is dropped, so the error that led here reaches
+    /// the caller.
+    func dropRefusedWallet(contractId: String) async
+
+    /// Ends the connection without touching storage.
+    ///
+    /// - Returns: The contract of the connection that ended, `nil` without a connection.
+    func clearConnection() -> String?
+
+    /// Removes the stored session when it names this contract.
+    func removeSessionIfFor(contractId: String) async throws
 
     /// Signer manager bound to this kit. Exposed through the protocol so
     /// sibling managers and tests can resolve it without holding a typed

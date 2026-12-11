@@ -162,24 +162,31 @@ final class OZSessionLifecycleTests: XCTestCase {
         XCTAssertNil(result)
     }
 
-    // MARK: - Session Expiry Auto-Clear via Storage
+    // MARK: - Expired session restore
 
-    func testExpiredSession_autoClearedOnGet() async throws {
-        let storage = newAdapter()
-
-        let expiredSession = OZStoredSession(
+    func testRestore_expiredSessionFromBuiltInAdapter_emitsSessionExpiredAndClears() async throws {
+        let (kit, storage) = try makeKit()
+        let expired = OZStoredSession(
             credentialId: "expired-cred",
             contractId: testContractId,
             connectedAt: 1000,
             expiresAt: 2000
         )
-        try await storage.saveSession(expiredSession)
+        try await storage.saveSession(expired)
+        let recorder = SessionDisconnectEventRecorder()
+        kit.events.on(.sessionExpired) { event in recorder.record(event) }
 
-        let result = try await storage.getSession()
-        XCTAssertNil(result, "Expired session should return nil")
+        let result = try await kit.walletOperations.connectWallet()
 
-        let secondResult = try await storage.getSession()
-        XCTAssertNil(secondResult, "Expired session should remain cleared")
+        XCTAssertNil(result)
+        guard case let .sessionExpired(contractId, credentialId)? = recorder.events.first else {
+            return XCTFail("expected one sessionExpired event, got \(recorder.events)")
+        }
+        XCTAssertEqual(recorder.count, 1)
+        XCTAssertEqual(contractId, testContractId)
+        XCTAssertEqual(credentialId, "expired-cred")
+        let remaining = try await storage.getSession()
+        XCTAssertNil(remaining)
     }
 
     // MARK: - Config SessionExpiryMs
@@ -188,7 +195,7 @@ final class OZSessionLifecycleTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://soroban-testnet.stellar.org",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
         )
 
@@ -200,7 +207,7 @@ final class OZSessionLifecycleTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://soroban-testnet.stellar.org",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
             sessionExpiryMs: oneDayMs
         )
@@ -218,7 +225,7 @@ final class OZSessionLifecycleTests: XCTestCase {
     private let validRpcUrl = "https://soroban-testnet.stellar.org"
     private let validVerifier =
         "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
-    private let validWasmHash = "a" + String(repeating: "0", count: 63)
+    private let validWasmHash = "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a"
 
     private func makeKit(
         storage: OZStorageAdapter? = nil
@@ -456,7 +463,7 @@ final class OZSessionLifecycleTests: XCTestCase {
     /// `requireConnected` throws `SmartAccountWalletException.NotConnected` whenever the
     /// kit's in-memory state has no credential / contract pair. The message
     /// must be the kit-level guidance pointing the caller at
-    /// `createWallet()` / `connectWallet()`. Also asserts the post-disconnect
+    /// `connectWallet()`. Also asserts the post-disconnect
     /// transition produces the same error type, distinct from the
     /// initial-state coverage in `OZSmartAccountKitTests`.
     func testKitRequireConnected_throwsWhenNotConnected() async throws {
@@ -468,7 +475,7 @@ final class OZSessionLifecycleTests: XCTestCase {
             let typed = error as? SmartAccountWalletException.NotConnected
             XCTAssertEqual(
                 typed?.message,
-                "No wallet connected. Call createWallet() or connectWallet() first."
+                "No wallet connected. Call connectWallet() first."
             )
         }
 
@@ -482,7 +489,7 @@ final class OZSessionLifecycleTests: XCTestCase {
             let typed = error as? SmartAccountWalletException.NotConnected
             XCTAssertEqual(
                 typed?.message,
-                "No wallet connected. Call createWallet() or connectWallet() first."
+                "No wallet connected. Call connectWallet() first."
             )
         }
     }

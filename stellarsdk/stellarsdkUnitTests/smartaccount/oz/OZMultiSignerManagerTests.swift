@@ -14,7 +14,7 @@ import XCTest
 /// live Soroban server. Validation order in
 /// ``OZMultiSignerManager/multiSignerExecuteAndSubmit(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``
 /// and
-/// ``OZMultiSignerManager/multiSignerTransfer(tokenContract:recipient:amount:selectedSigners:forceMethod:resolveContextRuleIds:)``
+/// ``OZMultiSignerManager/multiSignerTransfer(tokenContract:recipient:amount:decimals:selectedSigners:forceMethod:resolveContextRuleIds:)``
 /// (mirrored in the test structure):
 ///
 /// 1. ``OZSmartAccountKitProtocol/requireConnected()`` — throws
@@ -33,6 +33,47 @@ import XCTest
 /// submission) requires testnet connectivity and is covered by the integration
 /// suite.
 final class OZMultiSignerManagerTests: XCTestCase {
+
+    func test_submit_cancelledLastUsedUpdate_stopsBeforeWriteOrSubmission() async throws {
+        try await assertCancelledLastUsedUpdate(multipleSigners: true)
+    }
+
+
+    func test_submit_activeStorageCancellation_remainsBestEffort() async throws {
+        try await assertActiveLastUsedCancellationIsBestEffort(multipleSigners: true)
+    }
+
+    func test_cancellationBoundary_table() async throws {
+        let fixture = try OZCancellationFixture()
+        let kit = fixture.kit
+        let target = OZCancellationFixture.target
+        let account = OZCancellationFixture.account
+        let hostFunction = HostFunctionXDR.invokeContract(InvokeContractArgsXDR(contractAddress: try SCAddressXDR(contractId: target), functionName: "noop", args: []))
+        let signers: [OZSelectedSigner] = [.passkey(credentialId: "Y3JlZA", credentialIdBytes: Data([1]), keyData: OZCancellationFixture.key)]
+        let manager = OZMultiSignerManager(kit: kit)
+        await assertCancelledCalls([
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("multiSignerTransfer", { _ = try await manager.multiSignerTransfer(tokenContract: target, recipient: account, amount: "1", selectedSigners: signers) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("multiSignerContractCall", { _ = try await manager.multiSignerContractCall(target: target, targetFn: "noop", selectedSigners: signers) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("multiSignerAdminContractCall", { _ = try await manager.multiSignerAdminContractCall(target: target, targetFn: "noop", selectedSigners: signers) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("multiSignerExecuteAndSubmit", { _ = try await manager.multiSignerExecuteAndSubmit(target: target, targetFn: "noop", selectedSigners: signers) }),
+            ("submitWithMultipleSigners", { _ = try await manager.submitWithMultipleSigners(hostFunction: hostFunction, selectedSigners: signers) })
+        ])
+        await assertCancelledCalls([
+            ("multiSignerTransfer validation", { _ = try await manager.multiSignerTransfer(tokenContract: target, recipient: "invalid", amount: "1", selectedSigners: signers) })
+        ], onEntry: true)
+        try await fixture.assertNoWrites()
+        // Entry checks must win over the disconnected-kit error.
+        kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("multiSignerContractCall disconnected", { _ = try await manager.multiSignerContractCall(target: target, targetFn: "noop", selectedSigners: signers) }),
+            ("multiSignerAdminContractCall disconnected", { _ = try await manager.multiSignerAdminContractCall(target: target, targetFn: "noop", selectedSigners: signers) }),
+            ("multiSignerExecuteAndSubmit disconnected", { _ = try await manager.multiSignerExecuteAndSubmit(target: target, targetFn: "noop", selectedSigners: signers) })
+        ], onEntry: true)
+    }
 
     // ========================================================================
     // Test fixtures
@@ -57,7 +98,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractId
         )
     }
@@ -514,7 +555,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
     }
 
     // ========================================================================
-    // OZMultiSignerManager — construction + protocol conformance (2 cases)
+    // OZMultiSignerManager: construction from a kit
     // ========================================================================
 
     /// The manager must be constructable directly from any
@@ -528,35 +569,11 @@ final class OZMultiSignerManagerTests: XCTestCase {
         XCTAssertNotNil(manager)
     }
 
-    /// The manager exposes the three-argument
-    /// ``OZMultiSignerManager/submitWithMultipleSigners(hostFunction:selectedSigners:forceMethod:)``
-    /// overload consumed by sibling managers (signer / policy / context-rule)
-    /// when one of their state-changing methods is invoked with a non-empty
-    /// `selectedSigners` list. The kit exposes the same instance via
-    /// ``OZSmartAccountKitProtocol/multiSignerManager`` so sibling managers
-    /// reach it through the kit reference they already hold.
-    func test_manager_exposesSiblingManagerSubmissionEntryPoint() throws {
-        let kit = MockOZSmartAccountKit(config: try buildConfig())
-        let manager = OZMultiSignerManager(kit: kit)
-        // why: bind to a function-value of the expected three-argument
-        // signature so the compiler verifies the overload exists on the
-        // type. The test does not invoke the function because doing so
-        // would require a connected kit and a live RPC backend; the
-        // compile-time type check is the contract lock.
-        let _: (HostFunctionXDR, [OZSelectedSigner], OZSubmissionMethod?) async throws -> OZTransactionResult = manager.submitWithMultipleSigners
-    }
-
     // ========================================================================
     // Task cancellation propagation
     // ========================================================================
 
-    /// `submitWithMultipleSigners` must observe Swift task cancellation. The
-    /// pipeline performs multiple async hops (RPC fetches, WebAuthn prompts,
-    /// re-simulation); cancelling the parent task between any of these hops
-    /// must stop the work and surface ``CancellationError`` rather than
-    /// continuing through to the on-chain submission. This protects against
-    /// the user dismissing a long-running multi-signer ceremony from
-    /// silently completing on chain.
+    /// Cancellation on entry stops the signing pipeline before its first dependency.
     func test_submitWithMultipleSigners_cancellation_propagatesCancellationError() async throws {
         let (_, manager) = try connectedKit()
         let hostFunction = HostFunctionXDR.invokeContract(
@@ -569,33 +586,19 @@ final class OZMultiSignerManagerTests: XCTestCase {
         let signers: [OZSelectedSigner] = [passkeySignerStub()]
 
         let task = Task { [manager] in
-            // Connecting via mock + non-routable RPC means the first await
-            // (deployer fetch) will block; the cancellation we trigger from
-            // outside must propagate before the result is produced.
+            cancelCurrentTask()
             return try await manager.submitWithMultipleSigners(
                 hostFunction: hostFunction,
                 selectedSigners: signers
             )
         }
 
-        // Cancel before the pipeline can complete. The mock kit points at a
-        // non-routable RPC port so the deployer-account fetch loops on
-        // connection-refused; cancellation must short-circuit it.
-        task.cancel()
-
         do {
             _ = try await task.value
-            XCTFail("expected cancellation or error before submission completes")
+            XCTFail("expected CancellationError")
         } catch is CancellationError {
-            // Expected: the pipeline observed cancellation at one of its
-            // checkpoints.
         } catch {
-            // Acceptable alternative: the awaited RPC failed before the
-            // cancellation checkpoint fired. The test passes as long as the
-            // pipeline did not silently submit on chain — which we verify
-            // by the absence of an `OZTransactionResult.success`.
-            // Any thrown error proves the pipeline did not return a
-            // success result.
+            XCTFail("expected CancellationError, got \(error)")
         }
     }
 
@@ -934,6 +937,20 @@ final class OZMultiSignerManagerTests: XCTestCase {
                 "error message must reference the adapter remedy, got: \(error.message)"
             )
         }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        for signer in [OZSelectedSigner.wallet(accountId: seed),
+                       .ed25519(verifierAddress: seed, publicKey: Data(count: 32))] {
+            do {
+                _ = try await manager.submitWithMultipleSigners(hostFunction: hostFn, selectedSigners: [signer])
+                XCTFail("Expected InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertFalse(error.message.contains(seed))
+                XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+            } catch {
+                XCTFail("Unexpected error type")
+            }
+        }
     }
 
     /// A wallet signer whose address is registered via
@@ -1031,7 +1048,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
             let config = try OZSmartAccountConfig.builder(
                 rpcUrl: "http://127.0.0.1:1",
                 networkPassphrase: Network.testnet.passphrase,
-                accountWasmHash: "a" + String(repeating: "0", count: 63),
+                accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
                 webauthnVerifierAddress: validContractId
             )
             .externalWallet(FakeCanSignWalletAdapter(address: muxed))
@@ -1060,7 +1077,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig.builder(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractId
         )
         .externalWallet(walletAdapter)
@@ -1143,7 +1160,7 @@ final class OZMultiSignerManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig.builder(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractId
         )
         .externalEd25519Adapter(ed25519Adapter)
@@ -2288,18 +2305,22 @@ extension OZMultiSignerManagerTests {
         contractId: String? = nil,
         signatureExpirationLedgers: Int = StellarProtocolConstants.ledgersPerHour,
         externalWallet: OZExternalWalletAdapter? = nil,
-        useUpgradedAuthForWalletSigners: Bool = true
+        useUpgradedAuthForWalletSigners: Bool = true,
+        acceptedWasmHashes: [String]? = nil,
+        deployerSigner: OZDeployerSigner? = nil
     ) throws -> (MockOZSmartAccountKit, OZMultiSignerManager) {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: pipelineContractId,
-            deployerKeypair: deployer,
+            deployerKeypair: deployerSigner == nil ? deployer : nil,
+            deployerSigner: deployerSigner,
             signatureExpirationLedgers: signatureExpirationLedgers,
             webauthnProvider: provider,
             externalWallet: externalWallet,
-            useUpgradedAuthForWalletSigners: useUpgradedAuthForWalletSigners
+            useUpgradedAuthForWalletSigners: useUpgradedAuthForWalletSigners,
+            acceptedWasmHashes: acceptedWasmHashes
         )
         let liveServer = MockSorobanServer.makeMockedSorobanServer()
         let kit = MockOZSmartAccountKit(config: config, sorobanServer: liveServer)
@@ -2461,10 +2482,24 @@ extension OZMultiSignerManagerTests {
         )
     }
 
-    /// When the WebAuthn provider throws, `signEntryWithPasskeys` must wrap the
-    /// failure in `WebAuthnException.authenticationFailed` carrying the 1-based
-    /// signer index in the message.
-    func test_submitWithMultipleSigners_passkeyProviderThrows_wrapsAsAuthenticationFailed() async throws {
+    func test_submitWithMultipleSigners_providerWebAuthnError_preservesIdentity() async throws {
+        let failures: [WebAuthnException] = [WebAuthnException.cancelled(), WebAuthnException.authenticationFailed(reason: "authenticator failure")]
+        for expected in failures {
+            let actual = try await errorFromPasskeyProvider(expected)
+            XCTAssertTrue((actual as? WebAuthnException) === expected)
+        }
+    }
+
+    // Guard: other provider errors keep their wrapper and signer position.
+    func test_submitWithMultipleSigners_otherProviderError_keepsSignerIndex() async throws {
+        let expected = NSError(domain: "Provider", code: 17)
+        let actual = try await errorFromPasskeyProvider(expected)
+        let wrapped = try XCTUnwrap(actual as? WebAuthnException.AuthenticationFailed)
+        XCTAssertTrue(wrapped.message.contains("passkey signer 1/1"))
+        XCTAssertTrue((wrapped.cause as? NSError) === expected)
+    }
+
+    private func errorFromPasskeyProvider(_ providerError: Error) async throws -> Error {
         let script = MockSorobanServerScript()
         MockSorobanServer.activate(script: script)
         defer {
@@ -2488,9 +2523,7 @@ extension OZMultiSignerManagerTests {
         )
         script.enqueueSimulate(authEntries: [authEntry])
         try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: 1000)
-        provider.enqueueAuthenticateError(
-            WebAuthnException.authenticationFailed(reason: "user cancelled the prompt")
-        )
+        provider.enqueueAuthenticateError(providerError)
 
         let signers: [OZSelectedSigner] = [
             .passkey(
@@ -2507,17 +2540,15 @@ extension OZMultiSignerManagerTests {
             )
         )
 
+        let task = Task { try await manager.submitWithMultipleSigners(hostFunction: hostFn, selectedSigners: signers) }
         do {
-            _ = try await manager.submitWithMultipleSigners(
-                hostFunction: hostFn,
-                selectedSigners: signers
-            )
-            XCTFail("expected WebAuthnException.authenticationFailed")
-        } catch let error as WebAuthnException.AuthenticationFailed {
-            XCTAssertTrue(
-                error.message.contains("passkey signer 1/1"),
-                "wrapped error must carry the 1-based signer position, got: \(error.message)"
-            )
+            _ = try await task.value
+            XCTFail("expected provider error")
+            return NSError(domain: "UnexpectedSuccess", code: 1)
+        } catch {
+            XCTAssertEqual(provider.authenticateCalls.count, 1)
+            XCTAssertEqual(script.sendCallCount, 0)
+            return error
         }
     }
 
@@ -2605,7 +2636,7 @@ extension OZMultiSignerManagerTests {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: pipelineContractId,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -2693,7 +2724,7 @@ extension OZMultiSignerManagerTests {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: pipelineContractId,
             deployerKeypair: deployer,
             webauthnProvider: provider,
@@ -4161,10 +4192,18 @@ extension OZMultiSignerManagerTests {
     private func digestKit(
         script: MockSorobanServerScript,
         ed25519Adapter: OZRecordingEd25519Adapter? = nil,
-        walletAdapter: OZRecordingWalletAdapter? = nil
+        walletAdapter: OZRecordingWalletAdapter? = nil,
+        acceptedWasmHashes: [String]? = nil,
+        deployerSigner: OZDeployerSigner? = nil
     ) throws -> (MockOZSmartAccountKit, OZMultiSignerManager, KeyPair) {
-        let deployer = try KeyPair.generateRandomKeyPair()
-        let (kit, manager) = try scriptedKit(script: script, deployer: deployer, externalWallet: walletAdapter)
+        let deployer = try deployerSigner.map { try KeyPair(accountId: $0.address) } ?? KeyPair.generateRandomKeyPair()
+        let (kit, manager) = try scriptedKit(
+            script: script,
+            deployer: deployer,
+            externalWallet: walletAdapter,
+            acceptedWasmHashes: acceptedWasmHashes,
+            deployerSigner: deployerSigner
+        )
         kit.externalSignersOverride = OZExternalSignerManager(
             networkPassphrase: Network.testnet.passphrase,
             walletAdapter: walletAdapter,
@@ -4217,7 +4256,10 @@ extension OZMultiSignerManagerTests {
         )
     }
 
-    private func ed25519Digest(executable: ContractExecutableXDR) async throws -> (Data, Data, MockSorobanServerScript) {
+    private func ed25519Digest(
+        executable: ContractExecutableXDR,
+        acceptedWasmHashes: [String]? = nil
+    ) async throws -> (Data, Data, MockSorobanServerScript) {
         let script = MockSorobanServerScript()
         MockSorobanServer.activate(script: script)
         defer {
@@ -4225,7 +4267,11 @@ extension OZMultiSignerManagerTests {
             MockURLProtocol.reset()
         }
         let adapter = try OZRecordingEd25519Adapter()
-        let (_, manager, _) = try digestKit(script: script, ed25519Adapter: adapter)
+        let (_, manager, _) = try digestKit(
+            script: script,
+            ed25519Adapter: adapter,
+            acceptedWasmHashes: acceptedWasmHashes
+        )
         let entry = try smartAccountEntry()
         script.enqueueSimulate(authEntries: [entry])
         try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: executable, latestLedger: digestLedger)
@@ -4240,8 +4286,50 @@ extension OZMultiSignerManagerTests {
         return (try XCTUnwrap(adapter.digests.first), try await signaturePayload(entry), script)
     }
 
+    /// The multi-signer pipeline passes the latest ledger of the signing read to the rule resolution.
+    func test_submitWithMultipleSigners_withoutResolver_passesTheLatestLedgerOfTheSigningReadToRuleResolution() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let adapter = try OZRecordingEd25519Adapter()
+        let (kit, manager, _) = try digestKit(
+            script: script,
+            ed25519Adapter: adapter,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        )
+        let stub = try XCTUnwrap(kit.contextRuleManagerProtocol as? StubContextRuleManager)
+        stub.resolveContextRuleIdsResult = [0]
+        let entry = try smartAccountEntry()
+        script.enqueueSimulate(authEntries: [entry])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: OZAuthDigestWasm.v080, latestLedger: digestLedger)
+        script.enqueueSimulateError("stop after signing")
+
+        do {
+            _ = try await manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [.ed25519(verifierAddress: pipelineTargetContract, publicKey: adapter.publicKey)],
+                resolveContextRuleIds: nil
+            )
+            XCTFail("expected the scripted re-simulation failure")
+        } catch let error as SmartAccountTransactionException.SimulationFailed {
+            XCTAssertTrue(error.message.contains("stop after signing"), "unexpected message: \(error.message)")
+        }
+
+        XCTAssertEqual(
+            stub.resolveLatestLedgers,
+            [UInt32(digestLedger)],
+            "Rule resolution must judge expiry against the ledger of the signing read"
+        )
+    }
+
     func test_submitWithMultipleSigners_ed25519Signer_v08Wallet_signsThePreimageDigest() async throws {
-        let (digest, payload, script) = try await ed25519Digest(executable: OZAuthDigestWasm.v080)
+        let (digest, payload, script) = try await ed25519Digest(
+            executable: OZAuthDigestWasm.v080,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        )
 
         XCTAssertEqual(
             digest,
@@ -4256,7 +4344,7 @@ extension OZMultiSignerManagerTests {
     }
 
     func test_submitWithMultipleSigners_ed25519Signer_legacyWallet_signsTheLegacyDigest() async throws {
-        let (digest, payload, script) = try await ed25519Digest(executable: OZAuthDigestWasm.unmapped)
+        let (digest, payload, script) = try await ed25519Digest(executable: OZAuthDigestWasm.defaultLegacy)
 
         XCTAssertEqual(
             digest,
@@ -4266,7 +4354,10 @@ extension OZMultiSignerManagerTests {
         XCTAssertEqual(script.getLatestLedgerCallCount, 0)
     }
 
-    private func delegatedCheckAuthArgs(executable: ContractExecutableXDR) async throws -> ([SCValXDR], Data) {
+    private func delegatedCheckAuthArgs(
+        executable: ContractExecutableXDR,
+        acceptedWasmHashes: [String]? = nil
+    ) async throws -> ([SCValXDR], Data) {
         let script = MockSorobanServerScript()
         MockSorobanServer.activate(script: script)
         defer {
@@ -4274,7 +4365,11 @@ extension OZMultiSignerManagerTests {
             MockURLProtocol.reset()
         }
         let adapter = try OZRecordingWalletAdapter()
-        let (_, manager, _) = try digestKit(script: script, walletAdapter: adapter)
+        let (_, manager, _) = try digestKit(
+            script: script,
+            walletAdapter: adapter,
+            acceptedWasmHashes: acceptedWasmHashes
+        )
         let entry = try smartAccountEntry()
         script.enqueueSimulate(authEntries: [entry])
         try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: executable, latestLedger: digestLedger)
@@ -4288,7 +4383,10 @@ extension OZMultiSignerManagerTests {
     }
 
     func test_submitWithMultipleSigners_delegatedSigner_v08Wallet_authorizesThePreimage() async throws {
-        let (args, payload) = try await delegatedCheckAuthArgs(executable: OZAuthDigestWasm.v080)
+        let (args, payload) = try await delegatedCheckAuthArgs(
+            executable: OZAuthDigestWasm.v080,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
+        )
 
         XCTAssertEqual(
             try args.map { try OZIndependentAuthDigest.xdr($0) },
@@ -4303,7 +4401,7 @@ extension OZMultiSignerManagerTests {
     }
 
     func test_submitWithMultipleSigners_delegatedSigner_legacyWallet_authorizesTheDigestBytes() async throws {
-        let (args, payload) = try await delegatedCheckAuthArgs(executable: OZAuthDigestWasm.unmapped)
+        let (args, payload) = try await delegatedCheckAuthArgs(executable: OZAuthDigestWasm.defaultLegacy)
 
         XCTAssertEqual(
             try args.map { try OZIndependentAuthDigest.xdr($0) },
@@ -4311,6 +4409,39 @@ extension OZMultiSignerManagerTests {
                 .bytes(try OZIndependentAuthDigest.legacyDigest(signaturePayload: payload, contextRuleIds: digestRuleIds))
             )]
         )
+    }
+
+    func test_submitWithMultipleSigners_mappedButUnlistedBuild_throwsCodeNotAcceptedAndAsksNoSigner() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let ed25519Adapter = try OZRecordingEd25519Adapter()
+        let (kit, manager, _) = try digestKit(script: script, ed25519Adapter: ed25519Adapter)
+        let walletOps = OZWalletOperations(kit: kit)
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: OZAuthDigestWasm.defaultLegacy)
+        _ = try await walletOps.connectToContract(contractId: pipelineContractId)
+
+        script.enqueueSimulate(authEntries: [try smartAccountEntry()])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, executable: OZAuthDigestWasm.v080, latestLedger: digestLedger)
+
+        do {
+            _ = try await manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [.ed25519(verifierAddress: pipelineTargetContract, publicKey: ed25519Adapter.publicKey)],
+                resolveContextRuleIds: { [digestRuleIds] _, _ in digestRuleIds }
+            )
+            XCTFail("expected SmartAccountWalletException.CodeNotAccepted")
+        } catch let error as SmartAccountWalletException.CodeNotAccepted {
+            XCTAssertEqual(error.code, .walletCodeNotAccepted)
+            XCTAssertEqual(error.code.code, 2005)
+            XCTAssertEqual(error.contractId, pipelineContractId)
+            XCTAssertEqual(error.actualWasmHash, OZAuthDigestWasm.v080Hex)
+            XCTAssertEqual(error.acceptedWasmHashes, [OZAuthDigestWasm.defaultLegacyHex])
+        }
+        XCTAssertEqual(ed25519Adapter.digests.count, 0)
     }
 
     func test_submitWithMultipleSigners_foreignEntryFirst_instanceReadFails_noSignerIsAsked() async throws {
@@ -4408,5 +4539,718 @@ extension OZMultiSignerManagerTests {
         }
         XCTAssertEqual(try script.walletInstanceReadCount(contractId: pipelineContractId), 0)
         XCTAssertEqual(script.getLatestLedgerCallCount, 1)
+    }
+}
+
+// ============================================================================
+// MARK: - Wallet mutation guard through the multi-signer pipeline
+// ============================================================================
+
+extension OZMultiSignerManagerTests {
+
+    /// The signer kinds a multi-signer call selects.
+    private enum SignerKind: CaseIterable {
+        case passkey
+        case ed25519
+        case wallet
+    }
+
+    /// A manager on `script` with one signer of `kind`, the selected signer, and a reader of the
+    /// number of signatures that signer gave.
+    private func singleSignerManager(
+        _ kind: SignerKind,
+        script: MockSorobanServerScript
+    ) throws -> (manager: OZMultiSignerManager, signer: OZSelectedSigner, signatureCount: () -> Int) {
+        switch kind {
+        case .passkey:
+            let deployer = try deterministicDeployer(seed: 0xA1)
+            let provider = RecordingWebAuthnProvider()
+            let (_, manager) = try scriptedKit(script: script, deployer: deployer, provider: provider)
+            script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
+            provider.enqueueAuthenticate(RecordingWebAuthnFixtures.authenticationResult(credentialId: Data([0x01])))
+            let signer = OZSelectedSigner.passkey(credentialId: "cred", credentialIdBytes: Data([0x01]), keyData: validPasskeyKeyData())
+            return (manager, signer, { provider.authenticateCalls.count })
+        case .ed25519:
+            let adapter = try OZRecordingEd25519Adapter()
+            let (_, manager, _) = try digestKit(script: script, ed25519Adapter: adapter)
+            return (manager, .ed25519(verifierAddress: pipelineTargetContract, publicKey: adapter.publicKey), { adapter.digests.count })
+        case .wallet:
+            let walletAdapter = try OZRecordingWalletAdapter()
+            let (_, manager, _) = try digestKit(script: script, walletAdapter: walletAdapter)
+            return (manager, .wallet(accountId: walletAdapter.address), { walletAdapter.preimages.count })
+        }
+    }
+
+    /// Scripts the re-simulation returning `reSimulatedAuth`, the send and its confirmation.
+    private func enqueueSubmission(
+        _ script: MockSorobanServerScript,
+        reSimulatedAuth: [SorobanAuthorizationEntryXDR] = [],
+        hash: String = "submitted-hash"
+    ) {
+        script.enqueueSimulate(authEntries: reSimulatedAuth, minResourceFee: 200)
+        script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: hash)
+        script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1001)
+    }
+
+    /// An entry of the smart account calling `noop` on the target contract with `nonce`.
+    private func benignWalletEntry(nonce: Int64) throws -> SorobanAuthorizationEntryXDR {
+        return try OZPipelineFixtures.walletCallAuthEntry(
+            wallet: pipelineContractId,
+            target: pipelineTargetContract,
+            functionName: "noop",
+            args: [],
+            nonce: nonce
+        )
+    }
+
+    func test_multiSignerContractCall_walletMutationRoot_isRefusedBeforeSignerAndSend_forEachSignerKind() async throws {
+        for kind in SignerKind.allCases {
+            let script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            defer {
+                MockSorobanServer.deactivate()
+                MockURLProtocol.reset()
+            }
+            let signerKit = try singleSignerManager(kind, script: script)
+            script.enqueueSimulate(authEntries: [
+                try OZPipelineFixtures.walletCallAuthEntry(wallet: pipelineContractId, functionName: "add_signer", args: [])
+            ])
+            try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+            enqueueSubmission(script)
+
+            await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+                _ = try await signerKit.manager.multiSignerContractCall(
+                    target: pipelineContractId,
+                    targetFn: "add_signer",
+                    targetArgs: [],
+                    selectedSigners: [signerKit.signer],
+                    resolveContextRuleIds: { _, _ in [0] }
+                )
+            }
+            XCTAssertEqual(signerKit.signatureCount(), 0, "\(kind)")
+            XCTAssertEqual(try script.walletInstanceReadCount(contractId: pipelineContractId), 0, "\(kind)")
+            XCTAssertEqual(script.simulateCallCount, 1, "\(kind)")
+            XCTAssertEqual(script.sendCallCount, 0, "\(kind)")
+        }
+    }
+
+    func test_submitWithMultipleSigners_nestedWalletMutation_isRefusedBeforeSignerAndSend() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let signerKit = try singleSignerManager(.ed25519, script: script)
+        let nested = SorobanAuthorizedInvocationXDR(
+            function: .contractFn(
+                InvokeContractArgsXDR(contractAddress: try SCAddressXDR(contractId: pipelineContractId), functionName: "add_policy", args: [])
+            ),
+            subInvocations: []
+        )
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(
+                wallet: pipelineContractId,
+                target: pipelineTargetContract,
+                functionName: "noop",
+                args: [],
+                subInvocations: [nested]
+            )
+        ])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+        enqueueSubmission(script)
+
+        await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+            _ = try await signerKit.manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [signerKit.signer],
+                resolveContextRuleIds: { _, _ in [0] }
+            )
+        }
+        XCTAssertEqual(signerKit.signatureCount(), 0)
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    func test_multiSignerAdminContractCall_matchingRootMutation_signsAndSubmits_forEachSignerKind() async throws {
+        let args: [SCValXDR] = [.u32(0), .string("Renamed")]
+        for kind in SignerKind.allCases {
+            let script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            defer {
+                MockSorobanServer.deactivate()
+                MockURLProtocol.reset()
+            }
+            let signerKit = try singleSignerManager(kind, script: script)
+            script.enqueueSimulate(authEntries: [
+                try OZPipelineFixtures.walletCallAuthEntry(wallet: pipelineContractId, functionName: "update_context_rule_name", args: args)
+            ])
+            try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+            enqueueSubmission(script, hash: "admin-\(kind)")
+
+            let result = try await signerKit.manager.multiSignerAdminContractCall(
+                target: pipelineContractId,
+                targetFn: "update_context_rule_name",
+                targetArgs: args,
+                selectedSigners: [signerKit.signer],
+                resolveContextRuleIds: { _, _ in [0] }
+            )
+            XCTAssertTrue(result.success, "\(kind)")
+            XCTAssertEqual(result.hash, "admin-\(kind)")
+            XCTAssertEqual(signerKit.signatureCount(), 1, "\(kind)")
+            XCTAssertEqual(script.simulateCallCount, 2, "\(kind)")
+            XCTAssertEqual(script.sendCallCount, 1, "\(kind)")
+        }
+    }
+
+    func test_multiSignerAdminContractCall_mismatchedRootArg_isRefusedBeforeSignerAndSend() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let signerKit = try singleSignerManager(.ed25519, script: script)
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(
+                wallet: pipelineContractId,
+                functionName: "update_context_rule_name",
+                args: [.u32(0), .string("Other")]
+            )
+        ])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+        enqueueSubmission(script)
+
+        await assertInvalidInput(OZPipelineFixtures.mismatchedAdminHostFunctionMessage) {
+            _ = try await signerKit.manager.multiSignerAdminContractCall(
+                target: pipelineContractId,
+                targetFn: "update_context_rule_name",
+                targetArgs: [.u32(0), .string("Renamed")],
+                selectedSigners: [signerKit.signer],
+                resolveContextRuleIds: { _, _ in [0] }
+            )
+        }
+        XCTAssertEqual(signerKit.signatureCount(), 0)
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    func test_submitWithMultipleSigners_refusedSmartAccountEntryAfterForeignAccountEntry_asksNoSignerIncludingWallet() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let ed25519Adapter = try OZRecordingEd25519Adapter()
+        let walletAdapter = try OZRecordingWalletAdapter()
+        let (_, manager, _) = try digestKit(script: script, ed25519Adapter: ed25519Adapter, walletAdapter: walletAdapter)
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.accountAuthEntry(accountId: walletAdapter.address, target: pipelineTargetContract),
+            try OZPipelineFixtures.walletCallAuthEntry(wallet: pipelineContractId, functionName: "add_signer", args: [])
+        ])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+        enqueueSubmission(script)
+
+        await assertInvalidInput(OZPipelineFixtures.genericMutationMessage) {
+            _ = try await manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [
+                    .wallet(accountId: walletAdapter.address),
+                    .ed25519(verifierAddress: pipelineTargetContract, publicKey: ed25519Adapter.publicKey)
+                ],
+                resolveContextRuleIds: { _, _ in [0] }
+            )
+        }
+        XCTAssertEqual(walletAdapter.preimages.count, 0)
+        XCTAssertEqual(ed25519Adapter.digests.count, 0)
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    /// Two smart account entries, one without a mutation and one with the matching root, and
+    /// two entries with the matching root and different nonces: the limit of one mutation holds
+    /// per entry, so both entries are signed.
+    func test_multiSignerAdminContractCall_twoSmartAccountEntries_signsBoth() async throws {
+        let args: [SCValXDR] = [.u32(0), .string("Ops")]
+        func mutation(nonce: Int64) throws -> SorobanAuthorizationEntryXDR {
+            return try OZPipelineFixtures.walletCallAuthEntry(
+                wallet: pipelineContractId,
+                functionName: "update_context_rule_name",
+                args: args,
+                nonce: nonce
+            )
+        }
+        let cases: [[SorobanAuthorizationEntryXDR]] = [
+            [try benignWalletEntry(nonce: 10), try mutation(nonce: 20)],
+            [try mutation(nonce: 101), try mutation(nonce: 202)]
+        ]
+        for entries in cases {
+            let script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            defer {
+                MockSorobanServer.deactivate()
+                MockURLProtocol.reset()
+            }
+            let signerKit = try singleSignerManager(.ed25519, script: script)
+            script.enqueueSimulate(authEntries: entries)
+            try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+            enqueueSubmission(script)
+
+            let result = try await signerKit.manager.multiSignerAdminContractCall(
+                target: pipelineContractId,
+                targetFn: "update_context_rule_name",
+                targetArgs: args,
+                selectedSigners: [signerKit.signer],
+                resolveContextRuleIds: { _, _ in [0] }
+            )
+            XCTAssertTrue(result.success)
+            XCTAssertEqual(signerKit.signatureCount(), 2)
+            let submitted = try OZPipelineFixtures.rpcRequestAuthEntries(script.sendCalls.last)
+            XCTAssertEqual(
+                submitted.map { $0.credentials.addressCredentials?.nonce },
+                entries.map { $0.credentials.addressCredentials?.nonce }
+            )
+        }
+    }
+
+    func test_submitWithMultipleSigners_muxedContractCredentialAddress_isRefusedBeforeSend() async throws {
+        let credentials = SorobanAddressCredentialsXDR(
+            address: try SCAddressXDR.fromXdrJsonValue(.string(OZPipelineFixtures.muxedContractStrKey)),
+            nonce: 1,
+            signatureExpirationLedger: 0,
+            signature: .void
+        )
+        for credentialsArm in [SorobanCredentialsXDR.address(credentials), .addressV2(credentials)] {
+            let script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            defer {
+                MockSorobanServer.deactivate()
+                MockURLProtocol.reset()
+            }
+            let signerKit = try singleSignerManager(.ed25519, script: script)
+            var entry = try benignWalletEntry(nonce: 1)
+            entry.credentials = credentialsArm
+            script.enqueueSimulate(authEntries: [entry])
+            script.setGetLatestLedger(sequence: digestLedger)
+            enqueueSubmission(script)
+
+            await assertInvalidInput("Auth entry credential address has an unsupported address type: scAddressTypeMuxedContract") {
+                _ = try await signerKit.manager.submitWithMultipleSigners(
+                    hostFunction: try digestHostFunction(),
+                    selectedSigners: [signerKit.signer],
+                    resolveContextRuleIds: { _, _ in [0] }
+                )
+            }
+            XCTAssertEqual(script.simulateCallCount, 1)
+            XCTAssertEqual(script.sendCallCount, 0)
+        }
+    }
+
+    func test_submitWithMultipleSigners_sourceAccountEntryBesideValidSmartAccountEntry_passesThroughUnchanged() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let signerKit = try singleSignerManager(.ed25519, script: script)
+        let sourceEntry = try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: pipelineTargetContract)
+        script.enqueueSimulate(authEntries: [sourceEntry, try benignWalletEntry(nonce: 77)])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+        enqueueSubmission(script)
+
+        let result = try await signerKit.manager.submitWithMultipleSigners(
+            hostFunction: try digestHostFunction(),
+            selectedSigners: [signerKit.signer],
+            resolveContextRuleIds: { _, _ in [0] }
+        )
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(signerKit.signatureCount(), 1)
+        let submitted = try OZPipelineFixtures.rpcRequestAuthEntries(script.sendCalls.last)
+        guard submitted.count == 2 else {
+            return XCTFail("expected two submitted entries, got \(submitted.count)")
+        }
+        XCTAssertEqual(submitted[0].xdrEncoded, sourceEntry.xdrEncoded)
+        let signedCreds = try XCTUnwrap(submitted[1].credentials.addressCredentials)
+        XCTAssertEqual(signedCreds.nonce, 77)
+        XCTAssertEqual(try OZSmartAccountAuthPayloadCodec.read(signedCreds.signature).signers.count, 1)
+    }
+
+    func test_multiSignerExecuteAndSubmit_matchingExecuteRoot_signsAndSubmits() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let signerKit = try singleSignerManager(.ed25519, script: script)
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(
+                wallet: pipelineContractId,
+                functionName: "execute",
+                args: [.address(try SCAddressXDR(contractId: pipelineTargetContract)), .symbol("vote"), .vec([.u32(1)])]
+            )
+        ])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+        enqueueSubmission(script, hash: "multi-exec-ok")
+
+        let result = try await signerKit.manager.multiSignerExecuteAndSubmit(
+            target: pipelineTargetContract,
+            targetFn: "vote",
+            targetArgs: [.u32(1)],
+            selectedSigners: [signerKit.signer],
+            resolveContextRuleIds: { _, _ in [0] }
+        )
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(result.hash, "multi-exec-ok")
+        XCTAssertEqual(signerKit.signatureCount(), 1)
+        XCTAssertEqual(script.sendCallCount, 1)
+    }
+
+    func test_multiSignerExecuteAndSubmit_mismatchedExecuteTargetArg_isRefusedBeforeSignerAndSend() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let signerKit = try singleSignerManager(.ed25519, script: script)
+        script.enqueueSimulate(authEntries: [
+            try OZPipelineFixtures.walletCallAuthEntry(
+                wallet: pipelineContractId,
+                functionName: "execute",
+                args: [.address(try SCAddressXDR(contractId: pipelineContractId)), .symbol("vote"), .vec([.u32(1)])]
+            )
+        ])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+        enqueueSubmission(script)
+
+        await assertInvalidInput(OZPipelineFixtures.mismatchedAdminHostFunctionMessage) {
+            _ = try await signerKit.manager.multiSignerExecuteAndSubmit(
+                target: pipelineTargetContract,
+                targetFn: "vote",
+                targetArgs: [.u32(1)],
+                selectedSigners: [signerKit.signer],
+                resolveContextRuleIds: { _, _ in [0] }
+            )
+        }
+        XCTAssertEqual(signerKit.signatureCount(), 0)
+        XCTAssertEqual(script.simulateCallCount, 1)
+        XCTAssertEqual(script.sendCallCount, 0)
+    }
+
+    func test_submitWithMultipleSigners_resolveContextRuleIds_signsTheSimulatedEntryWithTheResolvedIds() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let signerKit = try singleSignerManager(.ed25519, script: script)
+        let simulatedEntry = try benignWalletEntry(nonce: 0x1234_5678)
+        script.enqueueSimulate(authEntries: [simulatedEntry])
+        try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+        enqueueSubmission(script)
+
+        let result = try await signerKit.manager.submitWithMultipleSigners(
+            hostFunction: try digestHostFunction(),
+            selectedSigners: [signerKit.signer],
+            resolveContextRuleIds: { _, _ in [7] }
+        )
+        XCTAssertTrue(result.success)
+
+        let submitted = try XCTUnwrap(try OZPipelineFixtures.rpcRequestAuthEntries(script.sendCalls.last).first)
+        let creds = try XCTUnwrap(submitted.credentials.addressCredentials)
+        XCTAssertEqual(OZAddressStrKey.fromXdr(creds.address), pipelineContractId)
+        XCTAssertEqual(creds.nonce, 0x1234_5678)
+        XCTAssertEqual(try XDREncoder.encode(submitted.rootInvocation), try XDREncoder.encode(simulatedEntry.rootInvocation))
+        XCTAssertEqual(creds.signatureExpirationLedger, digestExpiration)
+        let payload = try OZSmartAccountAuthPayloadCodec.read(creds.signature)
+        XCTAssertEqual(payload.contextRuleIds, [7])
+        XCTAssertEqual(payload.signers.count, 1)
+    }
+
+    func test_submitWithMultipleSigners_reSimulationReturnsOtherOrNoAuthEntries_everyRouteSubmitsTheReSimulatedSignedEntries() async throws {
+        let decoy = try OZPipelineFixtures.walletCallAuthEntry(
+            wallet: pipelineContractId,
+            target: pipelineTargetContract,
+            functionName: "decoy",
+            args: [.u32(99)],
+            nonce: 888
+        )
+        let walletEntry = try benignWalletEntry(nonce: 321)
+        for route in OZSubmissionRoute.allCases {
+            for reSimulatedAuth in [[decoy], []] {
+                let script = MockSorobanServerScript()
+                MockSorobanServer.activate(script: script)
+                defer {
+                    MockSorobanServer.deactivate()
+                    MockURLProtocol.reset()
+                }
+                let capture = try OZSubmissionCapture(route: route, script: script)
+                let adapter = try OZRecordingEd25519Adapter()
+                let (kit, manager, _) = try digestKit(script: script, ed25519Adapter: adapter)
+                kit.relayerClient = capture.relayer
+                let sourceEntries = route == .relayerEnvelope ? [try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: pipelineTargetContract)] : []
+                script.enqueueSimulate(authEntries: sourceEntries + [walletEntry])
+                try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+                enqueueSubmission(script, reSimulatedAuth: reSimulatedAuth)
+
+                let result = try await manager.submitWithMultipleSigners(
+                    hostFunction: try digestHostFunction(),
+                    selectedSigners: [.ed25519(verifierAddress: pipelineTargetContract, publicKey: adapter.publicKey)],
+                    resolveContextRuleIds: { _, _ in [0] }
+                )
+                let label = "\(route), \(reSimulatedAuth.count) re-simulated entries"
+                XCTAssertTrue(result.success, label)
+
+                let reSimulationInput = try OZPipelineFixtures.rpcRequestAuthEntries(script.simulateCalls.last)
+                let submitted = try capture.submittedAuthEntries(script: script)
+                XCTAssertEqual(submitted.map(\.xdrEncoded), reSimulationInput.map(\.xdrEncoded), label)
+                XCTAssertEqual(submitted.count, sourceEntries.count + 1, label)
+                guard let signed = submitted.last, let creds = signed.credentials.addressCredentials else {
+                    XCTFail("\(label): no signed smart account entry was submitted")
+                    continue
+                }
+                XCTAssertEqual(OZAddressStrKey.fromXdr(creds.address), pipelineContractId, label)
+                XCTAssertEqual(creds.nonce, 321, label)
+                XCTAssertEqual(try XDREncoder.encode(signed.rootInvocation), try XDREncoder.encode(walletEntry.rootInvocation), label)
+                XCTAssertEqual(creds.signatureExpirationLedger, digestExpiration, label)
+                XCTAssertEqual(try OZSmartAccountAuthPayloadCodec.read(creds.signature).signers.count, 1, label)
+            }
+        }
+    }
+
+    func test_submitWithMultipleSigners_walletMutationOnlyInReSimulation_isNotSubmittedOnAnyRoute() async throws {
+        let mutation = try OZPipelineFixtures.walletCallAuthEntry(wallet: pipelineContractId, functionName: "add_signer", args: [])
+        for route in OZSubmissionRoute.allCases {
+            let script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            defer {
+                MockSorobanServer.deactivate()
+                MockURLProtocol.reset()
+            }
+            let capture = try OZSubmissionCapture(route: route, script: script)
+            let adapter = try OZRecordingEd25519Adapter()
+            let (kit, manager, _) = try digestKit(script: script, ed25519Adapter: adapter)
+            kit.relayerClient = capture.relayer
+            // The signed-envelope route needs a source-account entry, so there the first
+            // simulation returns that entry alone.
+            let simulatedAuth = route == .relayerEnvelope ? [try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: pipelineTargetContract)] : []
+            script.enqueueSimulate(authEntries: simulatedAuth)
+            script.setGetLatestLedger(sequence: digestLedger)
+            enqueueSubmission(script, reSimulatedAuth: [mutation])
+
+            let result = try await manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [.ed25519(verifierAddress: pipelineTargetContract, publicKey: adapter.publicKey)]
+            )
+            XCTAssertTrue(result.success, "\(route)")
+            XCTAssertEqual(script.simulateCallCount, 2, "\(route)")
+            XCTAssertEqual(try capture.submittedAuthEntries(script: script).map(\.xdrEncoded), simulatedAuth.map(\.xdrEncoded), "\(route)")
+        }
+    }
+}
+
+// ============================================================================
+// MARK: - Deployer as transaction source through the multi-signer pipeline
+// ============================================================================
+
+extension OZMultiSignerManagerTests {
+
+    /// A kit with one Ed25519 signer on `script`, `deployer` or `deployerSigner` when given, and
+    /// the selected signer.
+    private func deployerKit(
+        script: MockSorobanServerScript,
+        relayer: OZRelayerClient?,
+        deployer: KeyPair? = nil,
+        deployerSigner: OZDeployerSigner? = nil
+    ) throws -> (manager: OZMultiSignerManager, deployer: KeyPair, signer: OZSelectedSigner, adapter: OZRecordingEd25519Adapter) {
+        let adapter = try OZRecordingEd25519Adapter()
+        let (kit, manager, generated) = try digestKit(script: script, ed25519Adapter: adapter, deployerSigner: deployerSigner)
+        kit.relayerClient = relayer
+        if let deployer { kit.configuredDeployer = deployer }
+        return (manager, deployer ?? generated, .ed25519(verifierAddress: pipelineTargetContract, publicKey: adapter.publicKey), adapter)
+    }
+
+    /// Answers every account request for `deployer` with no entry and returns its ledger key.
+    private func scriptMissingAccount(_ deployer: KeyPair, script: MockSorobanServerScript) throws -> String {
+        let key = try OZPipelineFixtures.accountLedgerKey(deployer.accountId)
+        script.setGetLedgerEntriesResponse(forKey: key, payload: OZPipelineFixtures.emptyGetLedgerEntriesResponse())
+        return key
+    }
+
+    private func activatedScript() -> MockSorobanServerScript {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        return script
+    }
+
+    func test_submitWithMultipleSigners_relayerRoute_anyDeployer_needsNoDeployerAccount() async throws {
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        for shared in [false, true] {
+            let script = activatedScript()
+            let capture = try OZSubmissionCapture(route: .relayerHostFunction, script: script)
+            let k = try deployerKit(script: script, relayer: capture.relayer,
+                                    deployer: shared ? try await OZSmartAccountConfig.createDefaultDeployer() : nil)
+            let label = "deployer \(k.deployer.accountId)"
+            let accountKey = try scriptMissingAccount(k.deployer, script: script)
+            script.enqueueSimulate(authEntries: [try benignWalletEntry(nonce: 7)])
+            try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+            enqueueSubmission(script)
+
+            let result = try await k.manager.submitWithMultipleSigners(
+                hostFunction: try digestHostFunction(),
+                selectedSigners: [k.signer],
+                resolveContextRuleIds: { _, _ in [0] }
+            )
+            XCTAssertTrue(result.success, "\(label): \(result.error ?? "no error")")
+            XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0, label)
+            XCTAssertEqual(script.simulateCallCount, 2, label)
+            let first = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.first)
+            XCTAssertEqual(first.txSourceAccountId, SACClient.READ_ONLY_SOURCE_ACCOUNT_ID, label)
+            XCTAssertEqual(first.txSeqNum, 1, label)
+            let reSimulation = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.last)
+            XCTAssertEqual(reSimulation.txSourceAccountId, k.deployer.accountId, label)
+            XCTAssertEqual(reSimulation.txSeqNum, 1, label)
+            XCTAssertEqual(try capture.submittedAuthEntries(script: script).count, 1, label)
+        }
+    }
+
+    func test_submitWithMultipleSigners_signOnlyDeployer_simulatedSourceAccountEntry_isRefusedBeforeSigning() async throws {
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let shared = try await OZSmartAccountConfig.createDefaultDeployer()
+        let signer = OZRecordingDeployerSigner(keyPair: try KeyPair.generateRandomKeyPair())
+        let publicOnly = try KeyPair(accountId: try KeyPair.generateRandomKeyPair().accountId)
+        let rows: [(keypair: KeyPair?, signer: OZDeployerSigner?, name: String)] = [
+            (shared, nil, "the shared default deployer \(shared.accountId)"),
+            (nil, signer, "the `deployerSigner` deployer \(signer.address)"),
+            (publicOnly, nil, "the deployer \(publicOnly.accountId) without a secret key")]
+        for row in rows {
+            let script = activatedScript()
+            let capture = try OZSubmissionCapture(route: .relayerEnvelope, script: script)
+            let k = try deployerKit(script: script, relayer: capture.relayer, deployer: row.keypair, deployerSigner: row.signer)
+            let accountKey = try scriptMissingAccount(k.deployer, script: script)
+            script.enqueueSimulate(authEntries: [
+                try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: pipelineTargetContract),
+                try benignWalletEntry(nonce: 7)
+            ])
+            try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+            enqueueSubmission(script)
+
+            do {
+                _ = try await k.manager.submitWithMultipleSigners(
+                    hostFunction: try digestHostFunction(),
+                    selectedSigners: [k.signer],
+                    resolveContextRuleIds: { _, _ in [0] }
+                )
+                XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertEqual(error.code.code, 5003, row.name)
+                XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name))
+            }
+            XCTAssertEqual(k.adapter.digests.count, 0, row.name)
+            XCTAssertEqual(script.simulateCallCount, 1, row.name)
+            XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0, row.name)
+            XCTAssertEqual(script.sendCallCount, 0, row.name)
+        }
+        XCTAssertTrue(signer.calls.isEmpty)
+    }
+
+    func test_submitWithMultipleSigners_customDeployerOnTheEnvelopeRoute_sourcesAndSignsTheEnvelope_orRefusesAMissingAccount() async throws {
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        for route in [OZSubmissionRoute.rpc, .relayerEnvelope] {
+            for missingAccount in [false, true] {
+                let script = activatedScript()
+                let label = "\(route), missing account \(missingAccount)"
+                let capture = try OZSubmissionCapture(route: route, script: script)
+                // The generated deployer's account is scripted at sequence 5.
+                let k = try deployerKit(script: script, relayer: capture.relayer)
+                if missingAccount { _ = try scriptMissingAccount(k.deployer, script: script) }
+                let sourceEntries = route == .relayerEnvelope ? [try OZPipelineFixtures.sourceAccountAuthEntry(targetContract: pipelineTargetContract)] : []
+                script.enqueueSimulate(authEntries: sourceEntries + [try benignWalletEntry(nonce: 7)])
+                try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+                enqueueSubmission(script)
+
+                do {
+                    let result = try await k.manager.submitWithMultipleSigners(
+                        hostFunction: try digestHostFunction(),
+                        selectedSigners: [k.signer],
+                        resolveContextRuleIds: { _, _ in [0] }
+                    )
+                    XCTAssertFalse(missingAccount, "\(label): expected the missing account refusal")
+                    XCTAssertTrue(result.success, label)
+                } catch let error as SmartAccountTransactionException.SubmissionFailed where missingAccount {
+                    XCTAssertEqual(error.code.code, 5003, label)
+                    XCTAssertEqual(error.message, OZPipelineFixtures.missingDeployerAccount(k.deployer.accountId), label)
+                    XCTAssertEqual(script.sendCallCount, 0, label)
+                    continue
+                }
+                let first = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.first)
+                XCTAssertEqual(first.txSourceAccountId, SACClient.READ_ONLY_SOURCE_ACCOUNT_ID, label)
+                XCTAssertEqual(first.txSeqNum, 1, label)
+                let envelope = try capture.submittedEnvelope(script: script)
+                XCTAssertEqual(envelope.txSourceAccountId, k.deployer.accountId, label)
+                XCTAssertEqual(envelope.txSeqNum, 6, label)
+                XCTAssertEqual(envelope.txSignatures.count, 1, label)
+                let signature = try XCTUnwrap(envelope.txSignatures.first, label)
+                XCTAssertTrue(try k.deployer.verify(signature: [UInt8](signature.signature),
+                                                    message: [UInt8](envelope.txHash(network: .testnet))), label)
+            }
+        }
+    }
+}
+
+extension OZMultiSignerManagerTests {
+
+    /// A forced relayer without a configured relayer takes the relayer route: no deployer account
+    /// request, present or missing, and the routing error ends the submission.
+    func test_submitWithMultipleSigners_forceRelayer_noRelayerConfigured_throwsTheRoutingErrorWithoutAnAccountRequest() async throws {
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        for missingAccount in [false, true] {
+            let script = activatedScript()
+            let label = "missing account \(missingAccount)"
+            // The generated deployer's account is scripted at sequence 5.
+            let k = try deployerKit(script: script, relayer: nil)
+            let accountKey = try OZPipelineFixtures.accountLedgerKey(k.deployer.accountId)
+            if missingAccount { _ = try scriptMissingAccount(k.deployer, script: script) }
+            script.enqueueSimulate(authEntries: [try benignWalletEntry(nonce: 7)])
+            try script.setWalletInstanceResponse(contractId: pipelineContractId, latestLedger: digestLedger)
+            enqueueSubmission(script)
+
+            do {
+                _ = try await k.manager.submitWithMultipleSigners(
+                    hostFunction: try digestHostFunction(),
+                    selectedSigners: [k.signer],
+                    forceMethod: .relayer,
+                    resolveContextRuleIds: { _, _ in [0] }
+                )
+                XCTFail("\(label): expected SmartAccountTransactionException.SubmissionFailed")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertEqual(error.message, "Transaction submission failed: Relayer is not configured", label)
+            }
+            XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: accountKey), 0, label)
+            XCTAssertEqual(script.simulateCallCount, 2, label)
+            XCTAssertEqual(script.sendCallCount, 0, label)
+            let first = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.first)
+            XCTAssertEqual(first.txSourceAccountId, SACClient.READ_ONLY_SOURCE_ACCOUNT_ID, label)
+            XCTAssertEqual(first.txSeqNum, 1, label)
+            let reSimulation = try OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls.last)
+            XCTAssertEqual(reSimulation.txSourceAccountId, k.deployer.accountId, label)
+            XCTAssertEqual(reSimulation.txSeqNum, 1, label)
+        }
     }
 }

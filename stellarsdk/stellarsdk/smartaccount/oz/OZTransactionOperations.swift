@@ -61,11 +61,11 @@ public struct OZTransactionResult: Sendable, Equatable, Hashable {
 /// Callback that resolves the context rule identifiers to bind into the auth
 /// digest for a single authorization entry during the signing loop.
 ///
-/// The callback is invoked once per matching auth entry. The first argument
-/// carries the authorization entry being signed; the second is the entry's index
-/// in the simulation-supplied list. The returned identifiers replace the
-/// automatic context-rule resolution that otherwise runs against the connected
-/// signer set.
+/// The callback is invoked once per auth entry of the connected smart account;
+/// source-account entries and entries of other addresses skip it. The first
+/// argument carries the authorization entry being signed; the second is the
+/// entry's index in the simulation-supplied list. The returned identifiers replace
+/// the automatic context-rule resolution that otherwise runs against the signer set.
 ///
 /// Errors thrown from the callback propagate to the caller of ``OZTransactionOperations/submit(hostFunction:auth:forceMethod:resolveContextRuleIds:)``.
 public typealias OZResolveContextRuleIds = @Sendable (
@@ -91,17 +91,30 @@ public typealias OZResolveContextRuleIds = @Sendable (
 ///
 /// Instances are constructed by ``OZSmartAccountKit`` and accessed through
 /// `kit.transactionOperations`.
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// A transaction already submitted stays submitted; the `transactionSubmitted` event
+/// carries its hash even if the call subsequently ends with cancellation.
+/// `fundWallet` emits no such event and may have funded the wallet when its call is cancelled.
 public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendable {
 
     // MARK: - Stored properties
 
     let kit: OZSmartAccountKitProtocol
+    private let now: @Sendable () -> DispatchTime
+    private let sleep: @Sendable (UInt64) async throws -> Void
 
     // MARK: - Initialization
 
     /// Internal initializer; instances are constructed by `OZSmartAccountKit`.
-    internal init(kit: OZSmartAccountKitProtocol) {
+    internal init(
+        kit: OZSmartAccountKitProtocol,
+        now: @escaping @Sendable () -> DispatchTime = { DispatchTime.now() },
+        sleep: @escaping @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+    ) {
         self.kit = kit
+        self.now = now
+        self.sleep = sleep
     }
 
     /// Transfers tokens from the connected smart account to a recipient.
@@ -114,6 +127,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// ``contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``
     /// to drive the full simulate / sign / submit pipeline.
     ///
+    /// Refuses an authorization entry of the smart account that calls a wallet mutation
+    /// function on it; use `adminContractCall` or `multiSignerAdminContractCall` for such a
+    /// call.
+    ///
     /// - Parameters:
     ///   - tokenContract: SEP-41 token contract address (`C…` strkey).
     ///   - recipient: Recipient address (`G…` account or `C…` contract).
@@ -123,18 +140,23 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///     ``fetchTokenDecimals(tokenContract:)``. Supply it to avoid the extra
     ///     RPC round trip when the scale is already known.
     ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional context-rule resolver override.
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected`` when no wallet is connected;
     ///   ``SmartAccountValidationException`` for invalid inputs or self-transfer;
     ///   ``SmartAccountTransactionException`` for simulation, signing, or submission failures;
     ///   ``WebAuthnException`` for biometric-authentication failures.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func transfer(
         tokenContract: String,
         recipient: String,
         amount: String,
         decimals: Int? = nil,
-        forceMethod: OZSubmissionMethod? = nil
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
         try requireStellarAddress(recipient, fieldName: "recipient")
         if recipient == connected.contractId {
@@ -148,6 +170,9 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         if let decimals = decimals {
             resolvedDecimals = decimals
         } else {
+            try requireContractAddress(tokenContract, fieldName: "tokenContract")
+            try OZTransactionOperations.requireAmountFormatAndSign(amount)
+            try await requireNotSignOnlyDeployerSource(forceMethod: forceMethod, selectedSigners: [])
             resolvedDecimals = try await fetchTokenDecimals(tokenContract: tokenContract)
         }
         let baseUnits = try OZTransactionOperations.amountToBaseUnits(amount, decimals: resolvedDecimals)
@@ -170,7 +195,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             target: tokenContract,
             targetFn: "transfer",
             targetArgs: targetArgs,
-            forceMethod: forceMethod
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds
         )
     }
 
@@ -185,6 +211,12 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   a valid contract address; ``SmartAccountTransactionException`` when the
     ///   simulation fails or the contract does not return a valid `u32` value.
     public func fetchTokenDecimals(tokenContract: String) async throws -> Int {
+        return try await endingCancelledCallAsCancellation {
+            try await performFetchTokenDecimals(tokenContract: tokenContract)
+        }
+    }
+
+    private func performFetchTokenDecimals(tokenContract: String) async throws -> Int {
         try requireContractAddress(tokenContract, fieldName: "tokenContract")
 
         let invokeArgs = InvokeContractArgsXDR(
@@ -211,6 +243,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// contract interaction (token approvals, token transfers, DeFi protocol
     /// calls) where the smart account is the authorized party.
     ///
+    /// Refuses an authorization entry of the smart account that calls a wallet mutation
+    /// function on it; use `adminContractCall` or `multiSignerAdminContractCall` for such a
+    /// call.
+    ///
     /// - Parameters:
     ///   - target: Target contract address (`C…` strkey).
     ///   - targetFn: Function name to invoke on the target contract.
@@ -221,12 +257,78 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func contractCall(
         target: String,
         targetFn: String,
         targetArgs: [SCValXDR] = [],
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
+        return try await contractCallWithIntent(
+            target: target,
+            targetFn: targetFn,
+            targetArgs: targetArgs,
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .generic
+        )
+    }
+
+    /// Calls `targetFn` on `target` on the admin signing path.
+    ///
+    /// The authorization entry of the smart account may carry one call that changes the
+    /// wallet (`execute`, `upgrade`, `add_policy`, `remove_policy`, `add_signer`,
+    /// `remove_signer`, `add_context_rule`, `remove_context_rule`, `batch_add_signer`,
+    /// `update_context_rule_name`, `update_context_rule_valid_until`), as its root and equal
+    /// to this call in target, function and arguments. The generic call methods refuse such a
+    /// call on the smart account. An `upgrade` call needs a target hash from
+    /// ``OZSmartAccountConfig/acceptedWasmHashes`` and the smart account as operator. A call
+    /// that changes nothing on the wallet is signed as the generic methods sign it.
+    ///
+    /// - Parameters:
+    ///   - target: Target contract address (`C…` strkey).
+    ///   - targetFn: Function name to invoke on the target contract.
+    ///   - targetArgs: Pre-encoded SCVal arguments forwarded to the function.
+    ///   - forceMethod: Optional submission-method override.
+    ///   - resolveContextRuleIds: Optional override of the automatic
+    ///     context-rule resolution performed during the signing loop.
+    /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
+    /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
+    ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountValidationException/InvalidInput`` (code 7003) when the smart account's
+    ///   entry carries a nested or repeated wallet call, a root wallet call that differs from
+    ///   this call, or an `upgrade` call with a refused hash or operator, and when the
+    ///   simulation returns an `Address` or `AddressV2` entry for another address.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
+    public func adminContractCall(
+        target: String,
+        targetFn: String,
+        targetArgs: [SCValXDR] = [],
+        forceMethod: OZSubmissionMethod? = nil,
+        resolveContextRuleIds: OZResolveContextRuleIds? = nil
+    ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
+        return try await contractCallWithIntent(
+            target: target,
+            targetFn: targetFn,
+            targetArgs: targetArgs,
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
+        )
+    }
+
+    private func contractCallWithIntent(
+        target: String,
+        targetFn: String,
+        targetArgs: [SCValXDR],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
     ) async throws -> OZTransactionResult {
         _ = try kit.requireConnected()
 
@@ -240,11 +342,12 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
         let hostFunction = HostFunctionXDR.invokeContract(invokeArgs)
 
-        return try await submit(
+        return try await submitWithIntent(
             hostFunction: hostFunction,
             auth: [],
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: mutationIntent
         )
     }
 
@@ -264,6 +367,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func executeAndSubmit(
         target: String,
         targetFn: String,
@@ -271,6 +376,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
+        try Task.checkCancellation()
         let connected = try kit.requireConnected()
 
         try requireContractAddress(target, fieldName: "target")
@@ -290,35 +396,45 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
         let hostFunction = HostFunctionXDR.invokeContract(invokeArgs)
 
-        return try await submit(
+        return try await submitWithIntent(
             hostFunction: hostFunction,
             auth: [],
             forceMethod: forceMethod,
-            resolveContextRuleIds: resolveContextRuleIds
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .admin
         )
     }
 
     /// Submits a host function through the full simulate / sign / re-simulate /
     /// submit pipeline.
     ///
-    /// This is the low-level entry point used by ``transfer(tokenContract:recipient:amount:forceMethod:)``,
-    /// ``contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``,
-    /// and ``executeAndSubmit(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``.
-    /// Callers that need to construct a host function manually use this method
-    /// directly. The auth-entry signing pass writes the OpenZeppelin AuthPayload
-    /// Map directly into the credentials' `signature` field; the transaction is
-    /// re-simulated after signing because WebAuthn signatures are larger than the
-    /// placeholders the initial simulation used.
+    /// This is the generic entry point for a host function the caller builds. It
+    /// shares the internal signing pipeline with
+    /// ``transfer(tokenContract:recipient:amount:decimals:forceMethod:resolveContextRuleIds:)``
+    /// and ``contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``,
+    /// and with the admin entry points
+    /// ``adminContractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``,
+    /// ``executeAndSubmit(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)``
+    /// and the submitting methods of the signer, policy and context-rule managers
+    /// without selected signers. The auth-entry signing pass writes the OpenZeppelin
+    /// AuthPayload Map directly into the credentials' `signature` field; the
+    /// transaction is re-simulated after signing because WebAuthn signatures are
+    /// larger than the placeholders the initial simulation used.
     ///
-    /// Before the first ceremony it validates the signers that the smart account
-    /// entries add to the wallet through `add_signer`, `batch_add_signer` or
-    /// `add_context_rule`, and reads the wallet's WASM hash once to select its
-    /// ``OZAuthDigestScheme`` (``OZSmartAccountConfig/authDigestSchemes``); the
-    /// same response sets the signature expiration. A Delegated signer that
-    /// `OZSignerManager.addDelegated` or `OZContextRuleManager.addContextRule`
-    /// refuses, and a muxed contract address (`W…`) as a Delegated address or an
-    /// External verifier, throw a ``SmartAccountValidationException`` before any
-    /// passkey is asked.
+    /// Before the first ceremony it checks that the credential address of every
+    /// `ADDRESS` or `ADDRESS_V2` entry is an account or contract address, and reads
+    /// the wallet's WASM hash once to select its ``OZAuthDigestScheme``
+    /// (``OZSmartAccountConfig/authDigestSchemes``); the same response sets the
+    /// signature expiration.
+    ///
+    /// Refuses an authorization entry of the smart account that calls a wallet mutation
+    /// function on it; use `adminContractCall` or `multiSignerAdminContractCall` for such a
+    /// call. Wallet mutations need an admin entry point, where the signers that a root
+    /// `add_signer`, `batch_add_signer` or `add_context_rule` call adds are validated after
+    /// the mutation guard: a Delegated signer that `OZSignerManager.addDelegated` or
+    /// `OZContextRuleManager.addContextRule` refuses, and a muxed contract address (`W…`) as
+    /// a Delegated address or an External verifier, throw a
+    /// ``SmartAccountValidationException`` before any signer is asked.
     ///
     /// - Parameters:
     ///   - hostFunction: Host function to execute.
@@ -329,36 +445,53 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
+    ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func submit(
         hostFunction: HostFunctionXDR,
         auth: [SorobanAuthorizationEntryXDR],
         forceMethod: OZSubmissionMethod? = nil,
         resolveContextRuleIds: OZResolveContextRuleIds? = nil
     ) async throws -> OZTransactionResult {
-        let connected = try kit.requireConnected()
-        // why: a headless connection carries no passkey credential
-        // (credentialId == nil) and is operable only through the multi-signer /
-        // external-signer pipeline. The single-passkey path below requires a
-        // credential, so refuse a headless caller up front — binding the
-        // credential in the same step — so a misrouted call fails clearly here
-        // rather than late and confusingly inside the credential lookup or the
-        // WebAuthn-provider guard.
-        guard let credentialId = connected.credentialId else {
-            throw SmartAccountValidationException.invalidInput(
-                field: "selectedSigners",
-                reason: "This kit is connected headlessly (no passkey); use the " +
-                    "multi-signer pipeline with explicit selectedSigners for headless operations."
-            )
+        return try await submitWithIntent(
+            hostFunction: hostFunction,
+            auth: auth,
+            forceMethod: forceMethod,
+            resolveContextRuleIds: resolveContextRuleIds,
+            mutationIntent: .generic
+        )
+    }
+
+    internal func submitWithIntent(
+        hostFunction: HostFunctionXDR,
+        auth: [SorobanAuthorizationEntryXDR],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
+    ) async throws -> OZTransactionResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performSubmitWithIntent(hostFunction: hostFunction, auth: auth, forceMethod: forceMethod, resolveContextRuleIds: resolveContextRuleIds, mutationIntent: mutationIntent)
         }
+    }
+
+    private func performSubmitWithIntent(
+        hostFunction: HostFunctionXDR,
+        auth: [SorobanAuthorizationEntryXDR],
+        forceMethod: OZSubmissionMethod?,
+        resolveContextRuleIds: OZResolveContextRuleIds?,
+        mutationIntent: OZMutationIntent
+    ) async throws -> OZTransactionResult {
+        let connected = try kit.requireConnected()
+        let credentialId = try requirePasskeyCredential(connected)
         let deployer = try await kit.getDeployer()
-        let deployerAccount = try await fetchAccount(accountId: deployer.accountId)
+        try await requireNotSignOnlyDeployerSource(deployer: deployer, forceMethod: forceMethod)
 
         let initialOperation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
             auth: auth
         )
         let initialTransaction = try buildTransaction(
-            sourceAccount: deployerAccount,
+            sourceAccount: try placeholderSourceAccount(),
             operations: [initialOperation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )
@@ -367,19 +500,28 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             failureMessagePrefix: "Simulation error: "
         )
         let simulatedAuthEntries = simulation.sorobanAuth ?? []
+        try await requireNotSignOnlyDeployerSource(
+            deployer: deployer,
+            forceMethod: forceMethod,
+            sourceAccountAuth: hasSourceAccountAuth(simulatedAuthEntries)
+        )
 
         let signedAuthEntries = try await signAuthEntriesPass(
             simulatedAuthEntries: simulatedAuthEntries,
             connected: connected,
             credentialId: credentialId,
+            walletMutationHostFunction: mutationIntent == .admin ? hostFunction : nil,
             resolveContextRuleIds: resolveContextRuleIds
         )
 
         if !signedAuthEntries.isEmpty {
+            try Task.checkCancellation()
             do {
                 try await kit.credentialManagerProtocol.updateLastUsed(
                     credentialId: credentialId
                 )
+            } catch let error as CancellationError where Task.isCancelled {
+                throw error
             } catch {
                 // best-effort; the credential update is non-critical
             }
@@ -394,6 +536,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
 
         let signedTransaction = try await rebuildAndReSimulate(
             deployer: deployer,
+            forceMethod: forceMethod,
             hostFunction: hostFunction,
             signedAuthEntries: signedAuthEntries
         )
@@ -409,21 +552,25 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
     }
 
-    /// Signs every authorization entry whose `Address` credentials match the
-    /// connected smart account contract. Entries pointing at other addresses
-    /// and entries with `sourceAccount` credentials are returned unchanged.
+    /// Signs every authorization entry of the connected smart account contract. An `Address`
+    /// or `AddressV2` entry for another address throws
+    /// ``SmartAccountValidationException/InvalidInput`` before any prompt; entries with
+    /// `sourceAccount` credentials are returned unchanged.
     ///
-    /// Validates the signers the smart account entries add, reads the wallet's
-    /// code and the latest ledger, and fetches the active context-rule set once
-    /// before the loop, so no passkey is asked before a refusal or a failed read
-    /// and the per-entry signing pass does not perform N redundant RPC round
-    /// trips.
+    /// Validates the credential addresses, wallet mutation intent, and added
+    /// signers, reads the wallet's code and the latest ledger, and fetches the
+    /// stored context-rule set once before the loop, so no passkey is asked
+    /// before a refusal or a failed read and rule resolution does not repeat the
+    /// fetch per entry. A credential missing from local storage still scans the
+    /// rules again.
     ///
     /// - Parameters:
     ///   - simulatedAuthEntries: Entries returned from the initial simulation.
     ///   - connected: Active connected-state pair identifying the smart account.
     ///   - credentialId: Base64URL-encoded passkey credential id of the connected
     ///     wallet, resolved by the caller after the headless guard.
+    ///   - walletMutationHostFunction: The submitted host function on an admin
+    ///     path, or `nil` on a generic path.
     ///   - resolveContextRuleIds: Optional override of the automatic context-rule
     ///     resolution.
     /// - Returns: Authorization entries with the OZ AuthPayload Map wired into
@@ -434,25 +581,43 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         simulatedAuthEntries: [SorobanAuthorizationEntryXDR],
         connected: ConnectedState,
         credentialId: String,
+        walletMutationHostFunction: HostFunctionXDR?,
         resolveContextRuleIds: OZResolveContextRuleIds?
     ) async throws -> [SorobanAuthorizationEntryXDR] {
         if simulatedAuthEntries.isEmpty {
             return []
         }
 
-        // why: validate the added signers, select the digest scheme and set the
+        // why: validate the auth entries, select the digest scheme and set the
         // expiration ONCE before the signing loop, so no passkey is asked before a
         // refusal or a failed read and the expiration is constant across all auth
         // entries.
         let signingState = try await prepareSigningOperation(
             contractId: connected.contractId,
-            authEntries: simulatedAuthEntries
+            authEntries: simulatedAuthEntries,
+            walletMutationHostFunction: walletMutationHostFunction
         )
         let expiration = signingState.expirationLedger
 
-        // why: pre-fetch the active context rules ONCE so the signer pass
-        // does not perform N additional RPC calls; the rule set is stable
-        // throughout the signing pass.
+        // why: this pipeline signs only for the connected wallet, so an entry for another
+        // address could only go out unsigned; it is refused before any prompt, as the kit
+        // refuses it. Entries with delegates keep their own refusal in the signing loop.
+        for entry in simulatedAuthEntries {
+            switch entry.credentials {
+            case .address(let credentials), .addressV2(let credentials):
+                if OZAddressStrKey.fromXdr(credentials.address) != connected.contractId {
+                    throw SmartAccountValidationException.InvalidInput(
+                        message: "The authorization entry is not for the connected smart account"
+                    )
+                }
+            case .sourceAccount, .addressWithDelegates:
+                continue
+            }
+        }
+
+        // why: pre-fetch the stored context rules ONCE; rule resolution reuses
+        // them for every entry, as the rule set is stable throughout the signing
+        // pass. A credential missing from local storage still scans the rules.
         let contextRules = try await kit.contextRuleManagerProtocol.listContextRules(maxScanId: nil)
 
         var signedAuthEntries: [SorobanAuthorizationEntryXDR] = []
@@ -476,17 +641,11 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
 
-            guard let addressCreds = entry.credentials.addressCredentials else {
+            guard entry.credentials.addressCredentials != nil else {
                 // Unknown credential arm; fail fast rather than silently skipping.
                 throw SmartAccountTransactionException.signingFailed(
                     reason: "Authorization entry has unrecognised credentials and cannot be signed"
                 )
-            }
-
-            let entryAddress = OZAddressStrKey.fromXdr(addressCreds.address)
-            if entryAddress != connected.contractId {
-                signedAuthEntries.append(entry)
-                continue
             }
 
             guard let webauthnProvider = kit.config.webauthnProvider else {
@@ -507,7 +666,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             }
 
             // why: storage hit short-circuits the on-chain lookup; otherwise
-            // the active context rules are scanned for an External signer whose
+            // the stored context rules are scanned for an External signer whose
             // key suffix matches the decoded credential id.
             let stored: OZStoredCredential? = await safeGetCredential(
                 credentialId: credentialId
@@ -536,7 +695,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 resolvedContextRuleIds = try await kit.contextRuleManagerProtocol.resolveContextRuleIdsForEntry(
                     entry: entry,
                     signers: [signer],
-                    contextRules: contextRules
+                    contextRules: contextRules,
+                    latestLedger: signingState.latestLedger
                 )
             }
 
@@ -555,6 +715,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 transports: stored?.transports
             )
             let authResult: WebAuthnAuthenticationResult
+            // Rule resolution can cancel the caller before this entry is signed.
+            try Task.checkCancellation()
             do {
                 authResult = try await webauthnProvider.authenticate(
                     challenge: authDigest,
@@ -598,7 +760,9 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// will accept the envelope.
     ///
     /// - Parameters:
-    ///   - deployer: Source-account keypair owning the transaction envelope.
+    ///   - deployer: Keypair whose account sources the transaction envelope.
+    ///   - forceMethod: Submission-method override that selects the source
+    ///     (``OZManagerHelpers/resimulationSourceAccount(deployer:forceMethod:signedAuthEntries:)``).
     ///   - hostFunction: Host function executed by the transaction.
     ///   - signedAuthEntries: Auth entries with the OZ AuthPayload Map wired
     ///     into every matching entry's `signature` field.
@@ -607,16 +771,21 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   error.
     private func rebuildAndReSimulate(
         deployer: KeyPair,
+        forceMethod: OZSubmissionMethod?,
         hostFunction: HostFunctionXDR,
         signedAuthEntries: [SorobanAuthorizationEntryXDR]
     ) async throws -> Transaction {
-        let refreshedDeployerAccount = try await fetchAccount(accountId: deployer.accountId)
+        let sourceAccount = try await resimulationSourceAccount(
+            deployer: deployer,
+            forceMethod: forceMethod,
+            signedAuthEntries: signedAuthEntries
+        )
         let signedOperation = InvokeHostFunctionOperation(
             hostFunction: hostFunction,
             auth: signedAuthEntries
         )
         let signedTransaction = try buildTransaction(
-            sourceAccount: refreshedDeployerAccount,
+            sourceAccount: sourceAccount,
             operations: [signedOperation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )
@@ -693,9 +862,17 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// Map written by the smart-account signing path — the temp keypair is a
     /// classical Stellar account, not a smart account.
     ///
+    /// The transfer goes through the Soroban RPC with the temporary account as
+    /// source and fee payer, also when a relayer is configured, because the
+    /// relayer sponsors only calls from smart account wallets.
+    ///
+    /// A kit whose network passphrase is not the testnet passphrase fails with
+    /// ``SmartAccountTransactionException/SubmissionFailed`` before any request.
+    ///
     /// - Parameters:
     ///   - nativeTokenContract: Native token contract address (`C…` strkey).
-    ///   - forceMethod: Optional submission-method override.
+    ///   - forceMethod: Optional submission-method override; `.relayer`
+    ///     submits the transfer through the relayer instead of the RPC.
     /// - Returns: Funded amount as a decimal XLM string (for example `"100"` or
     ///   `"12.34567"`). Trailing zeroes in the fractional component are trimmed.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
@@ -704,7 +881,35 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         nativeTokenContract: String,
         forceMethod: OZSubmissionMethod? = nil
     ) async throws -> String {
+        return try await endingCancelledCallAsCancellation {
+            let result = try await performFundWallet(nativeTokenContract: nativeTokenContract, forceMethod: forceMethod)
+            if let error = result.error { throw error }
+            return result.amount!
+        }
+    }
+
+    /// Preserves the funding submission hash for wallet-creation callers.
+    internal func fundWalletResult(
+        nativeTokenContract: String,
+        forceMethod: OZSubmissionMethod? = nil
+    ) async throws -> OZFundWalletResult {
+        try await endingCancelledCallAsCancellation {
+            try await performFundWallet(nativeTokenContract: nativeTokenContract, forceMethod: forceMethod)
+        }
+    }
+
+    private func performFundWallet(
+        nativeTokenContract: String,
+        forceMethod: OZSubmissionMethod?
+    ) async throws -> OZFundWalletResult {
         let connected = try kit.requireConnected()
+        // why: Friendbot funds accounts on testnet only; on another network the
+        // temporary account would never appear on the configured RPC.
+        guard kit.config.networkPassphrase == Network.testnet.passphrase else {
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: "fundWallet only works on testnet"
+            )
+        }
         try requireContractAddress(
             nativeTokenContract,
             fieldName: "nativeTokenContract"
@@ -804,6 +1009,15 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             )
         }
 
+        // why: `convertAndSignAuthEntries` signs every address entry with the
+        // temporary key, so a wallet mutation or unsupported credential address
+        // must not reach it.
+        try await validateSigningAuthEntries(
+            contractId: connected.contractId,
+            authEntries: simulatedAuthEntries,
+            walletMutationHostFunction: nil
+        )
+
         // why: source-account credentials are converted to address credentials
         // signed by the temp keypair so the relayer can substitute its own
         // channel accounts for fee sponsoring.
@@ -835,26 +1049,32 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             relayerMode: false
         )
 
+        // why: the relayer refuses a transfer whose source is not a wallet
+        // contract, so the RPC takes the funding unless the caller forces the
+        // relayer.
+        let useRelayer = forceMethod == .relayer
         // why: the funding flow does not emit `transactionSigned` /
         // `transactionSubmitted` events because it is an internal helper, not
         // a user-initiated transaction.
-        let useRelayer = resolveSubmissionMethod(forceMethod: forceMethod) == .relayer
         let result = try await submitOrRelay(
             transaction: signedTransaction,
             hostFunction: hostFunction,
             signedAuthEntries: signedAuthEntries,
             signer: tempKeypair,
             useRelayer: useRelayer,
-            emitEvents: false
+            emitEvents: false,
+            retainRejectedRelayerHash: true
         )
 
         if !result.success {
-            throw SmartAccountTransactionException.submissionFailed(
-                reason: "Funding transaction failed: \(result.error ?? "unknown error")"
-            )
+            return OZFundWalletResult(success: false, transactionHash: result.hash,
+                error: SmartAccountTransactionException.submissionFailed(
+                    reason: "Funding transaction failed: \(result.error ?? "unknown error")"))
         }
 
-        return OZTransactionOperations.formatXlmAmount(stroops: transferStroops)
+        return OZFundWalletResult(success: true,
+            amount: OZTransactionOperations.formatXlmAmount(stroops: transferStroops),
+            transactionHash: result.hash)
     }
 
     /// Outcome of a single visibility probe issued by
@@ -907,7 +1127,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         let pollIntervalNanos = UInt64(max(1, pollIntervalMs)) * 1_000_000
         // Monotonic deadline: DispatchTime advances independently of wall-clock
         // changes, so a clock adjustment cannot shorten or extend the budget.
-        let deadline = DispatchTime.now() + timeoutSeconds
+        let deadline = now() + timeoutSeconds
         var lastTransientError: SorobanRpcRequestError?
 
         while true {
@@ -922,10 +1142,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 lastTransientError = error
             }
 
-            if DispatchTime.now() >= deadline {
+            if now() >= deadline {
                 break
             }
-            try await Task.sleep(nanoseconds: pollIntervalNanos)
+            try await sleep(pollIntervalNanos)
         }
 
         throw SmartAccountTransactionException.timeout(
@@ -1036,23 +1256,25 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   - timeoutSeconds: Overall budget in seconds, measured against a
     ///     monotonic clock. Defaults to
     ///     ``OZConstants/rpcVisibilityTimeoutSeconds``.
+    /// - Returns: The instance entry that ended the wait.
     /// - Throws: ``SmartAccountTransactionException/Timeout`` when the contract
     ///   is not visible within `timeoutSeconds`;
     ///   ``SmartAccountValidationException/InvalidAddress`` when `contractId`
     ///   cannot be encoded into a ledger key; `CancellationError` when the
     ///   surrounding task is cancelled.
+    @discardableResult
     internal func waitForContractVisibleToRpc(
         contractId: String,
         pollIntervalMs: Int = OZConstants.rpcVisibilityPollIntervalMs,
         timeoutSeconds: Double = Double(OZConstants.rpcVisibilityTimeoutSeconds)
-    ) async throws {
+    ) async throws -> LedgerEntry {
         let ledgerKeyBase64 = try OZTransactionOperations.contractInstanceLedgerKey(
             contractId: contractId
         )
-        _ = try await pollUntilVisible(
+        return try await pollUntilVisible(
             pollIntervalMs: pollIntervalMs,
             timeoutSeconds: timeoutSeconds,
-            probe: { () -> PollOutcome<Void> in
+            probe: { () -> PollOutcome<LedgerEntry> in
                 switch await kit.sorobanServer.getLedgerEntries(
                     base64EncodedKeys: [ledgerKeyBase64]
                 ) {
@@ -1061,7 +1283,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                     // ledger carrying the deployed contract; an empty result is
                     // the structural "not visible yet" signal that drives another
                     // poll.
-                    return response.entries.isEmpty ? .notYetVisible : .visible(())
+                    return response.entries.first.map { .visible($0) } ?? .notYetVisible
                 case .failure(let error):
                     // Every RPC transport failure is a transient error retained
                     // as the eventual timeout cause; the not-visible signal is
@@ -1104,7 +1326,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             contractAddress = try SCAddressXDR(contractId: contractId)
         } catch {
             throw SmartAccountValidationException.invalidAddress(
-                address: contractId,
+                address: SecretSeedRedaction.keyPositionText(contractId),
                 cause: error
             )
         }
@@ -1121,7 +1343,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     }
 
     /// Simulates a host function in isolation and returns the parsed `SCValXDR`
-    /// result.
+    /// result. The transaction's source is ``OZManagerHelpers/placeholderSourceAccount()``,
+    /// so a read needs no deployer account.
     ///
     /// Used by ``fundWallet(nativeTokenContract:forceMethod:)`` to query the
     /// temp keypair's balance, and by other managers that read on-chain state
@@ -1135,12 +1358,17 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     internal func simulateAndExtractResult(
         hostFunction: HostFunctionXDR
     ) async throws -> SCValXDR {
-        let deployer = try await kit.getDeployer()
-        let deployerAccount = try await fetchAccount(accountId: deployer.accountId)
+        return try await simulateRead(hostFunction: hostFunction).value
+    }
 
+    /// Simulates a host function in isolation, as ``simulateAndExtractResult(hostFunction:)``
+    /// does, and also returns the latest ledger the simulation ran at.
+    internal func simulateRead(
+        hostFunction: HostFunctionXDR
+    ) async throws -> (value: SCValXDR, latestLedger: Int) {
         let operation = InvokeHostFunctionOperation(hostFunction: hostFunction)
         let transaction = try buildTransaction(
-            sourceAccount: deployerAccount,
+            sourceAccount: try placeholderSourceAccount(),
             operations: [operation],
             timeoutSeconds: kit.config.timeoutInSeconds
         )
@@ -1160,22 +1388,103 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 reason: "No return value in simulation result"
             )
         }
-        return parsedValue
+        return (parsedValue, simulation.latestLedger)
+    }
+
+    /// Reads the context rule `ruleId` of the smart account `contractId`, without a
+    /// connection.
+    ///
+    /// - Returns: The rule and the latest ledger of the read; `nil` when the rule does not
+    ///   exist (contract error #3000) or does not decode as a context rule, which a connect
+    ///   and sync refuse alike.
+    /// - Throws: ``SmartAccountTransactionException`` for every other failed simulation.
+    internal func readContextRule(contractId: String, ruleId: UInt32) async throws -> (rule: OZParsedContextRule, latestLedger: Int)? {
+        guard let read = try await readRawContextRule(contractId: contractId, ruleId: ruleId),
+              let rule = try? kit.contextRuleManagerProtocol.parseContextRule(read.value) else {
+            return nil
+        }
+        return (rule, read.latestLedger)
+    }
+
+    /// Reads the raw context rule `ruleId` of `contractId`; `nil` when it does not exist
+    /// (contract error #3000).
+    private func readRawContextRule(contractId: String, ruleId: UInt32) async throws -> (value: SCValXDR, latestLedger: Int)? {
+        let hostFunction = HostFunctionXDR.invokeContract(InvokeContractArgsXDR(
+            contractAddress: try SCAddressXDR(contractId: contractId),
+            functionName: ContextRuleMethod.getContextRule,
+            args: [.u32(ruleId)]
+        ))
+        do {
+            return try await simulateRead(hostFunction: hostFunction)
+        } catch let error as SmartAccountTransactionException.SimulationFailed
+                    where error.reportedContractError?.code == UInt32(OZContractErrorCodes.contextRuleNotFound) {
+            return nil
+        }
+    }
+
+    /// Reads the number of context rules stored on `contractId`, expired rules included.
+    ///
+    /// - Returns: The count and the latest ledger of the read.
+    /// - Throws: ``SmartAccountTransactionException`` when the simulation fails;
+    ///   ``SmartAccountValidationException/InvalidInput`` when the result is not a `U32`.
+    internal func readContextRuleCount(contractId: String) async throws -> (count: UInt32, latestLedger: Int) {
+        let read = try await simulateRead(hostFunction: .invokeContract(InvokeContractArgsXDR(
+            contractAddress: try SCAddressXDR(contractId: contractId),
+            functionName: ContextRuleMethod.getContextRulesCount,
+            args: []
+        )))
+        guard case .u32(let count) = read.value else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "result",
+                reason: "Expected U32 result from \(ContextRuleMethod.getContextRulesCount), got: \(read.value.messageText)"
+            )
+        }
+        return (count, read.latestLedger)
+    }
+
+    /// Reads the stored context rules of `contractId` from rule ID 0 upward, below
+    /// `maxScanId`, until the stored rule count is collected. A removed rule leaves its ID
+    /// empty (contract error #3000), which is skipped; every other failure throws.
+    ///
+    /// - Returns: The raw rules in ascending ID order, the stored rule count, and the latest
+    ///   ledger of the count read.
+    internal func readContextRules(
+        contractId: String, maxScanId: UInt32
+    ) async throws -> (rules: [SCValXDR], count: UInt32, latestLedger: Int) {
+        let stored = try await readContextRuleCount(contractId: contractId)
+        var rules: [SCValXDR] = []
+        var id: UInt32 = 0
+        while id < maxScanId && UInt32(rules.count) < stored.count {
+            try Task.checkCancellation()
+            if let rule = try await readRawContextRule(contractId: contractId, ruleId: id) {
+                rules.append(rule.value)
+            }
+            id += 1
+        }
+        return (rules, stored.count, stored.latestLedger)
+    }
+
+    /// Reads the instance entry of the wallet `contractId`.
+    ///
+    /// - Returns: The entry and the latest ledger of the read; `nil` when no contract lives
+    ///   at the address.
+    /// - Throws: ``SmartAccountValidationException/InvalidAddress`` for an address that is
+    ///   no contract address; ``SmartAccountTransactionException/SubmissionFailed`` with the
+    ///   RPC error as cause when the read fails.
+    internal func readWalletInstance(contractId: String) async throws -> (entry: LedgerEntry, latestLedger: Int)? {
+        let instanceKey = try OZTransactionOperations.contractInstanceLedgerKey(contractId: contractId)
+        switch await kit.sorobanServer.getLedgerEntries(base64EncodedKeys: [instanceKey]) {
+        case .success(let response):
+            return response.entries.first.map { ($0, response.latestLedger) }
+        case .failure(let error):
+            throw SmartAccountTransactionException.submissionFailed(
+                reason: "Contract lookup failed for \(contractId): \(rpcErrorMessage(error))",
+                cause: error
+            )
+        }
     }
 
     // MARK: - Private helpers
-
-    /// Returns `true` when any auth entry uses source-account credentials. The
-    /// relayer Mode 2 (signed-envelope) path is engaged when this returns
-    /// `true`; otherwise Mode 1 (host function + auth entries) is used.
-    private func shouldUseRelayerMode2(authEntries: [SorobanAuthorizationEntryXDR]) -> Bool {
-        for entry in authEntries {
-            if case .sourceAccount = entry.credentials {
-                return true
-            }
-        }
-        return false
-    }
 
     /// Searches the on-chain context-rule set for an external signer whose key
     /// data ends with the supplied credential id. Used during the auth-entry
@@ -1373,13 +1682,19 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         signedAuthEntries: [SorobanAuthorizationEntryXDR],
         signer: KeyPair,
         useRelayer: Bool,
-        emitEvents: Bool
+        emitEvents: Bool,
+        retainRejectedRelayerHash: Bool = false
     ) async throws -> OZTransactionResult {
-        let hasSourceAuth = shouldUseRelayerMode2(authEntries: signedAuthEntries)
+        // Mode 2 (a signed envelope to the relayer) when an entry has source-account
+        // credentials; Mode 1 (host function and auth entries) otherwise.
+        let hasSourceAuth = hasSourceAccountAuth(signedAuthEntries)
 
         // Sign the envelope unless we're forwarding to the relayer in Mode 1.
         // RPC submission and Mode 2 both require a signed envelope.
         if !useRelayer || hasSourceAuth {
+            if let name = try await kit.config.signOnlyDeployerName(signer) {
+                throw signOnlyDeployerSourceRefusal(name: name)
+            }
             do {
                 try transaction.sign(
                     keyPair: signer,
@@ -1393,12 +1708,17 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             }
         }
 
+        let recorder = OZSubmissionRecorder.current
+        // The signed envelope's hash finds a transaction whose send has no known outcome.
+        let builtHash = { try? transaction.getTransactionHash(network: .custom(passphrase: self.kit.config.networkPassphrase)) }
         if useRelayer {
             guard let relayer = kit.relayerClient else {
                 throw SmartAccountTransactionException.submissionFailed(
                     reason: "Relayer is not configured"
                 )
             }
+            // A recorder reads the hash of a refused transaction too.
+            let keepRejectedHash = retainRejectedRelayerHash || recorder != nil
             let relayerResponse: OZRelayerResponse
             if hasSourceAuth {
                 let envelope: TransactionEnvelopeXDR
@@ -1410,7 +1730,12 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                         cause: error
                     )
                 }
-                relayerResponse = await relayer.sendXdr(transactionEnvelope: envelope)
+                relayerResponse = keepRejectedHash
+                    ? await relayer.sendXdrKeepingRejectedHash(transactionEnvelope: envelope)
+                    : await relayer.sendXdr(transactionEnvelope: envelope)
+            } else if keepRejectedHash {
+                relayerResponse = await relayer.sendKeepingRejectedHash(
+                    hostFunction: hostFunction, authEntries: signedAuthEntries)
             } else {
                 relayerResponse = await relayer.send(
                     hostFunction: hostFunction,
@@ -1418,7 +1743,9 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
 
-            if emitEvents, let hash = relayerResponse.hash {
+            // An empty hash names no transaction.
+            let relayerHash = relayerResponse.hash.flatMap { $0.isEmpty ? nil : $0 }
+            if emitEvents, let hash = relayerHash {
                 kit.events.emit(
                     .transactionSubmitted(
                         hash: hash,
@@ -1427,12 +1754,27 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
 
-            if relayerResponse.success, let hash = relayerResponse.hash {
+            let error = relayerResponse.error ?? "Relayer submission failed"
+            if relayerResponse.success, let hash = relayerHash {
+                await recorder?.sent(hash)
                 return try await pollForConfirmation(hash: hash)
+            }
+            if relayerResponse.success || relayerResponse.outcomeUnknown {
+                // The relayer builds the transaction of a host function call, so only an
+                // envelope has a hash of its own.
+                recorder?.record(.uncertain(hash: relayerHash ?? (hasSourceAuth ? builtHash() : nil), reason: error))
+            } else if relayerResponse.errorCode == OZRelayerErrorCodes.ONCHAIN_FAILED {
+                if let hash = relayerHash {
+                    await recorder?.sent(hash)
+                }
+                recorder?.record(.failedOnChain(hash: relayerHash, reason: error))
+            } else {
+                recorder?.record(.notSent(reason: error))
             }
             return OZTransactionResult(
                 success: false,
-                error: relayerResponse.error ?? "Relayer submission failed"
+                hash: retainRejectedRelayerHash ? relayerHash : nil,
+                error: error
             )
         }
 
@@ -1442,6 +1784,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         )
         switch sendResponse {
         case .success(let sendResult):
+            if sendResult.status != SendTransactionResponse.STATUS_PENDING
+                && sendResult.status != SendTransactionResponse.STATUS_DUPLICATE {
+                recorder?.record(.notSent(reason: "Transaction submission returned status \(sendResult.status)"))
+            }
             switch sendResult.status {
             case SendTransactionResponse.STATUS_ERROR:
                 return OZTransactionResult(
@@ -1457,6 +1803,12 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             case SendTransactionResponse.STATUS_PENDING,
                  SendTransactionResponse.STATUS_DUPLICATE:
+                guard !sendResult.transactionId.isEmpty else {
+                    // A queued answer without a hash names nothing to poll.
+                    let reason = "No transaction hash returned from submission"
+                    recorder?.record(.uncertain(hash: builtHash(), reason: reason))
+                    throw SmartAccountTransactionException.submissionFailed(reason: reason)
+                }
                 if emitEvents {
                     kit.events.emit(
                         .transactionSubmitted(
@@ -1465,6 +1817,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                         )
                     )
                 }
+                await recorder?.sent(sendResult.transactionId)
                 return try await pollForConfirmation(hash: sendResult.transactionId)
             default:
                 // A status other than PENDING or DUPLICATE reports a
@@ -1477,10 +1830,10 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
         case .failure(let error):
-            throw SmartAccountTransactionException.submissionFailed(
-                reason: "Failed to send transaction: \(rpcErrorMessage(error))",
-                cause: error
-            )
+            // The network may have received the transaction; its hash finds it.
+            let reason = "Failed to send transaction: \(rpcErrorMessage(error))"
+            recorder?.record(.uncertain(hash: builtHash(), reason: reason))
+            throw SmartAccountTransactionException.submissionFailed(reason: reason, cause: error)
         }
     }
 
@@ -1493,8 +1846,15 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             maxAttempts: 30,
             sleepStrategy: { _ in 3.0 }
         )
+        let recorder = OZSubmissionRecorder.current
         switch response {
         case .success(let txResponse):
+            if txResponse.status == GetTransactionResponse.STATUS_SUCCESS
+                || txResponse.status == GetTransactionResponse.STATUS_FAILED {
+                recorder?.record(.known(hash: hash, response: txResponse))
+            } else {
+                recorder?.record(.uncertain(hash: hash, reason: "Transaction status \(txResponse.status) after polling"))
+            }
             switch txResponse.status {
             case GetTransactionResponse.STATUS_SUCCESS:
                 let ledger: UInt32? = txResponse.ledger.map { UInt32($0) }
@@ -1521,6 +1881,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 )
             }
         case .failure(let error):
+            recorder?.record(.uncertain(hash: hash, reason: "Polling failed: \(rpcErrorMessage(error))"), pollingFailure: error)
             return OZTransactionResult(
                 success: false,
                 hash: hash,
@@ -1629,6 +1990,13 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             )
         }
         return baseUnits
+    }
+
+    /// Checks the format and the sign of `amount` before the token decimals are known, so
+    /// only the precision check of ``amountToBaseUnits(_:decimals:)`` remains.
+    internal static func requireAmountFormatAndSign(_ amount: String) throws {
+        // The largest supported scale admits the precision of every token.
+        _ = try amountToBaseUnits(amount, decimals: maxTokenDecimals)
     }
 
     /// Encodes a non-negative integer base-units string as an `i128` `SCValXDR`,
@@ -1859,5 +2227,63 @@ extension SmartAccountException {
             return localized
         }
         return String(describing: error)
+    }
+}
+
+/// What the SDK knows about a transaction it submitted.
+internal enum OZSubmissionOutcome {
+
+    /// The transaction did not leave the device, or the RPC or the relayer refused it.
+    case notSent(reason: String)
+
+    /// The transaction may have reached the network and its outcome is not known; the hash,
+    /// when known, finds it.
+    case uncertain(hash: String?, reason: String)
+
+    /// The network included the transaction; `response` has the status `SUCCESS` or
+    /// `FAILED`.
+    case known(hash: String, response: GetTransactionResponse)
+
+    /// The relayer reports that the network included the transaction and it failed; the
+    /// hash when the relayer names it.
+    case failedOnChain(hash: String?, reason: String)
+}
+
+/// Receives the outcome the submission pipeline reaches for the task it is bound to. A
+/// passkey addition records its signer from that outcome, which the public
+/// ``OZTransactionResult`` does not tell apart: a refused send and an unknown outcome both
+/// read as a failed result.
+internal final class OZSubmissionRecorder: @unchecked Sendable {
+
+    /// The recorder bound to the current task, if any.
+    @TaskLocal static var current: OZSubmissionRecorder?
+
+    /// Called with the transaction hash once the transaction is sent, before polling.
+    let sent: @Sendable (String) async -> Void
+
+    private let lock = NSLock()
+    private var recorded: OZSubmissionOutcome?
+    private var failure: Error?
+
+    init(sent: @escaping @Sendable (String) async -> Void) {
+        self.sent = sent
+    }
+
+    /// The outcome the pipeline reached; `nil` when it ended before the send.
+    var outcome: OZSubmissionOutcome? {
+        lock.lock(); defer { lock.unlock() }
+        return recorded
+    }
+
+    /// The request error of the last poll when every poll after the send failed.
+    var pollingFailure: Error? {
+        lock.lock(); defer { lock.unlock() }
+        return failure
+    }
+
+    func record(_ outcome: OZSubmissionOutcome, pollingFailure: Error? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        recorded = outcome
+        failure = pollingFailure
     }
 }

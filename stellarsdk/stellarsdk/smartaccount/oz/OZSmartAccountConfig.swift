@@ -11,6 +11,21 @@ import Foundation
 // Configuration
 // ============================================================================
 
+/// The Horizon server the kit reads a wallet's creation transaction from when the RPC no
+/// longer holds it.
+public enum OZHorizonUrl: Sendable, Hashable {
+
+    /// SDF Horizon on testnet and mainnet (`StellarSDK.testNetUrl`, `StellarSDK.publicNetUrl`);
+    /// no Horizon on other networks.
+    case networkDefault
+
+    /// No Horizon reads.
+    case disabled
+
+    /// The Horizon server at this URL: HTTPS, or `http://localhost` for development.
+    case custom(String)
+}
+
 /// Configuration for OpenZeppelin Smart Account operations.
 ///
 /// Defines all parameters required to interact with OpenZeppelin smart accounts on
@@ -42,6 +57,8 @@ import Foundation
 /// example, `accountWasmHash` or an `authDigestSchemes` key is not a 64-character hex string,
 /// two `authDigestSchemes` keys that differ only in case map to different schemes, or
 /// `webauthnVerifierAddress` is not a valid C-address).
+///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
 public struct OZSmartAccountConfig: @unchecked Sendable {
 
     // MARK: - Required Configuration
@@ -73,11 +90,19 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
 
     /// The keypair used for deploying smart account contracts.
     ///
-    /// When `nil`, a deterministic deployer is derived from
-    /// `SHA-256("openzeppelin-smart-account-kit")`. Production apps typically supply a
-    /// custom deployer for attribution and traceability. The deployer only pays for
-    /// deployment transactions; it does not control user wallets.
+    /// When both `deployerKeypair` and `deployerSigner` are nil, the deterministic default
+    /// deployer is used, derived from `SHA-256("openzeppelin-smart-account-kit")`. Production apps typically supply a
+    /// custom deployer for attribution and traceability. A custom deployer sources and
+    /// pays every transaction submitted through the RPC or as a signed envelope. The
+    /// shared default never sources or pays a transaction, because its signing key is
+    /// public, so deployments and transactions with it need a relayer. Neither controls
+    /// user wallets.
     public let deployerKeypair: KeyPair?
+
+    /// Signs the deployment authorization entry of the app's own deployer account, whose
+    /// secret key stays outside the app. Deployments and transactions then need a relayer.
+    /// Excludes ``deployerKeypair``.
+    public let deployerSigner: OZDeployerSigner?
 
     /// Session expiry time in milliseconds.
     ///
@@ -102,15 +127,16 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
 
     /// Optional relayer endpoint URL for fee sponsoring.
     ///
-    /// When set, enables gasless transactions by submitting through a fee-bump relayer.
-    /// Allows users with empty wallets to transact.
+    /// When set, the relayer pays the fees, so users with empty wallets can transact.
     public let relayerUrl: String?
 
     /// Optional indexer endpoint URL for credential-to-contract mapping.
     ///
     /// The indexer maps WebAuthn credential IDs to deployed smart account contract
     /// addresses, enabling "Connect Wallet" functionality where users can discover
-    /// previously-created wallets.
+    /// previously-created wallets. `nil` uses the default indexer of testnet and mainnet
+    /// (see ``effectiveIndexerUrl()``). The URL must use HTTPS, or `http://localhost` for
+    /// development.
     public let indexerUrl: String?
 
     /// Optional WebAuthn provider for passkey authentication.
@@ -141,7 +167,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     ///
     /// The contract assigns monotonically increasing IDs to context rules. When rules
     /// are removed, their IDs leave gaps. Iterating from ID `0` up to this value finds
-    /// all active rules. Increase if the account has had many add / remove cycles.
+    /// the stored rules below it. Increase if the account has had many add / remove cycles.
     public let maxContextRuleScanId: UInt32
 
     /// Policies installed on the new wallet's default context rule at deploy time,
@@ -184,28 +210,67 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// Before it asks the first signer of an operation, the kit reads the WASM hash the
     /// wallet runs with one `getLedgerEntries` request, whose latest ledger also sets the
     /// signature expiration, and signs the digest this map gives for it. The built-in table
-    /// maps the stellar-accounts 0.8.0 build `c514d35e...` to
-    /// ``OZAuthDigestScheme/preimageV1``. An entry here takes precedence over it, so it can
-    /// also map that build to ``OZAuthDigestScheme/legacyConcat``. Every other hash signs
-    /// with ``OZAuthDigestScheme/legacyConcat``, as do a wallet whose executable is not a
-    /// WASM hash, an external reference included, and a wallet whose instance entry the RPC
-    /// does not return.
+    /// maps the builds `1b5f4534...` (stellar-contracts 1e513890) and `203e2970...`
+    /// (stellar-accounts 0.7.3) to the legacy digest and the stellar-accounts 0.8.0 build
+    /// `c514d35e...` to the preimage digest. An entry here takes precedence over it. A hash
+    /// in ``acceptedWasmHashes`` without an entry in either table is a configuration error.
     ///
-    /// Map each own build that implements ``OZAuthDigestScheme/preimageV1`` to it. Without
-    /// the entry, or with an entry that names the wrong scheme, the contract rejects the
-    /// authorization after the signers have signed, the passkey prompt included, and nothing
-    /// executes. A wallet whose executable is an external reference cannot be mapped,
-    /// because this map keys on WASM hashes. Defaults to an empty map.
+    /// Map each own build to the digest it implements and list its hash in
+    /// ``acceptedWasmHashes``. With an entry that names the wrong scheme, the contract rejects
+    /// the authorization after the signers have signed, the passkey prompt included, and
+    /// nothing executes.
     public let authDigestSchemes: [String: OZAuthDigestScheme]
 
-    /// ``authDigestSchemes`` with lowercase keys, merged over the built-in table.
-    private let authDigestSchemeTable: [String: OZAuthDigestScheme]
+    /// The account builds this kit connects to, as WASM hashes (64-character hex, any case).
+    /// The default is ``accountWasmHash`` alone. Every connect, a session restore included, and
+    /// every signing operation with an authorization entry of the smart account read the WASM
+    /// hash the smart account runs and refuse an account whose hash is not listed. The list must
+    /// contain ``accountWasmHash``, and every listed hash needs a digest scheme, from the
+    /// built-in table or from ``authDigestSchemes``. List the hash of each build the wallets of
+    /// the app run, an upgraded build included.
+    public let acceptedWasmHashes: [String]
 
-    /// Account WASM hashes (lowercase hex) whose digest scheme needs no configuration: the
-    /// stellar-accounts 0.8.0 build of `multisig-account-example` (Stellar CLI 28.1.0).
-    /// ``authDigestSchemes`` entries take precedence; every other hash signs with
-    /// ``OZAuthDigestScheme/legacyConcat``.
+    /// The digest scheme of each accepted WASM hash, keyed by the lowercase hash.
+    internal let acceptedCodeSchemes: [String: OZAuthDigestScheme]
+
+    /// Account (`G…`) addresses of deployers whose wallets the kit accepts besides the
+    /// configured deployer (``effectiveDeployer()``), for example a deployer the app used
+    /// before. Defaults to none.
+    public let acceptedDeployers: [String]
+
+    /// The account builds a wallet may have been created with, as WASM hashes in lowercase
+    /// hex. The default is ``accountWasmHash`` alone. Independent of ``acceptedWasmHashes``,
+    /// which lists the builds a wallet may run now, and without a digest scheme. The list
+    /// must contain ``accountWasmHash``.
+    public let acceptedBirthWasmHashes: [String]
+
+    /// Policy maps a wallet may have been created with besides ``defaultPolicies``, each
+    /// keyed by policy contract address (`C…` strkey) with the policy's install parameters as
+    /// the value. Defaults to none.
+    public let acceptedPolicySets: [[String: SCValXDR]]
+
+    /// The canonical XDR of each policy map a wallet's constructor may hold:
+    /// ``defaultPolicies`` first, then ``acceptedPolicySets`` in order.
+    internal let acceptedBirthPolicyMaps: [[UInt8]]
+
+    /// Where the kit reads a wallet's creation transaction when the RPC no longer holds it.
+    /// Defaults to ``OZHorizonUrl/networkDefault``.
+    public let horizonUrl: OZHorizonUrl
+
+    /// SDF Horizon by network passphrase, used by ``OZHorizonUrl/networkDefault``.
+    private static let defaultHorizonUrls: [String: String] = [
+        Network.testnet.passphrase: StellarSDK.testNetUrl,
+        Network.public.passphrase: StellarSDK.publicNetUrl,
+    ]
+
+    /// Account WASM hashes (lowercase hex) whose digest scheme needs no configuration.
+    /// Configured ``authDigestSchemes`` entries take precedence.
     private static let knownAuthDigestSchemes: [String: OZAuthDigestScheme] = [
+        // stellar-contracts 1e513890 (Stellar CLI 27.0.0)
+        "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a": .legacyConcat,
+        // stellar-accounts 0.7.3 (Stellar CLI 27.0.0)
+        "203e2970d9fed24fb5fca2e0aeebb3c1e4648b76dd6601567178e6474c9fec6f": .legacyConcat,
+        // stellar-accounts 0.8.0 (Stellar CLI 28.1.0)
         "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1": .preimageV1
     ]
 
@@ -216,14 +281,25 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// - Throws: `SmartAccountConfigurationException.MissingConfig` for blank required strings;
     ///           `SmartAccountConfigurationException.InvalidConfig` for malformed `accountWasmHash`
     ///           or `webauthnVerifierAddress`, for an `authDigestSchemes` key that is not a
-    ///           64-character hex string, and for two `authDigestSchemes` keys that differ only
-    ///           in case and map to different schemes.
+    ///           64-character hex string, for two `authDigestSchemes` keys that differ only in
+    ///           case and map to different schemes, and for an `acceptedWasmHashes` list that is
+    ///           empty, holds an entry that is not a 64-character hex string, lacks
+    ///           `accountWasmHash`, or holds a hash without a digest scheme; for a
+    ///           `deployerSigner` together with a `deployerKeypair` or with an address that is
+    ///           not an account (G...) address; for an `indexerUrl` or a custom `horizonUrl`
+    ///           that does not use HTTPS (or `http://localhost`) or has no host; for an
+    ///           `acceptedDeployers` entry that is not an account (G...) address; for an
+    ///           `acceptedBirthWasmHashes` list that is empty, holds an entry that is not a
+    ///           64-character hex string, or lacks `accountWasmHash`; and for
+    ///           `defaultPolicies` or an `acceptedPolicySets` entry with more than the
+    ///           allowed number of policies or a key that is not a contract (C...) address.
     public init(
         rpcUrl: String,
         networkPassphrase: String,
         accountWasmHash: String,
         webauthnVerifierAddress: String,
         deployerKeypair: KeyPair? = nil,
+        deployerSigner: OZDeployerSigner? = nil,
         sessionExpiryMs: Int64 = OZConstants.defaultSessionExpiryMs,
         signatureExpirationLedgers: Int = StellarProtocolConstants.ledgersPerHour,
         timeoutInSeconds: Int = OZConstants.defaultTimeoutSeconds,
@@ -237,7 +313,12 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         defaultPolicies: [String: SCValXDR] = [:],
         useUpgradedAuth: Bool = true,
         useUpgradedAuthForWalletSigners: Bool = true,
-        authDigestSchemes: [String: OZAuthDigestScheme] = [:]
+        authDigestSchemes: [String: OZAuthDigestScheme] = [:],
+        acceptedWasmHashes: [String]? = nil,
+        acceptedDeployers: [String] = [],
+        acceptedBirthWasmHashes: [String]? = nil,
+        acceptedPolicySets: [[String: SCValXDR]] = [],
+        horizonUrl: OZHorizonUrl = .networkDefault
     ) throws {
         if rpcUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw SmartAccountConfigurationException.missingConfig(param: "rpcUrl")
@@ -255,8 +336,11 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         }
         if !webauthnVerifierAddress.isValidContractId() {
             throw SmartAccountConfigurationException.invalidConfig(
-                details: "webauthnVerifierAddress must be a valid contract address (C...), got: \(webauthnVerifierAddress)"
+                details: "webauthnVerifierAddress must be a valid contract address (C...), got: \(SecretSeedRedaction.keyPositionText(webauthnVerifierAddress))"
             )
+        }
+        if let deployerSigner {
+            try OZSmartAccountConfig.requireValidDeployerSigner(deployerSigner, deployerKeypair: deployerKeypair)
         }
 
         // why: reject zero and negative values — an expiration ledger of zero or
@@ -281,13 +365,38 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
             )
         }
 
+        if let indexerUrl {
+            _ = try ozValidateAndNormalizeEndpoint(indexerUrl, label: "Indexer")
+        }
+        // The Horizon client appends paths to the URL as given, so the config keeps the
+        // normalized form; the indexer client normalizes its URL itself.
+        var normalizedHorizonUrl = horizonUrl
+        if case .custom(let url) = horizonUrl {
+            normalizedHorizonUrl = .custom(try ozValidateAndNormalizeEndpoint(url, label: "Horizon"))
+        }
+        for deployer in acceptedDeployers where !deployer.isValidEd25519PublicKey() {
+            throw SmartAccountConfigurationException.invalidConfig(
+                details: "acceptedDeployers entry must be an account (G...) address, got: \(SecretSeedRedaction.keyPositionText(deployer))"
+            )
+        }
+
         let authDigestSchemeTable = try OZSmartAccountConfig.mergeAuthDigestSchemes(authDigestSchemes)
+        let accepted = try OZSmartAccountConfig.resolveAcceptedWasmHashes(
+            acceptedWasmHashes,
+            accountWasmHash: accountWasmHash,
+            schemeTable: authDigestSchemeTable
+        )
+        let birthPolicyMaps = try [OZSmartAccountConfig.encodePolicyMap(defaultPolicies, field: "defaultPolicies")]
+            + acceptedPolicySets.enumerated().map { index, policies in
+                try OZSmartAccountConfig.encodePolicyMap(policies, field: "acceptedPolicySets[\(index)]")
+            }
 
         self.rpcUrl = rpcUrl
         self.networkPassphrase = networkPassphrase
         self.accountWasmHash = accountWasmHash
         self.webauthnVerifierAddress = webauthnVerifierAddress
         self.deployerKeypair = deployerKeypair
+        self.deployerSigner = deployerSigner
         self.sessionExpiryMs = sessionExpiryMs
         self.signatureExpirationLedgers = signatureExpirationLedgers
         self.timeoutInSeconds = timeoutInSeconds
@@ -302,7 +411,17 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         self.useUpgradedAuth = useUpgradedAuth
         self.useUpgradedAuthForWalletSigners = useUpgradedAuthForWalletSigners
         self.authDigestSchemes = authDigestSchemes
-        self.authDigestSchemeTable = authDigestSchemeTable
+        self.acceptedWasmHashes = accepted.hashes
+        self.acceptedCodeSchemes = accepted.schemes
+        self.acceptedDeployers = acceptedDeployers
+        self.acceptedBirthWasmHashes = try OZSmartAccountConfig.normalizedHashList(
+            acceptedBirthWasmHashes,
+            field: "acceptedBirthWasmHashes",
+            accountWasmHash: accountWasmHash
+        )
+        self.acceptedPolicySets = acceptedPolicySets
+        self.acceptedBirthPolicyMaps = birthPolicyMaps
+        self.horizonUrl = normalizedHorizonUrl
     }
 
     // MARK: - Static factories
@@ -310,13 +429,21 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// Creates a deterministic deployer keypair for smart account deployment.
     ///
     /// Derives a keypair from `SHA-256("openzeppelin-smart-account-kit")`. The derivation
-    /// is deterministic, so the same deployer is produced on every invocation unless
-    /// overridden. This keypair only pays deployment fees and does not control user wallets.
+    /// is deterministic, so the same deployer is produced on every invocation.
+    /// This keypair signs only the deployment authorization entry and never sources or
+    /// pays a transaction, so deployments and transactions with it need a relayer. It
+    /// does not control user wallets.
     /// Production apps typically supply a custom deployer for attribution and traceability.
     ///
     /// - Returns: A deterministic `KeyPair` for contract deployment.
     /// - Throws: `SmartAccountConfigurationException.InvalidConfig` if seed generation fails.
     public static func createDefaultDeployer() async throws -> KeyPair {
+        return try await endingCancelledCallAsCancellation {
+            try await performCreateDefaultDeployer()
+        }
+    }
+
+    private static func performCreateDefaultDeployer() async throws -> KeyPair {
         // why: the seed must remain byte-stable: the default deployer's contract address
         // is derived from this exact UTF-8 sequence, and changing it would orphan every
         // wallet deployed via the default deployer path.
@@ -331,6 +458,52 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
                 cause: error
             )
         }
+    }
+
+    /// Identifies the shared deployer by account ID, including an explicitly supplied keypair.
+    internal static func isSharedDeployer(_ deployer: KeyPair) async throws -> Bool {
+        return deployer.accountId == (try await createDefaultDeployer()).accountId
+    }
+
+    /// Whether a submission sends an envelope that the deployer sources and pays: `method`
+    /// `.rpc`, no relayer configured (a forced relayer then fails with a routing error), or
+    /// a relayer submission of a signed envelope (`sourceAccountAuth`: an authorization
+    /// entry with source-account credentials).
+    internal static func isEnvelopeRoute(
+        method: OZSubmissionMethod,
+        relayerConfigured: Bool,
+        sourceAccountAuth: Bool
+    ) -> Bool {
+        return method != .relayer || !relayerConfigured || sourceAccountAuth
+    }
+
+    /// How refusal texts name `deployer` when it signs authorization entries but never sources
+    /// or pays a transaction, or `nil` when it may: the deployer of ``deployerSigner``, the
+    /// shared default deployer, whose signing key is public, or a keypair without a secret key.
+    internal func signOnlyDeployerName(_ deployer: KeyPair) async throws -> String? {
+        if let deployerSigner, deployerSigner.address == deployer.accountId {
+            return "the `deployerSigner` deployer \(deployer.accountId)"
+        }
+        if try await OZSmartAccountConfig.isSharedDeployer(deployer) {
+            return "the shared default deployer \(deployer.accountId)"
+        }
+        return deployer.privateKey == nil ? "the deployer \(deployer.accountId) without a secret key" : nil
+    }
+
+    /// ``signOnlyDeployerName(_:)`` of `deployer` on the envelope route
+    /// (``isEnvelopeRoute(method:relayerConfigured:sourceAccountAuth:)``), where it would
+    /// source and pay a deployment or a transaction; `nil` on every other route.
+    internal func signOnlyDeployerOnEnvelopeRoute(
+        _ deployer: KeyPair,
+        method: OZSubmissionMethod,
+        relayerConfigured: Bool,
+        sourceAccountAuth: Bool = false
+    ) async throws -> String? {
+        guard OZSmartAccountConfig.isEnvelopeRoute(method: method, relayerConfigured: relayerConfigured,
+                                                   sourceAccountAuth: sourceAccountAuth) else {
+            return nil
+        }
+        return try await signOnlyDeployerName(deployer)
     }
 
     /// Creates a builder for constructing `OZSmartAccountConfig` with a fluent API.
@@ -363,12 +536,17 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// Async because creating the default deployer involves cryptographic operations
     /// (SHA-256 hashing and Ed25519 seed derivation).
     ///
-    /// - Returns: The configured deployer or the default deterministic deployer.
+    /// - Returns: The configured deployer, the keypair of ``deployerSigner``'s address, which
+    ///   holds no secret key, or the default deterministic deployer.
     /// - Throws: `SmartAccountConfigurationException.InvalidConfig` if default deployer creation
     ///           fails.
     public func effectiveDeployer() async throws -> KeyPair {
+        try Task.checkCancellation()
         if let configured = deployerKeypair {
             return configured
+        }
+        if let deployerSigner {
+            return try KeyPair(accountId: deployerSigner.address)
         }
         return try await OZSmartAccountConfig.createDefaultDeployer()
     }
@@ -388,14 +566,49 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         return OZIndexerClient.getDefaultUrl(networkPassphrase: networkPassphrase)
     }
 
-    /// Returns the digest scheme of the account build with the WASM hash `wasmHashHex`: the
-    /// ``authDigestSchemes`` entry, else the built-in entry, else
-    /// ``OZAuthDigestScheme/legacyConcat``.
-    internal func authDigestScheme(forWasmHashHex wasmHashHex: String) -> OZAuthDigestScheme {
-        return authDigestSchemeTable[wasmHashHex.lowercased()] ?? .legacyConcat
+    /// Returns the Horizon URL that ``horizonUrl`` resolves to for the configured network.
+    ///
+    /// - Returns: SDF Horizon for ``OZHorizonUrl/networkDefault`` on testnet and mainnet, the
+    ///   URL of ``OZHorizonUrl/custom(_:)``, or `nil` for ``OZHorizonUrl/disabled`` and for
+    ///   the network default on other networks.
+    public func effectiveHorizonUrl() -> String? {
+        switch horizonUrl {
+        case .networkDefault:
+            return OZSmartAccountConfig.defaultHorizonUrls[networkPassphrase]
+        case .disabled:
+            return nil
+        case .custom(let url):
+            return url
+        }
     }
 
     // MARK: - Private helpers
+
+    /// Refuses `deployerSigner` together with `deployerKeypair`, and a signer address that is
+    /// not an account (G...) address, naming its kind; a secret seed is never echoed.
+    private static func requireValidDeployerSigner(
+        _ deployerSigner: OZDeployerSigner,
+        deployerKeypair: KeyPair?
+    ) throws {
+        if deployerKeypair != nil {
+            throw SmartAccountConfigurationException.invalidConfig(
+                details: "deployerKeypair and deployerSigner are mutually exclusive; set only one"
+            )
+        }
+        let address = deployerSigner.address
+        if address.isValidEd25519PublicKey() {
+            return
+        }
+        let requirement = "deployerSigner.address must be an account (G...) address"
+        if let kind = ContractAddressGuard.kindName(ofStrKey: address) {
+            throw SmartAccountConfigurationException.invalidConfig(
+                details: "\(requirement), got \(kind) address: \(address)"
+            )
+        }
+        throw SmartAccountConfigurationException.invalidConfig(
+            details: "\(requirement), got: \(SecretSeedRedaction.keyPositionText(address))"
+        )
+    }
 
     /// Merges `configured` with lowercase keys over the built-in table.
     ///
@@ -426,8 +639,95 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         return table
     }
 
-    /// Validates that the supplied string is exactly 64 hex characters.
-    private static func isValidWasmHashHex(_ candidate: String) -> Bool {
+    /// Resolves the accepted list, lowercase and without duplicates, and the digest
+    /// scheme of each listed hash. Without `configured` the list is `accountWasmHash`
+    /// alone.
+    ///
+    /// - Throws: `SmartAccountConfigurationException.InvalidConfig` when `configured` is
+    ///   empty or holds a hash that is not a 64-character hex string, when the list lacks
+    ///   `accountWasmHash`, or when a listed hash has no digest scheme.
+    private static func resolveAcceptedWasmHashes(
+        _ configured: [String]?,
+        accountWasmHash: String,
+        schemeTable: [String: OZAuthDigestScheme]
+    ) throws -> (hashes: [String], schemes: [String: OZAuthDigestScheme]) {
+        let resolved = try normalizedHashList(configured, field: "acceptedWasmHashes", accountWasmHash: accountWasmHash)
+
+        // A hash without a scheme would fail at the first signature, after the
+        // passkey prompt; the config fails at construction.
+        var schemes: [String: OZAuthDigestScheme] = [:]
+        for hash in resolved {
+            guard let scheme = schemeTable[hash] else {
+                throw SmartAccountConfigurationException.invalidConfig(
+                    details: "acceptedWasmHashes entry \(hash) has no digest scheme; add it to authDigestSchemes"
+                )
+            }
+            schemes[hash] = scheme
+        }
+        return (hashes: resolved, schemes: schemes)
+    }
+
+    /// Resolves a list of WASM hashes, lowercase and without duplicates; without `configured`
+    /// the list is `accountWasmHash` alone.
+    ///
+    /// - Throws: `SmartAccountConfigurationException.InvalidConfig` naming `field` when
+    ///   `configured` is empty or holds a hash that is not a 64-character hex string, or when
+    ///   the list lacks `accountWasmHash`.
+    private static func normalizedHashList(
+        _ configured: [String]?,
+        field: String,
+        accountWasmHash: String
+    ) throws -> [String] {
+        let normalizedAccountHash = accountWasmHash.lowercased()
+        guard let configured = configured else {
+            return [normalizedAccountHash]
+        }
+        if configured.isEmpty {
+            throw SmartAccountConfigurationException.invalidConfig(
+                details: "\(field) must not be empty; omit it to accept only accountWasmHash"
+            )
+        }
+        var unique: [String] = []
+        for entry in configured {
+            if !isValidWasmHashHex(entry) {
+                throw SmartAccountConfigurationException.invalidConfig(
+                    details: "\(field) entry must be a 64-character hex string (SHA-256 of WASM), got: \(entry)"
+                )
+            }
+            let normalized = entry.lowercased()
+            if !unique.contains(normalized) {
+                unique.append(normalized)
+            }
+        }
+        // createWallet deploys accountWasmHash, so a list without it would
+        // refuse the wallets this kit creates.
+        if !unique.contains(normalizedAccountHash) {
+            throw SmartAccountConfigurationException.invalidConfig(
+                details: "\(field) must contain accountWasmHash (\(normalizedAccountHash))"
+            )
+        }
+        return unique
+    }
+
+    /// Validates a policy map and returns the canonical XDR of its constructor value.
+    ///
+    /// - Throws: `SmartAccountConfigurationException.InvalidConfig` naming `field` when the map
+    ///   holds more than the allowed number of policies or a key that is not a contract
+    ///   address.
+    private static func encodePolicyMap(_ policies: [String: SCValXDR], field: String) throws -> [UInt8] {
+        do {
+            try requireValidPolicies(policies)
+            return OZPolicyManager.scValToXdrBytes(try OZPolicyManager.policiesToScVal(policies))
+        } catch {
+            throw SmartAccountConfigurationException.invalidConfig(
+                details: "\(field): \(SmartAccountException.messageOf(error) ?? String(describing: error))",
+                cause: error
+            )
+        }
+    }
+
+    /// Validates that the supplied string is exactly 64 ASCII hex characters.
+    internal static func isValidWasmHashHex(_ candidate: String) -> Bool {
         if candidate.count != 64 {
             return false
         }
@@ -469,6 +769,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         private let webauthnVerifierAddress: String
 
         private var _deployerKeypair: KeyPair? = nil
+        private var _deployerSigner: OZDeployerSigner? = nil
         private var _sessionExpiryMs: Int64 = OZConstants.defaultSessionExpiryMs
         private var _signatureExpirationLedgers: Int = StellarProtocolConstants.ledgersPerHour
         private var _timeoutInSeconds: Int = OZConstants.defaultTimeoutSeconds
@@ -483,6 +784,11 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         private var _useUpgradedAuth: Bool = true
         private var _useUpgradedAuthForWalletSigners: Bool = true
         private var _authDigestSchemes: [String: OZAuthDigestScheme] = [:]
+        private var _acceptedWasmHashes: [String]? = nil
+        private var _acceptedDeployers: [String] = []
+        private var _acceptedBirthWasmHashes: [String]? = nil
+        private var _acceptedPolicySets: [[String: SCValXDR]] = []
+        private var _horizonUrl: OZHorizonUrl = .networkDefault
 
         /// Initializes a new `Builder` with the four required configuration fields.
         ///
@@ -505,11 +811,22 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
 
         /// Sets the deployer keypair.
         ///
-        /// - Parameter value: The deployer keypair (`nil` to use the default).
+        /// - Parameter value: The deployer keypair (`nil` without a `deployerSigner` uses the default).
         /// - Returns: `self` for chaining.
         @discardableResult
         public func deployerKeypair(_ value: KeyPair?) -> Builder {
             _deployerKeypair = value
+            return self
+        }
+
+        /// Sets the signer of the app's own deployer account. See
+        /// ``OZSmartAccountConfig/deployerSigner``.
+        ///
+        /// - Parameter value: The deployer signer (`nil` to deploy without one).
+        /// - Returns: `self` for chaining.
+        @discardableResult
+        public func deployerSigner(_ value: OZDeployerSigner?) -> Builder {
+            _deployerSigner = value
             return self
         }
 
@@ -555,7 +872,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
 
         /// Sets the indexer URL.
         ///
-        /// - Parameter value: The indexer endpoint URL (`nil` to disable).
+        /// - Parameter value: The indexer endpoint URL (`nil` for the network default).
         /// - Returns: `self` for chaining.
         @discardableResult
         public func indexerUrl(_ value: String?) -> Builder {
@@ -670,6 +987,64 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
             return self
         }
 
+        /// Sets the account builds the kit connects to. See
+        /// ``OZSmartAccountConfig/acceptedWasmHashes``. Pass `nil` to accept only
+        /// `accountWasmHash`.
+        ///
+        /// - Parameter value: Account WASM hashes (64-character hex, any case), or `nil` to
+        ///   accept only `accountWasmHash`.
+        /// - Returns: `self` for chaining.
+        @discardableResult
+        public func acceptedWasmHashes(_ value: [String]?) -> Builder {
+            _acceptedWasmHashes = value
+            return self
+        }
+
+        /// Sets the deployers whose wallets the kit accepts besides the configured deployer.
+        /// See ``OZSmartAccountConfig/acceptedDeployers``.
+        ///
+        /// - Parameter value: Account (`G…`) addresses.
+        /// - Returns: `self` for chaining.
+        @discardableResult
+        public func acceptedDeployers(_ value: [String]) -> Builder {
+            _acceptedDeployers = value
+            return self
+        }
+
+        /// Sets the account builds a wallet may have been created with. See
+        /// ``OZSmartAccountConfig/acceptedBirthWasmHashes``.
+        ///
+        /// - Parameter value: Account WASM hashes (64-character hex, any case), or `nil` to
+        ///   accept only `accountWasmHash`.
+        /// - Returns: `self` for chaining.
+        @discardableResult
+        public func acceptedBirthWasmHashes(_ value: [String]?) -> Builder {
+            _acceptedBirthWasmHashes = value
+            return self
+        }
+
+        /// Sets the policy maps a wallet may have been created with besides the default
+        /// policies. See ``OZSmartAccountConfig/acceptedPolicySets``.
+        ///
+        /// - Parameter value: Policy maps keyed by policy contract address (`C…` strkey).
+        /// - Returns: `self` for chaining.
+        @discardableResult
+        public func acceptedPolicySets(_ value: [[String: SCValXDR]]) -> Builder {
+            _acceptedPolicySets = value
+            return self
+        }
+
+        /// Sets where the kit reads a wallet's creation transaction when the RPC no longer
+        /// holds it. See ``OZSmartAccountConfig/horizonUrl``.
+        ///
+        /// - Parameter value: The Horizon source.
+        /// - Returns: `self` for chaining.
+        @discardableResult
+        public func horizonUrl(_ value: OZHorizonUrl) -> Builder {
+            _horizonUrl = value
+            return self
+        }
+
         /// Builds the `OZSmartAccountConfig`.
         ///
         /// - Returns: A new `OZSmartAccountConfig` instance.
@@ -681,6 +1056,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
                 accountWasmHash: accountWasmHash,
                 webauthnVerifierAddress: webauthnVerifierAddress,
                 deployerKeypair: _deployerKeypair,
+                deployerSigner: _deployerSigner,
                 sessionExpiryMs: _sessionExpiryMs,
                 signatureExpirationLedgers: _signatureExpirationLedgers,
                 timeoutInSeconds: _timeoutInSeconds,
@@ -694,7 +1070,12 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
                 defaultPolicies: _defaultPolicies,
                 useUpgradedAuth: _useUpgradedAuth,
                 useUpgradedAuthForWalletSigners: _useUpgradedAuthForWalletSigners,
-                authDigestSchemes: _authDigestSchemes
+                authDigestSchemes: _authDigestSchemes,
+                acceptedWasmHashes: _acceptedWasmHashes,
+                acceptedDeployers: _acceptedDeployers,
+                acceptedBirthWasmHashes: _acceptedBirthWasmHashes,
+                acceptedPolicySets: _acceptedPolicySets,
+                horizonUrl: _horizonUrl
             )
         }
     }
@@ -706,12 +1087,12 @@ extension OZSmartAccountConfig: Equatable {
 
     /// Two configurations are equal when every field compares equal.
     ///
-    /// `KeyPair` and the protocol-typed `storage`, `webauthnProvider`, and
-    /// `externalWallet` fields use reference / instance equality where applicable.
+    /// `KeyPair` and the protocol-typed `storage`, `webauthnProvider`, `externalWallet`, and
+    /// `deployerSigner` fields use reference / instance equality where applicable.
     /// `OZInMemoryStorageAdapter` overrides equality so all instances of that class
     /// compare equal, which lets two default-constructed configs round-trip through
-    /// equality without surprises. `defaultPolicies` values compare by their
-    /// canonical XDR encoding; `authDigestSchemes` compares as passed.
+    /// equality without surprises. `defaultPolicies` and `acceptedPolicySets` compare by
+    /// their canonical XDR encoding; `authDigestSchemes` compares as passed.
     public static func == (lhs: OZSmartAccountConfig, rhs: OZSmartAccountConfig) -> Bool {
         guard lhs.rpcUrl == rhs.rpcUrl,
               lhs.networkPassphrase == rhs.networkPassphrase,
@@ -725,7 +1106,12 @@ extension OZSmartAccountConfig: Equatable {
               lhs.maxContextRuleScanId == rhs.maxContextRuleScanId,
               lhs.useUpgradedAuth == rhs.useUpgradedAuth,
               lhs.useUpgradedAuthForWalletSigners == rhs.useUpgradedAuthForWalletSigners,
-              lhs.authDigestSchemes == rhs.authDigestSchemes
+              lhs.authDigestSchemes == rhs.authDigestSchemes,
+              lhs.acceptedWasmHashes == rhs.acceptedWasmHashes,
+              lhs.acceptedDeployers == rhs.acceptedDeployers,
+              lhs.acceptedBirthWasmHashes == rhs.acceptedBirthWasmHashes,
+              lhs.acceptedBirthPolicyMaps == rhs.acceptedBirthPolicyMaps,
+              lhs.horizonUrl == rhs.horizonUrl
         else {
             return false
         }
@@ -744,7 +1130,7 @@ extension OZSmartAccountConfig: Equatable {
         if !externalEd25519AdaptersEqual(lhs.externalEd25519Adapter, rhs.externalEd25519Adapter) {
             return false
         }
-        if !policiesEqual(lhs.defaultPolicies, rhs.defaultPolicies) {
+        if lhs.deployerSigner.map(ObjectIdentifier.init) != rhs.deployerSigner.map(ObjectIdentifier.init) {
             return false
         }
         return true
@@ -764,6 +1150,11 @@ extension OZSmartAccountConfig: Equatable {
         hasher.combine(useUpgradedAuth)
         hasher.combine(useUpgradedAuthForWalletSigners)
         hasher.combine(authDigestSchemes)
+        hasher.combine(acceptedWasmHashes)
+        hasher.combine(acceptedDeployers)
+        hasher.combine(acceptedBirthWasmHashes)
+        hasher.combine(acceptedBirthPolicyMaps)
+        hasher.combine(horizonUrl)
         hasher.combine(deployerKeypair?.accountId)
         if storage is OZInMemoryStorageAdapter {
             hasher.combine(OZInMemoryStorageAdapter.sharedTypeHashTag)
@@ -779,13 +1170,8 @@ extension OZSmartAccountConfig: Equatable {
         if let adapter = externalEd25519Adapter {
             hasher.combine(ObjectIdentifier(adapter as AnyObject))
         }
-        // why: iterate keys in sorted order so byte-equal policy maps hash
-        // identically regardless of dictionary iteration order.
-        for key in defaultPolicies.keys.sorted() {
-            hasher.combine(key)
-            if let value = defaultPolicies[key] {
-                hasher.combine(OZPolicyManager.scValToXdrBytes(value))
-            }
+        if let deployerSigner {
+            hasher.combine(ObjectIdentifier(deployerSigner))
         }
     }
 
@@ -844,26 +1230,6 @@ extension OZSmartAccountConfig: Equatable {
         default:
             return false
         }
-    }
-
-    /// Compares two policy maps by key set and by the canonical XDR encoding of
-    /// each install-param value (`SCValXDR` itself is not `Equatable`).
-    private static func policiesEqual(
-        _ lhs: [String: SCValXDR],
-        _ rhs: [String: SCValXDR]
-    ) -> Bool {
-        if lhs.count != rhs.count {
-            return false
-        }
-        for (key, lhsValue) in lhs {
-            guard let rhsValue = rhs[key] else {
-                return false
-            }
-            if OZPolicyManager.scValToXdrBytes(lhsValue) != OZPolicyManager.scValToXdrBytes(rhsValue) {
-                return false
-            }
-        }
-        return true
     }
 }
 

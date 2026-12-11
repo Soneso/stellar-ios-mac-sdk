@@ -42,7 +42,14 @@ internal struct SerializableCredential: Codable, Equatable, Hashable {
     let publicKeyHex: String
     let contractId: String?
     let deploymentStatus: String
+    /// Known deployment transaction hash, retained at a failed or unresolved outcome.
+    let deploymentTransactionHash: String?
+
     let deploymentError: String?
+    // JSON without these keys decodes them as nil: such a record reads as one whose
+    // wallet this device has not verified.
+    let contextRuleId: UInt32?
+    let birthWasmHash: String?
     let createdAt: Int64
     let lastUsedAt: Int64?
     let nickname: String?
@@ -57,6 +64,9 @@ internal struct SerializableCredential: Codable, Equatable, Hashable {
         contractId: String? = nil,
         deploymentStatus: String = OZCredentialDeploymentStatus.pending.rawValue,
         deploymentError: String? = nil,
+        deploymentTransactionHash: String? = nil,
+        contextRuleId: UInt32? = nil,
+        birthWasmHash: String? = nil,
         createdAt: Int64,
         lastUsedAt: Int64? = nil,
         nickname: String? = nil,
@@ -70,6 +80,9 @@ internal struct SerializableCredential: Codable, Equatable, Hashable {
         self.contractId = contractId
         self.deploymentStatus = deploymentStatus
         self.deploymentError = deploymentError
+        self.deploymentTransactionHash = deploymentTransactionHash
+        self.contextRuleId = contextRuleId
+        self.birthWasmHash = birthWasmHash
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
         self.nickname = nickname
@@ -126,6 +139,9 @@ internal extension OZStoredCredential {
             contractId: contractId,
             deploymentStatus: deploymentStatus.rawValue,
             deploymentError: deploymentError,
+            deploymentTransactionHash: deploymentTransactionHash,
+            contextRuleId: contextRuleId,
+            birthWasmHash: birthWasmHash,
             createdAt: createdAt,
             lastUsedAt: lastUsedAt,
             nickname: nickname,
@@ -167,6 +183,9 @@ internal extension SerializableCredential {
             contractId: contractId,
             deploymentStatus: status,
             deploymentError: deploymentError,
+            deploymentTransactionHash: deploymentTransactionHash,
+            contextRuleId: contextRuleId,
+            birthWasmHash: birthWasmHash,
             createdAt: createdAt,
             lastUsedAt: lastUsedAt,
             nickname: nickname,

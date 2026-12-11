@@ -117,7 +117,7 @@ public enum OZContextRuleType: Sendable, Hashable {
                     .address(scAddress)
                 ])
             } catch {
-                throw SmartAccountValidationException.invalidAddress(address: contractAddress, cause: error)
+                throw SmartAccountValidationException.invalidAddress(address: SecretSeedRedaction.keyPositionText(contractAddress), cause: error)
             }
         case .createContract(let wasmHash):
             return .vec([
@@ -129,7 +129,7 @@ public enum OZContextRuleType: Sendable, Hashable {
             do {
                 ownerAddress = try SCAddressXDR.fromXdrJsonValue(.string(owner))
             } catch {
-                throw SmartAccountValidationException.invalidAddress(address: owner, cause: error)
+                throw SmartAccountValidationException.invalidAddress(address: SecretSeedRedaction.keyPositionText(owner), cause: error)
             }
             return .vec([
                 .symbol("CreateContractExternalRef"),
@@ -174,7 +174,7 @@ public struct OZParsedContextRule: Sendable, Hashable {
     /// Positionally-aligned policy IDs corresponding to ``policies``.
     public let policyIds: [UInt32]
 
-    /// Optional ledger number when this rule expires (`nil` = never expires).
+    /// The last ledger at which the rule applies (`nil` = never expires).
     public let validUntil: UInt32?
 
     public init(
@@ -294,17 +294,14 @@ public enum OZBuilders {
                 reason: "WASM hash must be 32 bytes (64 hex characters), got: \(cleanHash.count) characters"
             )
         }
-        let hashBytes: Data
-        do {
-            hashBytes = try Data(base16Encoded: cleanHash)
-        } catch {
+        // The decoder's pair parsing would also take a sign, so only plain ASCII hex passes.
+        guard OZSmartAccountConfig.isValidWasmHashHex(cleanHash) else {
             throw SmartAccountValidationException.invalidInput(
                 field: "wasmHash",
-                reason: "WASM hash hex string must contain only hex characters",
-                cause: error
+                reason: "WASM hash hex string must contain only hex characters"
             )
         }
-        return .createContract(wasmHash: hashBytes)
+        return .createContract(wasmHash: try Data(base16Encoded: cleanHash))
     }
 
     /// Creates a create-contract context rule type from raw WASM hash bytes.
@@ -375,5 +372,39 @@ public enum OZBuilders {
     ) -> [any OZSmartAccountSigner] {
         let allSigners = rules.flatMap { $0.signers }
         return OZSmartAccountBuilders.collectUniqueSigners(signers: allSigners)
+    }
+}
+
+// MARK: - Printed form of a context rule type
+
+extension OZContextRuleType: CustomStringConvertible {
+
+    /// A short key that error messages use to name a context: `Default`,
+    /// `CallContract:<contract address>`, `CreateContract:<WASM hash in lowercase hex>` and
+    /// `CreateContractExternalRef:<owner>:<tag>`.
+    public var description: String {
+        switch self {
+        case .defaultRule:
+            return "Default"
+        case .callContract(let contractAddress):
+            return "CallContract:\(contractAddress)"
+        case .createContract(let wasmHash):
+            return "CreateContract:\(wasmHash.base16EncodedString())"
+        case .createContractExternalRef(let owner, let tag):
+            return "CreateContractExternalRef:\(owner):\(tag)"
+        }
+    }
+}
+
+extension OZParsedContextRule {
+
+    /// Whether the rule is unexpired at `latestLedger` and holds `signer` exactly once; the
+    /// rule's other signers do not matter. A rule is expired when `validUntil` lies before
+    /// the latest ledger.
+    internal func holdsExactly(_ signer: OZExternalSigner, latestLedger: Int) -> Bool {
+        if let validUntil, Int(validUntil) < latestLedger {
+            return false
+        }
+        return signers.filter { ($0 as? OZExternalSigner) == signer }.count == 1
     }
 }

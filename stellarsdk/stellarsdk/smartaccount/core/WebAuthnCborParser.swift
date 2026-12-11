@@ -13,8 +13,7 @@ import Foundation
 /// Has no platform dependencies.
 ///
 /// Every method is resilient to malformed or truncated input — methods return `nil` instead of
-/// throwing when data cannot be parsed, allowing callers to implement graceful fallback
-/// strategies and to compose the byte-level primitives with higher-level extractors.
+/// throwing when data cannot be parsed, so callers decide how a missing key is reported.
 ///
 /// Authenticator data structure (WebAuthn specification):
 /// ```
@@ -43,6 +42,9 @@ enum WebAuthnCborParser {
     /// Byte offset of the flags field within authenticator data.
     static let flagsOffset: Int = 32
 
+    /// Flag bit indicating attested credential data, which holds the credential public key.
+    static let flagAT: Int = 0x40
+
     /// Flag bit indicating Backup Eligibility (multi-device credential).
     static let flagBE: Int = 0x08
 
@@ -65,17 +67,27 @@ enum WebAuthnCborParser {
     /// String constant for multi-device (cloud-synced) credential type.
     static let deviceTypeMulti: String = "multiDevice"
 
-    /// 10-byte CBOR map prefix that begins an ES256 COSE key for secp256r1.
-    ///
-    /// Encodes the first four CBOR map entries:
-    /// - 1 (kty): 2 (EC2)
-    /// - 3 (alg): -7 (ES256)
-    /// - -1 (crv): 1 (P-256)
-    /// - -2 (x): bstr of length 32 (header only)
-    private static let coseEs256KeyPrefix: [UInt8] = [
-        0xA5, 0x01, 0x02, 0x03, 0x26,
-        0x20, 0x01, 0x21, 0x58, 0x20
-    ]
+    /// The DER encoding of a P-256 SubjectPublicKeyInfo up to the uncompressed point
+    /// (RFC 5480): SEQUENCE { SEQUENCE { id-ecPublicKey, prime256v1 }, BIT STRING }.
+    private static let p256SpkiHeader = Data([
+        0x30, 0x59, 0x30, 0x13,
+        0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01,
+        0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
+        0x03, 0x42, 0x00
+    ])
+
+    /// COSE key labels (RFC 9053) and the values an ES256 P-256 key carries.
+    private enum CoseKey {
+        static let ktyLabel = 1
+        static let algLabel = 3
+        static let crvLabel = -1
+        static let xLabel = -2
+        static let yLabel = -3
+        static let ktyEC2 = 2
+        static let algES256 = -7
+        static let crvP256 = 1
+        static let coordinateSize = 32
+    }
 
     /// Maximum nested depth that `skipCborValue` will recurse to before refusing to descend
     /// further. Prevents stack overflow on adversarially deep CBOR inputs.
@@ -179,156 +191,64 @@ enum WebAuthnCborParser {
 
     /// Extracts the uncompressed secp256r1 public key from a CBOR-encoded COSE key.
     ///
-    /// A COSE key for ES256 (secp256r1) is a CBOR map. The relevant entries are:
-    /// - Key label -2 (CBOR: `0x21`): X coordinate (32-byte bstr)
-    /// - Key label -3 (CBOR: `0x22`): Y coordinate (32-byte bstr)
-    ///
-    /// CBOR encodes negative integers as `-(n+1)`, so -2 is encoded as major type 1, additional
-    /// info 1 (byte `0x21`), and -3 as major type 1, additional info 2 (byte `0x22`).
-    ///
-    /// If the data does not begin with a CBOR map header, or if either coordinate cannot be
-    /// found by map iteration, the method falls back to pattern matching using the well-known
-    /// 10-byte ES256 COSE prefix to locate the key structure directly.
+    /// The data must begin with a CBOR map that holds kty 2 (EC2), alg -7 (ES256), crv 1
+    /// (P-256) and the 32-byte coordinates x (label -2) and y (label -3), each label once.
+    /// Other entries are skipped; bytes after the map are ignored.
     ///
     /// - Parameter coseKeyData: Raw CBOR-encoded COSE key bytes, starting at the first byte of
     ///   the COSE map.
     /// - Returns: Uncompressed secp256r1 public key (65 bytes: `0x04 || X || Y`), or `nil`
-    ///   when neither map iteration nor the pattern-matching fallback finds valid coordinates.
+    ///   when the map is malformed or does not describe an ES256 P-256 key.
     static func extractPublicKeyFromCoseKey(_ coseKeyData: Data) -> Data? {
-        if coseKeyData.isEmpty { return nil }
-
-        let firstByte = Int(coseKeyData[coseKeyData.startIndex])
-        let majorType = firstByte >> 5
-
-        if majorType == 5 {
-            if let result = extractCoseKeyByMapIteration(coseKeyData) {
-                return result
-            }
-        }
-
-        return extractPublicKeyByPattern(coseKeyData)
-    }
-
-    /// Iterates the CBOR map in `coseKeyData` to find key labels -2 (X) and -3 (Y) and
-    /// assembles them into a 65-byte uncompressed key.
-    ///
-    /// - Parameter coseKeyData: Raw CBOR data beginning with a map header.
-    /// - Returns: Uncompressed 65-byte public key, or `nil` if X or Y are missing, malformed,
-    ///   or the map header is unparseable.
-    private static func extractCoseKeyByMapIteration(_ coseKeyData: Data) -> Data? {
-        let firstByte = Int(coseKeyData[coseKeyData.startIndex])
-        let additionalInfo = firstByte & 0x1F
-
-        let mapSize: Int
-        var offset: Int
-
-        if additionalInfo < 24 {
-            mapSize = additionalInfo
-            offset = 1
-        } else if additionalInfo == 24 {
-            if coseKeyData.count < 2 { return nil }
-            mapSize = Int(coseKeyData[coseKeyData.startIndex + 1])
-            offset = 2
-        } else {
+        guard let first = coseKeyData.first, first >> 5 == 5,
+              let (mapSize, entriesStart) = readCborLength(coseKeyData, offset: 0) else {
             return nil
         }
 
-        var x: Data? = nil
-        var y: Data? = nil
-
+        var seenLabels: Set<Int> = []
+        var integers: [Int: Int] = [:]
+        var coordinates: [Int: Data] = [:]
+        var offset = entriesStart
         for _ in 0..<mapSize {
-            if offset >= coseKeyData.count { break }
-
-            let keyByte = Int(coseKeyData[coseKeyData.startIndex + offset])
-            let keyMajorType = keyByte >> 5
-            let keyInfo = keyByte & 0x1F
-
-            if keyMajorType == 1 && keyInfo == 1 {
-                // CBOR negative integer 0x21 = -2 → X coordinate.
-                offset += 1
-                if let result = readCborByteString(coseKeyData, offset: offset) {
-                    x = result.0
-                    offset = result.1
-                } else {
-                    guard let nextOffset = skipCborValue(coseKeyData, offset: offset) else {
-                        return nil
-                    }
-                    offset = nextOffset
-                }
-            } else if keyMajorType == 1 && keyInfo == 2 {
-                // CBOR negative integer 0x22 = -3 → Y coordinate.
-                offset += 1
-                if let result = readCborByteString(coseKeyData, offset: offset) {
-                    y = result.0
-                    offset = result.1
-                } else {
-                    guard let nextOffset = skipCborValue(coseKeyData, offset: offset) else {
-                        return nil
-                    }
-                    offset = nextOffset
-                }
-            } else {
-                guard let afterHead = skipCborHead(coseKeyData, offset: offset) else { return nil }
-                guard let afterValue = skipCborValue(coseKeyData, offset: afterHead) else { return nil }
-                offset = afterValue
+            guard let afterKey = skipCborValue(coseKeyData, offset: offset),
+                  let afterValue = skipCborValue(coseKeyData, offset: afterKey) else {
+                return nil
             }
-
-            if x != nil && y != nil { break }
+            if let label = readCborInteger(coseKeyData, offset: offset) {
+                guard seenLabels.insert(label).inserted else {
+                    return nil
+                }
+                if let value = readCborInteger(coseKeyData, offset: afterKey) {
+                    integers[label] = value
+                } else if let (bytes, _) = readCborByteString(coseKeyData, offset: afterKey) {
+                    coordinates[label] = bytes
+                }
+            }
+            offset = afterValue
         }
 
-        guard let xCoord = x, let yCoord = y else { return nil }
-        if xCoord.count != 32 || yCoord.count != 32 { return nil }
-
-        return buildUncompressedKey(x: xCoord, y: yCoord)
-    }
-
-    /// Pattern-matching fallback that searches for the 10-byte ES256 COSE key prefix and
-    /// extracts X and Y coordinates from the fixed offsets that follow the prefix.
-    ///
-    /// Searches for the `coseEs256KeyPrefix` (10 bytes) anywhere in `data`. If found:
-    /// - X is the 32 bytes immediately after the prefix.
-    /// - The 3 bytes at `xStart + 32` must equal `[0x22, 0x58, 0x20]` (CBOR key -3 followed
-    ///   by a 32-byte bstr header). A mismatch indicates a corrupted or coincidental prefix
-    ///   match and causes this method to return `nil`.
-    /// - Y is the 32 bytes starting 3 bytes after X.
-    ///
-    /// - Parameter data: Byte array to search within.
-    /// - Returns: Uncompressed 65-byte public key, or `nil` if the prefix is absent,
-    ///   there is insufficient data following it, or the Y-coordinate separator bytes do
-    ///   not equal `[0x22, 0x58, 0x20]`.
-    private static func extractPublicKeyByPattern(_ data: Data) -> Data? {
-        let prefix = Data(Self.coseEs256KeyPrefix)
-        let prefixIndex = SmartAccountUtils.findSubarray(array: data, subarray: prefix)
-        if prefixIndex < 0 { return nil }
-
-        let xStart = prefixIndex + prefix.count
-        let separatorStart = xStart + 32
-        let yStart = separatorStart + 3 // 3 bytes: CBOR key -3 (0x22) + bstr header (0x58 0x20).
-        let requiredLength = yStart + 32
-
-        if data.count < requiredLength { return nil }
-
-        // Validate the 3-byte Y-coordinate separator [0x22, 0x58, 0x20] at the fixed offset.
-        // This confirms the X coordinate occupies exactly the 32 bytes preceding this position
-        // and that the surrounding structure is a valid ES256 COSE key, not a coincidental
-        // prefix match. A mismatch means the key data is structurally malformed.
-        let base = data.startIndex
-        if data[base + separatorStart] != 0x22
-            || data[base + separatorStart + 1] != 0x58
-            || data[base + separatorStart + 2] != 0x20
-        {
+        guard integers[CoseKey.ktyLabel] == CoseKey.ktyEC2,
+              integers[CoseKey.algLabel] == CoseKey.algES256,
+              integers[CoseKey.crvLabel] == CoseKey.crvP256,
+              let x = coordinates[CoseKey.xLabel], x.count == CoseKey.coordinateSize,
+              let y = coordinates[CoseKey.yLabel], y.count == CoseKey.coordinateSize else {
             return nil
         }
-
-        let x = data.subdata(in: (base + xStart)..<(base + xStart + 32))
-        let y = data.subdata(in: (base + yStart)..<(base + yStart + 32))
-
         return buildUncompressedKey(x: x, y: y)
     }
 
-    /// Extracts an uncompressed secp256r1 public key from SubjectPublicKeyInfo (SPKI) bytes.
-    ///
-    /// The SPKI structure for a P-256 key (RFC 5480 / SEC 1) is:
+    /// Reads the CBOR integer (major type 0 or 1) at `offset` with an argument of at most
+    /// 32 bits; `nil` for any other item.
+    private static func readCborInteger(_ data: Data, offset: Int) -> Int? {
+        let majorType = Int(data[data.startIndex + offset]) >> 5
+        guard majorType <= 1, let (argument, _) = readCborLength(data, offset: offset) else {
+            return nil
+        }
+        return majorType == 0 ? argument : -1 - argument
+    }
+
+    /// Extracts the uncompressed secp256r1 public key from a P-256 SubjectPublicKeyInfo
+    /// (RFC 5480):
     /// ```
     /// SEQUENCE {
     ///   SEQUENCE {
@@ -339,24 +259,19 @@ enum WebAuthnCborParser {
     /// }
     /// ```
     ///
-    /// The total SPKI encoding is typically 91 bytes. The uncompressed public key (65 bytes)
-    /// occupies the last 65 bytes of the structure and always starts with the `0x04`
-    /// uncompressed-point prefix.
-    ///
-    /// Pure byte slicing: if `spkiBytes` is at least 65 bytes long and the byte at
-    /// `count - 65` equals `0x04`, the last 65 bytes are returned.
+    /// The input must be exactly this 91-byte DER encoding; the point is not validated here.
     ///
     /// - Parameter spkiBytes: Raw SPKI/DER-encoded public key bytes.
-    /// - Returns: Uncompressed 65-byte secp256r1 public key, or `nil` if the input is shorter
-    ///   than 65 bytes or does not have the expected `0x04` prefix at the computed offset.
+    /// - Returns: Uncompressed 65-byte secp256r1 public key, or `nil` for any other input, an
+    ///   SPKI of another curve or algorithm included.
     static func extractPublicKeyFromSpki(_ spkiBytes: Data) -> Data? {
-        if spkiBytes.count < uncompressedKeySize { return nil }
-
-        let candidateStart = spkiBytes.count - uncompressedKeySize
-        let base = spkiBytes.startIndex
-        if spkiBytes[base + candidateStart] != uncompressedKeyPrefix { return nil }
-
-        return spkiBytes.subdata(in: (base + candidateStart)..<(base + spkiBytes.count))
+        let header = p256SpkiHeader
+        guard spkiBytes.count == header.count + uncompressedKeySize,
+              spkiBytes.prefix(header.count) == header,
+              spkiBytes[spkiBytes.startIndex + header.count] == uncompressedKeyPrefix else {
+            return nil
+        }
+        return Data(spkiBytes.suffix(uncompressedKeySize))
     }
 
     /// Parses the flags byte from raw authenticator data and extracts device type and backup

@@ -15,129 +15,71 @@ import CommonCrypto
 /// depend on any platform-specific WebAuthn API.
 public enum SmartAccountUtils {
 
-    /// Parses a DER-encoded secp256r1 signature and returns its `(r, s)` components as
-    /// stripped, unsigned big-endian byte arrays (each at most 32 bytes, in `[1, n-1]`).
+    /// Parses a strictly DER-encoded secp256r1 signature and returns its `(r, s)` components
+    /// as unsigned big-endian byte arrays without the DER sign byte (each at most 32 bytes,
+    /// in `[1, n-1]`).
+    ///
+    /// The SEQUENCE uses the short length form and spans the buffer; each INTEGER is
+    /// positive and minimally encoded: no leading `0x00` unless the next byte has its high
+    /// bit set.
     ///
     /// - Parameter derSignature: DER-encoded signature bytes.
-    /// - Returns: `(r, s)` pair after stripping leading zero-padding.
+    /// - Returns: `(r, s)` pair.
     /// - Throws: `SmartAccountValidationException.InvalidInput` when the DER structure is malformed
     ///           or `r`/`s` violate secp256r1 constraints.
     internal static func parseDerSignature(_ derSignature: Data) throws -> (r: Data, s: Data) {
-        if derSignature.count < 8 || derSignature[derSignature.startIndex] != 0x30 {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature format"
-            )
+        let bytes = [UInt8](derSignature)
+        if bytes.count < 8 || bytes[0] != derSequenceTag {
+            throw malformedDer("Invalid DER signature format")
         }
-
-        // Validate the total length field: byte 1 encodes the length of the remaining
-        // contents, so the full signature must be exactly 2 + totalLength bytes.
-        let totalLength = Int(derSignature[derSignature.startIndex + 1]) & 0xFF
-        if 2 + totalLength != derSignature.count {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature format: declared length does not match actual size"
-            )
+        // A short-form length (below 0x80) is the only form a P-256 signature needs.
+        if bytes[1] >= 0x80 || Int(bytes[1]) + 2 != bytes.count {
+            throw malformedDer("Invalid DER signature format: declared length does not match actual size")
         }
-
-        var offset = 2
-        if offset + 1 >= derSignature.count
-            || derSignature[derSignature.startIndex + offset] != 0x02
-        {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature format: missing r component marker"
-            )
+        let (r, sOffset) = try parseDerInteger(bytes, at: 2, name: "r")
+        let (s, end) = try parseDerInteger(bytes, at: sOffset, name: "s")
+        if end != bytes.count {
+            throw malformedDer("Invalid DER signature format: trailing bytes after s component")
         }
-
-        let rLength = Int(derSignature[derSignature.startIndex + offset + 1]) & 0xFF
-        if rLength == 0 || offset + 2 + rLength > derSignature.count {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature format: truncated r component"
-            )
-        }
-
-        var r = derSignature.subdata(
-            in: (derSignature.startIndex + offset + 2)..<(derSignature.startIndex + offset + 2 + rLength)
-        )
-        while r.count > 1 && r[r.startIndex] == 0x00 {
-            r = r.subdata(in: (r.startIndex + 1)..<r.endIndex)
-        }
-
-        offset = offset + 2 + rLength
-        if offset + 1 >= derSignature.count
-            || derSignature[derSignature.startIndex + offset] != 0x02
-        {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature format: missing s component marker"
-            )
-        }
-
-        let sLength = Int(derSignature[derSignature.startIndex + offset + 1]) & 0xFF
-        if sLength == 0 || offset + 2 + sLength > derSignature.count {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature format: truncated s component"
-            )
-        }
-
-        var s = derSignature.subdata(
-            in: (derSignature.startIndex + offset + 2)..<(derSignature.startIndex + offset + 2 + sLength)
-        )
-        while s.count > 1 && s[s.startIndex] == 0x00 {
-            s = s.subdata(in: (s.startIndex + 1)..<s.endIndex)
-        }
-
-        let endOffset = offset + 2 + sLength
-        if endOffset != derSignature.count {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature format: trailing bytes after s component"
-            )
-        }
-
-        if r.count > 32 {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature: r component exceeds 32 bytes after stripping (\(r.count) bytes)"
-            )
-        }
-        if s.count > 32 {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature: s component exceeds 32 bytes after stripping (\(s.count) bytes)"
-            )
-        }
-
-        if r.count == 1 && r[r.startIndex] == 0x00 {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature: r component is zero (invalid ECDSA value)"
-            )
-        }
-        if s.count == 1 && s[s.startIndex] == 0x00 {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature: s component is zero (invalid ECDSA value)"
-            )
-        }
-
-        if compareUnsignedBigEndian(r, curveOrderBytes) >= 0 {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature: r component exceeds curve order"
-            )
-        }
-        if compareUnsignedBigEndian(s, curveOrderBytes) >= 0 {
-            throw SmartAccountValidationException.invalidInput(
-                field: "derSignature",
-                reason: "Invalid DER signature: s component exceeds curve order"
-            )
-        }
-
         return (r, s)
+    }
+
+    /// Parses the DER INTEGER at `offset` as a secp256r1 signature component in `[1, n-1]`.
+    ///
+    /// - Returns: The value without its sign byte and the offset after the INTEGER.
+    private static func parseDerInteger(_ bytes: [UInt8], at offset: Int, name: String) throws -> (Data, Int) {
+        if offset + 1 >= bytes.count || bytes[offset] != derIntegerTag {
+            throw malformedDer("Invalid DER signature format: missing \(name) component marker")
+        }
+        let length = Int(bytes[offset + 1])
+        let start = offset + 2
+        if length == 0 || start + length > bytes.count {
+            throw malformedDer("Invalid DER signature format: truncated \(name) component")
+        }
+        if bytes[start] & 0x80 != 0 {
+            throw malformedDer("Invalid DER signature: \(name) component is negative")
+        }
+        if length > 1 && bytes[start] == 0x00 && bytes[start + 1] & 0x80 == 0 {
+            throw malformedDer("Invalid DER signature: \(name) component has a superfluous leading zero")
+        }
+        // A leading zero byte only marks a value with its high bit set as positive.
+        let valueStart = bytes[start] == 0x00 && length > 1 ? start + 1 : start
+        let value = Data(bytes[valueStart..<(start + length)])
+        if value.count == 1 && value[value.startIndex] == 0x00 {
+            throw malformedDer("Invalid DER signature: \(name) component is zero (invalid ECDSA value)")
+        }
+        if compareUnsignedBigEndian(value, curveOrderBytes) >= 0 {
+            throw malformedDer("Invalid DER signature: \(name) component exceeds curve order")
+        }
+        return (value, start + length)
+    }
+
+    /// DER tags of the SEQUENCE that holds a signature and of its INTEGER components.
+    private static let derSequenceTag: UInt8 = 0x30
+    private static let derIntegerTag: UInt8 = 0x02
+
+    private static func malformedDer(_ reason: String) -> SmartAccountValidationException.InvalidInput {
+        return SmartAccountValidationException.invalidInput(field: "derSignature", reason: reason)
     }
 
     /// Normalises a DER-encoded secp256r1 signature to compact format with low-S
@@ -177,67 +119,44 @@ public enum SmartAccountUtils {
 
     /// Extracts the secp256r1 public key from a WebAuthn registration response.
     ///
-    /// Tries `publicKey`, `authenticatorData`, and `attestationObject` in order; at least
-    /// one must be non-nil. Compressed keys (`0x02`/`0x03` prefix) throw immediately.
+    /// A non-empty `publicKey` decides: it must be a raw uncompressed point (65 bytes,
+    /// `0x04` prefix) or a P-256 SubjectPublicKeyInfo. Without one, the COSE key of the
+    /// attested credential data in `authenticatorData`, then in the `authData` of
+    /// `attestationObject`, is parsed. The returned point is validated on the curve.
     ///
     /// - Parameters:
-    ///   - publicKey: Optional direct public key bytes (last 65 bytes used when longer,
-    ///                handling COSE/SPKI-wrapped keys).
+    ///   - publicKey: Optional public key from the registration: a raw uncompressed point or
+    ///                a P-256 SubjectPublicKeyInfo.
     ///   - authenticatorData: Optional raw authenticator data from registration.
     ///   - attestationObject: Optional raw attestation object from registration.
     /// - Returns: 65-byte uncompressed public key (`0x04` prefix + `X` + `Y`).
-    /// - Throws: `SmartAccountValidationException.InvalidInput` when a compressed key is detected,
-    ///           when no source is provided, or when all strategies fail.
+    /// - Throws: `SmartAccountValidationException.InvalidInput` when the source that decides is
+    ///           malformed, when the point is not on the curve, or when no source holds a key.
     public static func extractPublicKeyFromRegistration(
         publicKey: Data? = nil,
         authenticatorData: Data? = nil,
         attestationObject: Data? = nil
     ) throws -> Data {
-        // Strategy 1: try direct public key.
         if let publicKey = publicKey, !publicKey.isEmpty {
-            let candidate: Data
-            if publicKey.count > SmartAccountConstants.secp256r1PublicKeySize {
-                candidate = publicKey.suffix(SmartAccountConstants.secp256r1PublicKeySize)
-            } else {
-                candidate = publicKey
+            if publicKey.count == SmartAccountConstants.secp256r1PublicKeySize {
+                try requireValidPublicKey(publicKey)
+                return publicKey
             }
-
-            // Route the 0x04-prefixed case through extractPublicKeyFromSpki, which checks
-            // that the last 65 bytes start with 0x04 — identical to the previous
-            // suffix(65)-plus-0x04-check, making extractPublicKeyFromSpki live.
-            if let spkiKey = WebAuthnCborParser.extractPublicKeyFromSpki(publicKey) {
-                let xRange = (spkiKey.startIndex + 1)..<(spkiKey.startIndex + 33)
-                let yRange = (spkiKey.startIndex + 33)..<(spkiKey.startIndex + 65)
-                try validatePointOnCurve(
-                    x: spkiKey.subdata(in: xRange),
-                    y: spkiKey.subdata(in: yRange)
-                )
-                return Data(spkiKey)
-            }
-
-            // Compressed point formats (0x02 even-Y, 0x03 odd-Y) are not supported. Soroban
-            // expects uncompressed keys and WebAuthn platforms must provide them. Throw
-            // immediately rather than silently fall through to other strategies.
-            let firstByte = candidate[candidate.startIndex]
-            if firstByte == 0x02 || firstByte == 0x03 {
-                let prefixHex = String(format: "%02x", firstByte)
+            guard let point = WebAuthnCborParser.extractPublicKeyFromSpki(publicKey) else {
                 throw SmartAccountValidationException.invalidInput(
                     field: "publicKey",
-                    reason: "Compressed secp256r1 key format (prefix 0x\(prefixHex)) is not supported; the platform must provide an uncompressed key (0x04 prefix)"
+                    reason: "Expected a 65-byte uncompressed secp256r1 point or a P-256 SubjectPublicKeyInfo, got \(publicKey.count) bytes"
                 )
             }
-            // Non-key data (for example CBOR/attestation bytes) falls through to the next
-            // strategy.
+            try requireValidPublicKey(point)
+            return point
         }
 
-        // Strategy 2: try authenticator data parsing.
-        if let authenticatorData = authenticatorData {
-            if let extracted = try extractPublicKeyFromAuthenticatorData(authenticatorData) {
-                return extracted
-            }
+        if let authenticatorData = authenticatorData,
+           let extracted = try extractPublicKeyFromAuthenticatorData(authenticatorData) {
+            return extracted
         }
 
-        // Strategy 3: try attestation object pattern matching.
         if let attestationObject = attestationObject {
             return try extractPublicKeyFromAttestationObject(attestationObject)
         }
@@ -248,12 +167,33 @@ public enum SmartAccountUtils {
         )
     }
 
-    /// Extracts the secp256r1 public key from WebAuthn authenticator data.
+    /// Validates a raw secp256r1 public key: 65 bytes, the uncompressed-point prefix `0x04`,
+    /// and a point on the curve.
     ///
-    /// Parses the attested credential data structure defined by the WebAuthn specification
-    /// to locate and extract the COSE public key. Structural decisions (prefix presence,
-    /// buffer length) are made here; X/Y parsing is delegated to `WebAuthnCborParser`
-    /// and curve validation is applied to the result.
+    /// - Throws: `SmartAccountValidationException.InvalidInput` naming the failed check.
+    internal static func requireValidPublicKey(_ publicKey: Data) throws {
+        if publicKey.count != SmartAccountConstants.secp256r1PublicKeySize {
+            throw SmartAccountValidationException.invalidInput(
+                field: "publicKey",
+                reason: "Expected \(SmartAccountConstants.secp256r1PublicKeySize) bytes, got \(publicKey.count)"
+            )
+        }
+        let prefix = publicKey[publicKey.startIndex]
+        if prefix != SmartAccountConstants.uncompressedPubkeyPrefix {
+            throw SmartAccountValidationException.invalidInput(
+                field: "publicKey",
+                reason: "Expected an uncompressed secp256r1 point (prefix 0x04), got prefix 0x\(String(format: "%02x", prefix))"
+            )
+        }
+        let start = publicKey.startIndex
+        try validatePointOnCurve(
+            x: publicKey.subdata(in: (start + 1)..<(start + 33)),
+            y: publicKey.subdata(in: (start + 33)..<(start + 65))
+        )
+    }
+
+    /// Extracts the secp256r1 public key from the attested credential data of WebAuthn
+    /// authenticator data.
     ///
     /// Authenticator data layout:
     /// ```
@@ -266,119 +206,53 @@ public enum SmartAccountUtils {
     /// [55+N..]  COSE public key   (variable) -- if AT flag set
     /// ```
     ///
-    /// Disposition:
-    /// - Returns `nil` when the data is too short, the AT flag is absent, the COSE prefix
-    ///   does not match, or the buffer is too short for a complete key (allowing the caller
-    ///   to fall through to the next source).
-    /// - Throws `SmartAccountValidationException.InvalidInput` when the COSE prefix is present, the
-    ///   buffer is long enough for a complete key, but the parsed structure is malformed
-    ///   (e.g. corrupted Y-coordinate separator) or the extracted point is not on the
-    ///   secp256r1 curve.
+    /// - Returns: The validated 65-byte key, or `nil` when the data has no flags byte or the
+    ///   AT flag is clear, so it holds no credential public key.
+    /// - Throws: `SmartAccountValidationException.InvalidInput` when the attested credential
+    ///   data or its COSE key is malformed, or the point is not on the secp256r1 curve.
     internal static func extractPublicKeyFromAuthenticatorData(
         _ authenticatorData: Data
     ) throws -> Data? {
-        // Gate 1: minimum fixed header size (rpIdHash + flags + signCount + aaguid + credIdLen).
-        if authenticatorData.count < 55 {
+        let bytes = [UInt8](authenticatorData)
+        if bytes.count <= WebAuthnCborParser.flagsOffset
+            || Int(bytes[WebAuthnCborParser.flagsOffset]) & WebAuthnCborParser.flagAT == 0 {
             return nil
         }
-
-        let start = authenticatorData.startIndex
-
-        // Gate 2: check the AT (attested credential data) flag (bit 6 of the flags byte).
-        let flags = Int(authenticatorData[start + 32]) & 0xFF
-        if flags & 0x40 == 0 {
-            return nil
-        }
-
-        // Read credential ID length from bytes 53-54 (big-endian uint16).
-        let credentialIdLength =
-            (Int(authenticatorData[start + 53]) & 0xFF) << 8
-            | (Int(authenticatorData[start + 54]) & 0xFF)
-
-        // COSE key starts at offset 55 + credentialIdLength.
-        let coseKeyStart = 55 + credentialIdLength
-
-        // Gate 3: ensure the 10-byte COSE prefix is in range before inspecting it.
-        if authenticatorData.count < coseKeyStart + 10 {
-            return nil
-        }
-
-        // Gate 4: verify the 10-byte ES256 COSE prefix. The prefix
-        // [0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20] encodes the CBOR
-        // map header and the kty, alg, and crv parameters for an ES256 P-256 key.
-        let expectedCosePrefix: [UInt8] = [
-            0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20
-        ]
-        let actualPrefix = authenticatorData.subdata(
-            in: (start + coseKeyStart)..<(start + coseKeyStart + 10)
+        let malformed = SmartAccountValidationException.invalidInput(
+            field: "authenticatorData",
+            reason: "COSE key structure is invalid: could not extract secp256r1 coordinates from authenticator data"
         )
-        if !actualPrefix.elementsEqual(expectedCosePrefix) {
-            return nil
+        let headerSize = WebAuthnCborParser.attestedCredDataHeaderSize
+        if bytes.count <= headerSize {
+            throw malformed
         }
-
-        // Gate 5: full-key length check. Returns nil (not throw) so the public method falls
-        // through to the attestation-object strategy when the buffer is truncated after the
-        // prefix but before the complete key.
-        let fullKeyRequiredLength = coseKeyStart + 10 + 32 + 3 + 32
-        if authenticatorData.count < fullKeyRequiredLength {
-            return nil
+        // The two bytes before the credential ID hold its big-endian length.
+        let coseKeyStart = headerSize + (Int(bytes[headerSize - 2]) << 8 | Int(bytes[headerSize - 1]))
+        guard coseKeyStart < bytes.count,
+              let key = WebAuthnCborParser.extractPublicKeyFromCoseKey(Data(bytes[coseKeyStart...])) else {
+            throw malformed
         }
-
-        // All structural gates passed — delegate parsing to WebAuthnCborParser. The parser
-        // handles both CBOR map-iteration (order-tolerant) and pattern-matching fallback
-        // (strict: validates the [0x22, 0x58, 0x20] Y-coordinate separator).
-        let coseKeySlice = authenticatorData.subdata(in: (start + coseKeyStart)..<authenticatorData.endIndex)
-        guard let key = WebAuthnCborParser.extractPublicKeyFromCoseKey(coseKeySlice) else {
-            // Prefix and length are both valid, but the parser could not extract coordinates
-            // (e.g. corrupted separator). Treat as malformed rather than falling through.
-            throw SmartAccountValidationException.invalidInput(
-                field: "authenticatorData",
-                reason: "COSE key structure is invalid: could not extract secp256r1 coordinates from authenticator data"
-            )
-        }
-
-        let x = key.subdata(in: (key.startIndex + 1)..<(key.startIndex + 33))
-        let y = key.subdata(in: (key.startIndex + 33)..<(key.startIndex + 65))
-        try validatePointOnCurve(x: x, y: y)
+        try requireValidPublicKey(key)
         return key
     }
 
-    /// Extracts the secp256r1 public key from a raw WebAuthn attestation object.
-    ///
-    /// Probes for the 10-byte ES256 COSE prefix to confirm the key is present, then
-    /// delegates parsing to `WebAuthnCborParser` and applies curve validation to the
-    /// result.
+    /// Extracts the secp256r1 public key from the `authData` of a CBOR attestation object.
     ///
     /// - Parameter attestationObject: Raw attestation object bytes.
     /// - Returns: 65-byte uncompressed public key.
-    /// - Throws: `SmartAccountValidationException.InvalidInput` when the COSE prefix is not found,
-    ///           the parsed structure is malformed, or the extracted point is not on the
-    ///           secp256r1 curve.
+    /// - Throws: `SmartAccountValidationException.InvalidInput` when the attestation object has
+    ///           no `authData` with attested credential data, its COSE key is malformed, or the
+    ///           point is not on the secp256r1 curve.
     internal static func extractPublicKeyFromAttestationObject(
         _ attestationObject: Data
     ) throws -> Data {
-        let prefix = Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20])
-        let prefixIndex = findSubarray(array: attestationObject, subarray: prefix)
-        if prefixIndex < 0 {
+        guard let authData = WebAuthnCborParser.extractAuthenticatorDataFromAttestation(attestationObject),
+              let key = try extractPublicKeyFromAuthenticatorData(authData) else {
             throw SmartAccountValidationException.invalidInput(
                 field: "attestationObject",
-                reason: "COSE key prefix not found in attestation"
+                reason: "Attestation object holds no authenticator data with a credential public key"
             )
         }
-
-        // Prefix is present; delegate full parsing to WebAuthnCborParser. The parser's
-        // pattern-matching fallback locates the prefix and strictly validates the
-        // [0x22, 0x58, 0x20] Y-coordinate separator.
-        guard let key = WebAuthnCborParser.extractPublicKeyFromCoseKey(attestationObject) else {
-            throw SmartAccountValidationException.invalidInput(
-                field: "attestationObject",
-                reason: "COSE key structure is malformed: could not extract secp256r1 coordinates from attestation object"
-            )
-        }
-
-        let x = key.subdata(in: (key.startIndex + 1)..<(key.startIndex + 33))
-        let y = key.subdata(in: (key.startIndex + 33)..<(key.startIndex + 65))
-        try validatePointOnCurve(x: x, y: y)
         return key
     }
 
@@ -434,7 +308,7 @@ public enum SmartAccountUtils {
             deployerAddress = try SCAddressXDR(accountId: deployerPublicKey)
         } catch {
             throw SmartAccountValidationException.invalidAddress(
-                address: deployerPublicKey,
+                address: SecretSeedRedaction.keyPositionText(deployerPublicKey),
                 cause: error
             )
         }
@@ -452,37 +326,6 @@ public enum SmartAccountUtils {
                 cause: error
             )
         }
-    }
-
-    /// Finds the first occurrence of `subarray` within `array` using a sliding-window scan.
-    ///
-    /// Returns `-1` when not found, when `subarray` is empty, or when `array` is shorter
-    /// than `subarray`. Exposed as `internal` so tests can exercise it directly.
-    ///
-    /// - Parameters:
-    ///   - array: Bytes to search in.
-    ///   - subarray: Bytes to search for.
-    /// - Returns: Index of the first match, or `-1` when not found.
-    internal static func findSubarray(array: Data, subarray: Data) -> Int {
-        if subarray.isEmpty || array.count < subarray.count {
-            return -1
-        }
-        let arrayStart = array.startIndex
-        let subStart = subarray.startIndex
-        let maxStart = array.count - subarray.count
-        for i in 0...maxStart {
-            var found = true
-            for j in 0..<subarray.count {
-                if array[arrayStart + i + j] != subarray[subStart + j] {
-                    found = false
-                    break
-                }
-            }
-            if found {
-                return i
-            }
-        }
-        return -1
     }
 
     /// secp256r1 curve order `n` as a 32-byte unsigned big-endian integer.
@@ -533,10 +376,8 @@ public enum SmartAccountUtils {
     /// Validates that the point `(x, y)` lies on the secp256r1 curve.
     ///
     /// Verifies the short Weierstrass equation `y^2 ≡ x^3 + a·x + b (mod p)` and rejects
-    /// coordinates with a zero component or coordinates outside the field prime. Used to
-    /// guard against accepting garbage byte sequences that happen to follow a COSE-prefix
-    /// pattern.
-    fileprivate static func validatePointOnCurve(x: Data, y: Data) throws {
+    /// coordinates with a zero component or coordinates outside the field prime.
+    private static func validatePointOnCurve(x: Data, y: Data) throws {
         // Reject the point at infinity and trivially invalid coordinates.
         if isAllZero(x) || isAllZero(y) {
             throw SmartAccountValidationException.invalidInput(

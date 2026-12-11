@@ -25,15 +25,16 @@ extension OZContextRuleManager {
     /// Parses a context rule from its on-chain `SCValXDR` representation.
     ///
     /// The on-chain shape is a Soroban named struct serialised as
-    /// `SCVal::Map` with `Symbol`-keyed entries. Fields are looked up by name
-    /// (see ``ContextRuleField``) rather than by positional index, so the
-    /// parser tolerates any field ordering chosen by the Soroban host.
+    /// `SCVal::Map` with `Symbol`-keyed entries, decoded as the contract spec decodes it:
+    /// every key is a known field name, and every field is required except `signer_ids`
+    /// and `policy_ids`, which account builds before `1b5f4534` lack and which then read as
+    /// empty. Fields are looked up by name (see ``ContextRuleField``).
     ///
     /// - Parameter scVal: The raw `SCValXDR` payload returned by the contract.
     /// - Returns: A parsed view of the rule.
     /// - Throws: ``SmartAccountValidationException/InvalidInput`` when the payload is not
-    ///   a map, when a required field is missing, when a field has the wrong
-    ///   type, or when a nested discriminant is unknown.
+    ///   a map, when a key is not a field name, when a required field is missing, when a
+    ///   field has the wrong type, or when a nested discriminant is unknown.
     internal func parseContextRule(scVal: SCValXDR) throws -> OZParsedContextRule {
         guard case .map(let mapEntries) = scVal, let mapEntries = mapEntries else {
             throw SmartAccountValidationException.invalidInput(
@@ -42,16 +43,16 @@ extension OZContextRuleManager {
             )
         }
 
-        // Build a name → value lookup, skipping any non-Symbol keys per the
-        // contract ABI (the contract emits Symbol keys exclusively; other key
-        // types are silently ignored to keep the parser resilient against
-        // future ABI additions that introduce auxiliary metadata fields).
         var fields: [String: SCValXDR] = [:]
         fields.reserveCapacity(mapEntries.count)
         for entry in mapEntries {
-            if case .symbol(let key) = entry.key {
-                fields[key] = entry.val
+            guard case .symbol(let key) = entry.key, ContextRuleField.all.contains(key), fields[key] == nil else {
+                throw SmartAccountValidationException.invalidInput(
+                    field: "contextRule",
+                    reason: "Unexpected context rule key: \(entry.key.messageText)"
+                )
             }
+            fields[key] = entry.val
         }
 
         // id (U32)
@@ -91,24 +92,15 @@ extension OZContextRuleManager {
         }
         let contextType = try parseContextRuleType(scVal: contextTypeScVal)
 
-        // signers (Vec of signer Vec discriminants) — optional, defaults to [].
-        let signers: [any OZSmartAccountSigner]
-        if let signersScVal = fields[ContextRuleField.signers] {
-            guard case .vec(let signerVec) = signersScVal, let signerVec = signerVec else {
-                throw SmartAccountValidationException.invalidInput(
-                    field: ContextRuleField.signers,
-                    reason: "Expected Vec for \(ContextRuleField.signers), got: \(signersScVal.messageText)"
-                )
-            }
-            var parsed: [any OZSmartAccountSigner] = []
-            parsed.reserveCapacity(signerVec.count)
-            for entry in signerVec {
-                parsed.append(try parseSigner(scVal: entry))
-            }
-            signers = parsed
-        } else {
-            signers = []
+        // signers (Vec of signer Vec discriminants)
+        let signersScVal = try requiredField(ContextRuleField.signers, in: fields)
+        guard case .vec(let signerVec) = signersScVal, let signerVec = signerVec else {
+            throw SmartAccountValidationException.invalidInput(
+                field: ContextRuleField.signers,
+                reason: "Expected Vec for \(ContextRuleField.signers), got: \(signersScVal.messageText)"
+            )
         }
+        let signers: [any OZSmartAccountSigner] = try signerVec.map { try parseSigner(scVal: $0) }
 
         // signer_ids (Vec of U32) — optional, defaults to [].
         let signerIds: [UInt32]
@@ -135,25 +127,15 @@ extension OZContextRuleManager {
             signerIds = []
         }
 
-        // policies (Vec of Address) — optional, defaults to []. Each entry is
-        // decoded to its strkey representation (C-address).
-        let policies: [String]
-        if let policiesScVal = fields[ContextRuleField.policies] {
-            guard case .vec(let policiesVec) = policiesScVal, let policiesVec = policiesVec else {
-                throw SmartAccountValidationException.invalidInput(
-                    field: ContextRuleField.policies,
-                    reason: "Expected Vec for \(ContextRuleField.policies), got: \(policiesScVal.messageText)"
-                )
-            }
-            var addresses: [String] = []
-            addresses.reserveCapacity(policiesVec.count)
-            for entry in policiesVec {
-                addresses.append(try parseAccountOrContractAddress(scVal: entry))
-            }
-            policies = addresses
-        } else {
-            policies = []
+        // policies (Vec of Address), each decoded to its strkey (C-address)
+        let policiesScVal = try requiredField(ContextRuleField.policies, in: fields)
+        guard case .vec(let policiesVec) = policiesScVal, let policiesVec = policiesVec else {
+            throw SmartAccountValidationException.invalidInput(
+                field: ContextRuleField.policies,
+                reason: "Expected Vec for \(ContextRuleField.policies), got: \(policiesScVal.messageText)"
+            )
         }
+        let policies = try policiesVec.map { try parseAccountOrContractAddress(scVal: $0) }
 
         // policy_ids (Vec of U32) — optional, defaults to [].
         let policyIds: [UInt32]
@@ -180,22 +162,19 @@ extension OZContextRuleManager {
             policyIds = []
         }
 
-        // valid_until (Option<U32> — Void = nil, U32 = expires-at-ledger)
+        // valid_until (Option<U32>: Void = nil, U32 = the last ledger at which the rule applies)
         let validUntil: UInt32?
-        if let validUntilScVal = fields[ContextRuleField.validUntil] {
-            switch validUntilScVal {
-            case .void:
-                validUntil = nil
-            case .u32(let value):
-                validUntil = value
-            default:
-                throw SmartAccountValidationException.invalidInput(
-                    field: ContextRuleField.validUntil,
-                    reason: "Expected U32 or Void for \(ContextRuleField.validUntil), got: \(validUntilScVal.messageText)"
-                )
-            }
-        } else {
+        let validUntilScVal = try requiredField(ContextRuleField.validUntil, in: fields)
+        switch validUntilScVal {
+        case .void:
             validUntil = nil
+        case .u32(let value):
+            validUntil = value
+        default:
+            throw SmartAccountValidationException.invalidInput(
+                field: ContextRuleField.validUntil,
+                reason: "Expected U32 or Void for \(ContextRuleField.validUntil), got: \(validUntilScVal.messageText)"
+            )
         }
 
         return OZParsedContextRule(
@@ -211,6 +190,17 @@ extension OZContextRuleManager {
     }
 
     // MARK: - Private parsing helpers
+
+    /// The value of the required field `name`.
+    private func requiredField(_ name: String, in fields: [String: SCValXDR]) throws -> SCValXDR {
+        guard let value = fields[name] else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "contextRule",
+                reason: "Missing required field: \(name)"
+            )
+        }
+        return value
+    }
 
     /// Parses the `context_type` field from its `Vec` discriminant
     /// representation.

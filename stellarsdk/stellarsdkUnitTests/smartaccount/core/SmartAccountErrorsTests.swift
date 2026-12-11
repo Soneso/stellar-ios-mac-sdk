@@ -17,6 +17,10 @@ final class SmartAccountErrorsTests: XCTestCase {
         (.walletNotConnected, 2001),
         (.walletAlreadyExists, 2002),
         (.walletNotFound, 2003),
+        (.walletCodeNotAccepted, 2005),
+        (.walletProvenanceUnverified, 2006),
+        (.walletOwnershipUnverified, 2007),
+        (.walletIndexerBehind, 2008),
         (.credentialNotFound, 3001),
         (.credentialAlreadyExists, 3002),
         (.credentialInvalid, 3003),
@@ -44,10 +48,10 @@ final class SmartAccountErrorsTests: XCTestCase {
 
     // MARK: - Error codes
 
-    func test_smart_account_error_code_has_28_distinct_numeric_values() {
-        XCTAssertEqual(SmartAccountErrorCode.allCases.count, 28)
+    func test_smart_account_error_code_has_32_distinct_numeric_values() {
+        XCTAssertEqual(SmartAccountErrorCode.allCases.count, 32)
         let unique = Set(SmartAccountErrorCode.allCases.map { $0.code })
-        XCTAssertEqual(unique.count, 28, "All numeric error codes must be distinct")
+        XCTAssertEqual(unique.count, 32, "All numeric error codes must be distinct")
     }
 
     func test_smart_account_error_code_INVALID_CONFIG_equals_1001() {
@@ -58,7 +62,7 @@ final class SmartAccountErrorsTests: XCTestCase {
         XCTAssertEqual(SmartAccountErrorCode.indexerTimeout.code, 10002)
     }
 
-    func test_smart_account_error_code_all_28_codes_match_authoritative_table() {
+    func test_smart_account_error_code_all_32_codes_match_authoritative_table() {
         for (errorCode, expected) in expectedCodeValues {
             XCTAssertEqual(errorCode.code, expected, "Code mismatch for \(errorCode)")
         }
@@ -105,7 +109,7 @@ final class SmartAccountErrorsTests: XCTestCase {
         XCTAssertTrue(wrapped is SmartAccountValidationException.InvalidInput)
     }
 
-    func test_wrap_error_maps_each_of_28_codes_to_correct_arm() {
+    func test_wrap_error_maps_each_of_32_codes_to_correct_arm() {
         struct UnderlyingError: Error, LocalizedError {
             var errorDescription: String? { "underlying" }
         }
@@ -116,6 +120,126 @@ final class SmartAccountErrorsTests: XCTestCase {
         }
     }
 
+    // MARK: - CodeNotAccepted
+
+    func test_codeNotAccepted_factory_withAndWithoutHash_setsCodeMessagesAndProperties() {
+        let contractId = "CABAV4UNU66OZ75MXQDX3FFO35WNQLLXG2HZAHKJNZ27C2LGAX4DK253"
+        let actual = String(repeating: "f", count: 64)
+        let accepted = ["1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a"]
+
+        let withHash = SmartAccountWalletException.codeNotAccepted(
+            contractId: contractId,
+            actualWasmHash: actual.uppercased(),
+            acceptedWasmHashes: accepted.map { $0.uppercased() }
+        )
+        XCTAssertEqual(withHash.code, .walletCodeNotAccepted)
+        XCTAssertEqual(withHash.code.code, 2005)
+        XCTAssertEqual(
+            withHash.message,
+            "Smart account \(contractId) runs code \(actual) that is not in acceptedWasmHashes. If the account was upgraded on purpose, add this hash to acceptedWasmHashes."
+        )
+        XCTAssertEqual(withHash.contractId, contractId)
+        XCTAssertEqual(withHash.actualWasmHash, actual)
+        XCTAssertEqual(withHash.acceptedWasmHashes, accepted)
+
+        let withoutWasm = SmartAccountWalletException.codeNotAccepted(
+            contractId: contractId,
+            actualWasmHash: nil,
+            acceptedWasmHashes: accepted
+        )
+        XCTAssertEqual(withoutWasm.code, .walletCodeNotAccepted)
+        XCTAssertEqual(withoutWasm.code.code, 2005)
+        XCTAssertEqual(
+            withoutWasm.message,
+            "Smart account \(contractId) runs no WASM code, so it cannot match acceptedWasmHashes."
+        )
+        XCTAssertEqual(withoutWasm.contractId, contractId)
+        XCTAssertNil(withoutWasm.actualWasmHash)
+        XCTAssertEqual(withoutWasm.acceptedWasmHashes, accepted)
+    }
+
+    func test_wrapError_walletCodeNotAccepted_returnsCodeNotAcceptedWithEmptyMetadata() {
+        struct PlainError: Error, LocalizedError {
+            var errorDescription: String? { "plain failure" }
+        }
+        let wrapped = SmartAccountException.wrapError(
+            PlainError(),
+            defaultCode: .walletCodeNotAccepted
+        )
+        guard let codeNotAccepted = wrapped as? SmartAccountWalletException.CodeNotAccepted else {
+            return XCTFail("expected CodeNotAccepted, got \(wrapped)")
+        }
+        XCTAssertEqual(codeNotAccepted.code, .walletCodeNotAccepted)
+        XCTAssertEqual(codeNotAccepted.code.code, 2005)
+        XCTAssertEqual(codeNotAccepted.message, "plain failure")
+        XCTAssertNil(codeNotAccepted.contractId)
+        XCTAssertNil(codeNotAccepted.actualWasmHash)
+        XCTAssertEqual(codeNotAccepted.acceptedWasmHashes, [])
+    }
+
+    // MARK: - Connect verification errors
+
+    func test_connectVerificationFactories_setCodeMessageAndProperties() {
+        let contractId = "CABAV4UNU66OZ75MXQDX3FFO35WNQLLXG2HZAHKJNZ27C2LGAX4DK253"
+
+        let provenance = SmartAccountWalletException.provenanceUnverified(
+            contractId: contractId,
+            reason: .indexerTargetMissing,
+            details: "the indexer does not list the wallet"
+        )
+        XCTAssertEqual(provenance.code.code, 2006)
+        XCTAssertEqual(provenance.message, "Smart account \(contractId) has unverified birth provenance: the indexer does not list the wallet")
+        XCTAssertEqual(provenance.contractId, contractId)
+        XCTAssertEqual(provenance.reason, .indexerTargetMissing)
+
+        let ownership = SmartAccountWalletException.ownershipUnverified(
+            contractId: contractId,
+            credentialId: "Y3JlZA",
+            details: "rule 0 does not hold the passkey"
+        )
+        XCTAssertEqual(ownership.code.code, 2007)
+        XCTAssertEqual(ownership.message, "Passkey Y3JlZA does not prove control of smart account \(contractId): rule 0 does not hold the passkey")
+        XCTAssertEqual(ownership.contractId, contractId)
+        XCTAssertEqual(ownership.credentialId, "Y3JlZA")
+
+        let behind = SmartAccountWalletException.indexerBehind(contractId: contractId, indexedThroughLedger: 100, latestLedger: 101)
+        XCTAssertEqual(behind.code.code, 2008)
+        XCTAssertEqual(behind.message, "The indexer has indexed through ledger 100, behind the latest ledger 101, and does not list smart account \(contractId) yet; retry once it has caught up")
+        XCTAssertEqual(behind.contractId, contractId)
+        XCTAssertEqual(behind.indexedThroughLedger, 100)
+        XCTAssertEqual(behind.latestLedger, 101)
+    }
+
+    func test_wrapError_connectVerificationCodes_carryNoMetadata() {
+        struct PlainError: Error, LocalizedError {
+            var errorDescription: String? { "plain failure" }
+        }
+        let provenance = SmartAccountException.wrapError(PlainError(), defaultCode: .walletProvenanceUnverified)
+            as? SmartAccountWalletException.ProvenanceUnverified
+        XCTAssertNil(provenance?.contractId)
+        XCTAssertNil(provenance?.reason)
+        XCTAssertEqual(provenance?.message, "plain failure")
+        let ownership = SmartAccountException.wrapError(PlainError(), defaultCode: .walletOwnershipUnverified)
+            as? SmartAccountWalletException.OwnershipUnverified
+        XCTAssertNotNil(ownership)
+        XCTAssertNil(ownership?.contractId)
+        XCTAssertNil(ownership?.credentialId)
+        let behind = SmartAccountException.wrapError(PlainError(), defaultCode: .walletIndexerBehind)
+            as? SmartAccountWalletException.IndexerBehind
+        XCTAssertNotNil(behind)
+        XCTAssertNil(behind?.contractId)
+        XCTAssertNil(behind?.indexedThroughLedger)
+        XCTAssertNil(behind?.latestLedger)
+    }
+
+    func test_provenanceReason_isPermanent_onlyForTheFourPermanentReasons() {
+        let permanent: Set<String> = ["notTopLevelCreation", "creationHashUnknown", "creationHistoryUnavailable", "indexerTargetMissing"]
+        XCTAssertEqual(SmartAccountWalletProvenanceReason.allCases.count, 13)
+        for reason in SmartAccountWalletProvenanceReason.allCases {
+            XCTAssertEqual(reason.isPermanent, permanent.contains("\(reason)"), "\(reason)")
+        }
+    }
+
     // MARK: - Sealed sub-types arm counts
 
     func test_each_sealed_subtype_has_correct_arm_count() {
@@ -123,10 +247,11 @@ final class SmartAccountErrorsTests: XCTestCase {
         XCTAssertNotNil(SmartAccountConfigurationException.invalidConfig(details: "x") as SmartAccountConfigurationException.InvalidConfig)
         XCTAssertNotNil(SmartAccountConfigurationException.missingConfig(param: "y") as SmartAccountConfigurationException.MissingConfig)
 
-        // Wallet: 3 arms
+        // Wallet: 4 arms
         XCTAssertNotNil(SmartAccountWalletException.notConnected() as SmartAccountWalletException.NotConnected)
         XCTAssertNotNil(SmartAccountWalletException.alreadyExists(identifier: "w") as SmartAccountWalletException.AlreadyExists)
         XCTAssertNotNil(SmartAccountWalletException.notFound(identifier: "w") as SmartAccountWalletException.NotFound)
+        XCTAssertNotNil(SmartAccountWalletException.codeNotAccepted(contractId: "C", actualWasmHash: nil, acceptedWasmHashes: []) as SmartAccountWalletException.CodeNotAccepted)
 
         // Credential: 4 arms
         XCTAssertNotNil(SmartAccountCredentialException.notFound(credentialId: "c") as SmartAccountCredentialException.NotFound)
@@ -295,6 +420,10 @@ final class SmartAccountErrorsTests: XCTestCase {
             SmartAccountWalletException.notConnected(),
             SmartAccountWalletException.alreadyExists(identifier: "w"),
             SmartAccountWalletException.notFound(identifier: "w"),
+            SmartAccountWalletException.codeNotAccepted(contractId: "C", actualWasmHash: nil, acceptedWasmHashes: []),
+            SmartAccountWalletException.provenanceUnverified(contractId: "C", reason: .claimMismatch, details: "d"),
+            SmartAccountWalletException.ownershipUnverified(contractId: "C", credentialId: "c", details: "d"),
+            SmartAccountWalletException.indexerBehind(contractId: "C", indexedThroughLedger: 1, latestLedger: 2),
             SmartAccountCredentialException.notFound(credentialId: "c"),
             SmartAccountCredentialException.alreadyExists(credentialId: "c"),
             SmartAccountCredentialException.invalid(reason: "r"),
@@ -319,7 +448,7 @@ final class SmartAccountErrorsTests: XCTestCase {
             SmartAccountIndexerException.requestFailed(reason: "r"),
             SmartAccountIndexerException.timeout(url: "u"),
         ]
-        XCTAssertEqual(exceptions.count, 28, "Every error arm must be present")
+        XCTAssertEqual(exceptions.count, 32, "Every error arm must be present")
         for exception in exceptions {
             // Force the SmartAccountException base interface to remain consumable.
             XCTAssertFalse(exception.message.isEmpty)
@@ -340,6 +469,14 @@ final class SmartAccountErrorsTests: XCTestCase {
             XCTAssertTrue(wrapped is SmartAccountWalletException.AlreadyExists)
         case .walletNotFound:
             XCTAssertTrue(wrapped is SmartAccountWalletException.NotFound)
+        case .walletCodeNotAccepted:
+            XCTAssertTrue(wrapped is SmartAccountWalletException.CodeNotAccepted)
+        case .walletProvenanceUnverified:
+            XCTAssertTrue(wrapped is SmartAccountWalletException.ProvenanceUnverified)
+        case .walletOwnershipUnverified:
+            XCTAssertTrue(wrapped is SmartAccountWalletException.OwnershipUnverified)
+        case .walletIndexerBehind:
+            XCTAssertTrue(wrapped is SmartAccountWalletException.IndexerBehind)
         case .credentialNotFound:
             XCTAssertTrue(wrapped is SmartAccountCredentialException.NotFound)
         case .credentialAlreadyExists:

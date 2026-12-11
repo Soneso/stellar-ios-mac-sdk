@@ -10,6 +10,29 @@ import XCTest
 
 final class OZIndexerClientTests: XCTestCase {
 
+    func test_cancellationBoundary_table() async throws {
+        let client = try OZIndexerClient(indexerUrl: "https://mock-indexer.invalid", urlSession: makeMockSession())
+        defer { client.close() }
+        let contract = testContractId
+        let account = testAccountId
+        await assertCancelledCalls([
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("lookupByCredentialId", { _ = try await client.lookupByCredentialId(credentialId: "Y3JlZA") }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("lookupByAddress", { _ = try await client.lookupByAddress(address: account) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("getContract", { _ = try await client.getContract(contractId: contract) }),
+            ("getStats", { _ = try await client.getStats() })
+        ], onEntry: true)
+        // Entry checks must win over input validation.
+        await assertCancelledCalls([
+            ("lookupByCredentialId validation", { _ = try await client.lookupByCredentialId(credentialId: "!") }),
+            ("lookupByAddress validation", { _ = try await client.lookupByAddress(address: "invalid") }),
+            ("getContract validation", { _ = try await client.getContract(contractId: "invalid") })
+        ], onEntry: true)
+    }
+
+
     // Valid Stellar test addresses (56 characters with valid checksum).
     private let testAccountId = "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D"
     private let testContractId = "CA2LVQXQLGPWHV2QO5ENVAGWM2TYICRMWXW4UXBPVKV26WLKU2V3UTH5"
@@ -275,7 +298,7 @@ final class OZIndexerClientTests: XCTestCase {
     func testLookupByCredentialId_success() async throws {
         let responseJson = """
         {
-            "credentialId": "aabbccdd",
+            "credentialId": "aabbccdd", "schema": 2, "complete": true, "indexed_through_ledger": 100,
             "contracts": [\(contractSummaryJson)],
             "count": 1
         }
@@ -299,7 +322,7 @@ final class OZIndexerClientTests: XCTestCase {
     func testLookupByCredentialId_verifiesUrlPath() async throws {
         let responseJson = """
         {
-            "credentialId": "aabbccdd",
+            "credentialId": "aabbccdd", "schema": 2, "complete": true, "indexed_through_ledger": 100,
             "contracts": [],
             "count": 0
         }
@@ -409,7 +432,7 @@ final class OZIndexerClientTests: XCTestCase {
         // body.
         let responseJson = """
         {
-            "credentialId": "aabbccdd",
+            "credentialId": "aabbccdd", "schema": 2, "complete": true, "indexed_through_ledger": 100,
             "contracts": [],
             "count": 0
         }
@@ -1000,7 +1023,7 @@ final class OZIndexerClientTests: XCTestCase {
         // success path returns the decoded response.
         let responseJson = """
         {
-            "credentialId": "aabbccdd",
+            "credentialId": "aabbccdd", "schema": 2, "complete": true, "indexed_through_ledger": 100,
             "contracts": [],
             "count": 0
         }
@@ -1041,7 +1064,7 @@ final class OZIndexerClientTests: XCTestCase {
         }
         let responseJson = """
         {
-            "credentialId": "aabbccdd",
+            "credentialId": "aabbccdd", "schema": 2, "complete": true, "indexed_through_ledger": 100,
             "contracts": [],
             "count": 0
         }
@@ -1086,7 +1109,7 @@ final class OZIndexerClientTests: XCTestCase {
     func testLookupByCredentialId_acceptsStringEncodedNumerics() async throws {
         let responseJson = """
         {
-            "credentialId": "aabbccdd",
+            "credentialId": "aabbccdd", "schema": 2, "complete": true, "indexed_through_ledger": 100,
             "contracts": [
                 {
                     "contract_id": "\(testContractId)",
@@ -1294,12 +1317,56 @@ final class OZIndexerClientTests: XCTestCase {
         XCTAssertEqual(Int64(5000), result.stats.eventTypes[1].count)
     }
 
+    func testLookupByCredentialId_validatesSchema2() async throws {
+        func answer(_ head: String, contracts: String = "", count: Int = 0) -> String {
+            return #"{"credentialId": "aabbccdd", "contracts": [\#(contracts)], "count": \#(count), \#(head)}"#
+        }
+        let candidate = { (extra: String) in
+            #"{"contract_id": "\#(self.testContractId)", "context_rule_count": 1, "external_signer_count": 1, "delegated_signer_count": 0, "native_signer_count": 0, "first_seen_ledger": 1, "last_seen_ledger": 1, "context_rule_ids": [0]\#(extra)}"#
+        }
+        let refused: [(String, String)] = [
+            ("schema 1", answer(#""schema": 1, "complete": true, "indexed_through_ledger": 100"#)),
+            ("no schema", answer(#""complete": true, "indexed_through_ledger": 100"#)),
+            ("no indexed ledger", answer(#""schema": 2, "complete": true, "indexed_through_ledger": 0"#)),
+            ("other credential", answer(#""schema": 2, "complete": true, "indexed_through_ledger": 100"#)
+                .replacingOccurrences(of: "aabbccdd", with: "aabbccde")),
+            ("count", answer(#""schema": 2, "complete": true, "indexed_through_ledger": 100"#, count: 1)),
+            ("reasons of a complete answer",
+             answer(#""schema": 2, "complete": true, "indexed_through_ledger": 100, "incompleteReasons": ["index_behind"]"#)),
+            ("unknown answer reason",
+             answer(#""schema": 2, "complete": false, "indexed_through_ledger": 100, "incompleteReasons": ["other"]"#)),
+            ("incomplete candidate without reasons", answer(#""schema": 2, "complete": false, "indexed_through_ledger": 100"#,
+                                                            contracts: candidate(#", "incomplete": true"#), count: 1)),
+            ("reasons of a complete candidate", answer(#""schema": 2, "complete": true, "indexed_through_ledger": 100"#,
+                contracts: candidate(#", "incomplete": false, "incompleteReasons": ["missing_birth"]"#), count: 1))
+        ]
+        for (name, body) in refused {
+            installResponder(body: body)
+            let indexer = try OZIndexerClient(indexerUrl: "https://indexer.example.com", urlSession: makeMockSession())
+            defer { indexer.close() }
+            do {
+                _ = try await indexer.lookupByCredentialId(credentialId: "qrvM3Q")
+                XCTFail("expected RequestFailed for \(name)")
+            } catch is SmartAccountIndexerException.RequestFailed {}
+        }
+
+        installResponder(body: answer(#""schema": 2, "complete": false, "indexed_through_ledger": 100, "incompleteReasons": ["index_behind"]"#,
+                                      contracts: candidate(#", "incomplete": true, "incompleteReasons": ["missing_birth"], "creation_ledger": null"#), count: 1)
+            .replacingOccurrences(of: "aabbccdd", with: "0xAABBCCDD"))
+        let indexer = try OZIndexerClient(indexerUrl: "https://indexer.example.com", urlSession: makeMockSession())
+        defer { indexer.close() }
+        let accepted = try await indexer.lookupByCredentialId(credentialId: "qrvM3Q")
+        XCTAssertEqual(accepted.incompleteReasons, ["index_behind"])
+        XCTAssertEqual(accepted.contracts.first?.incompleteReasons, ["missing_birth"])
+        XCTAssertNil(accepted.contracts.first?.creationLedger)
+    }
+
     func testLookupByCredentialId_rejectsNonNumericString() async throws {
         // A non-numeric string for a numeric field must surface as a
         // decoding failure mapped to SmartAccountIndexerException.RequestFailed.
         let responseJson = """
         {
-            "credentialId": "aabbccdd",
+            "credentialId": "aabbccdd", "schema": 2, "complete": true, "indexed_through_ledger": 100,
             "contracts": [],
             "count": "not-a-number"
         }
@@ -1421,7 +1488,10 @@ final class OZIndexerClientTests: XCTestCase {
         let response = OZCredentialLookupResponse(
             credentialId: "aabb",
             contracts: [summary],
-            count: 1
+            count: 1,
+            schema: 2,
+            complete: true,
+            indexedThroughLedger: 300
         )
         XCTAssertEqual("aabb", response.credentialId)
         XCTAssertEqual(1, response.contracts.count)
@@ -1482,7 +1552,7 @@ final class OZIndexerClientTests: XCTestCase {
     func test_lookupByCredentialId_nonNumericContextRuleId_throwsIndexerException() async throws {
         let responseJson = """
         {
-            "credentialId": "aabbccdd",
+            "credentialId": "aabbccdd", "schema": 2, "complete": true, "indexed_through_ledger": 100,
             "contracts": [
                 {
                     "contract_id": "\(testContractId)",

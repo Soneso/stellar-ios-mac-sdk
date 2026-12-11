@@ -145,7 +145,8 @@ final class OZCheckAuthPolicyIntegrationTests: XCTestCase {
             networkPassphrase: network.passphrase,
             accountWasmHash: accountWasmHash,
             webauthnVerifierAddress: webauthnVerifier,
-            deployerKeypair: deployer
+            deployerKeypair: deployer,
+            authDigestSchemes: [accountWasmHash: .legacyConcat]
         )
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SimulationCaptureURLProtocol.self]

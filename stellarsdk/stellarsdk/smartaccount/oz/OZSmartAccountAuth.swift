@@ -368,6 +368,9 @@ public enum OZSmartAccountAuth {
     /// When `contextRuleIds` is non-empty it overrides any existing context-rule IDs in the
     /// payload; otherwise the existing value is preserved.
     ///
+    /// This method does not check whether the entry changes the smart account; the signing
+    /// pipelines of the kit make that check.
+    ///
     /// - Parameters:
     ///   - entry: Authorisation entry to attach the signature to.
     ///   - signer: Smart-account signer (delegated or external).
@@ -469,6 +472,9 @@ public enum OZSmartAccountAuth {
     /// When `signatureValue` is an `SCValXDR.bytes` value its raw bytes are stored
     /// directly; otherwise the value is XDR-encoded and the resulting bytes are stored.
     /// The input entry is never mutated; a new entry with the updated payload is returned.
+    ///
+    /// This method does not check whether the entry changes the smart account; the signing
+    /// pipelines of the kit make that check.
     ///
     /// - Parameters:
     ///   - entry: Authorisation entry to modify.

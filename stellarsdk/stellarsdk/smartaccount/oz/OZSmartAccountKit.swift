@@ -41,6 +41,8 @@ import Foundation
 /// print("Created wallet: \(wallet.contractId)")
 /// ```
 ///
+/// Public async throwing calls end with `CancellationError` when the caller's task is cancelled.
+/// The nonthrowing `close` completes normally when the task is cancelled.
 public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendable {
 
     /// The configuration the kit was constructed with.
@@ -71,6 +73,10 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// a non-`nil` URL at ``create(config:)`` time. The kit owns the lifetime
     /// and invalidates the underlying `URLSession` on ``close()``.
     public let indexerClient: OZIndexerClient?
+
+    /// Horizon transactions service of ``OZSmartAccountConfig/effectiveHorizonUrl()``, which
+    /// reads wallet creations the RPC no longer holds; `nil` without a Horizon source.
+    internal let horizonTransactions: TransactionsService?
 
     /// Optional relayer client used for fee-sponsored transaction submission.
     ///
@@ -209,6 +215,9 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// Currently connected smart-account contract address (C-strkey).
     private var _contractId: String? = nil
 
+    /// Raised by every write of the connection state; guarded by stateLock.
+    private var _connectionGeneration: UInt64 = 0
+
     /// Set to `true` once ``close()`` has run. Guards against double-close
     /// re-entry across the optional indexer/relayer clients and the event
     /// emitter.
@@ -296,6 +305,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
         self.sorobanServer = sorobanServer
         self.relayerClient = relayerClient
         self.indexerClient = indexerClient
+        self.horizonTransactions = config.effectiveHorizonUrl().map { StellarSDK(withHorizonUrl: $0).transactions }
         self.ownedUrlSession = ownedUrlSession
         self.events = OZSmartAccountEventEmitter()
         self._externalSigners = OZExternalSignerManager(
@@ -346,9 +356,67 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     ///   - contractId: Smart account contract address (C-strkey).
     internal func setConnectedState(credentialId: String?, contractId: String) {
         stateLock.lock()
+        writeConnection(credentialId: credentialId, contractId: contractId)
+        stateLock.unlock()
+    }
+
+    /// Writes the connection state and raises the connection generation; the caller holds
+    /// `stateLock`.
+    private func writeConnection(credentialId: String?, contractId: String?) {
         _credentialId = credentialId
         _contractId = contractId
-        stateLock.unlock()
+        _connectionGeneration += 1
+    }
+
+    internal var connectionGeneration: UInt64 {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _connectionGeneration
+    }
+
+    internal func endConnection(atGeneration generation: UInt64, credentialId: String, contractId: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard _connectionGeneration == generation, _credentialId == credentialId, _contractId == contractId else {
+            return false
+        }
+        writeConnection(credentialId: nil, contractId: nil)
+        return true
+    }
+
+    /// Removes the stored session when it names this contract, and disconnects the kit when it
+    /// is connected to this contract. Any other connection and any other session stay untouched.
+    /// A failure to remove the stored session is dropped, so the error that led here reaches
+    /// the caller.
+    internal func dropRefusedWallet(contractId: String) async {
+        let cleared = clearConnectedStateIfMatching(contractId: contractId)
+        do {
+            try await removeSessionIfFor(contractId: contractId)
+        } catch {}
+        if cleared {
+            events.emit(.walletDisconnected(contractId: contractId))
+        }
+    }
+
+    /// Removes the stored session when it names this contract.
+    internal func removeSessionIfFor(contractId: String) async throws {
+        // The comparison keeps the session of another wallet. A connect that saves its session
+        // between the read and the clear still loses it; smart-account-kit clears without a
+        // comparison.
+        if let session = try await storage.getSession(), session.contractId == contractId {
+            try Task.checkCancellation()
+            try await storage.clearSession()
+        }
+    }
+
+    private func clearConnectedStateIfMatching(contractId: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard _contractId == contractId else {
+            return false
+        }
+        writeConnection(credentialId: nil, contractId: nil)
+        return true
     }
 
     /// Returns the connected wallet identity.
@@ -362,7 +430,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
         defer { stateLock.unlock() }
         guard let ctId = _contractId else {
             throw SmartAccountWalletException.notConnected(
-                details: "No wallet connected. Call createWallet() or connectWallet() first."
+                details: "No wallet connected. Call connectWallet() first."
             )
         }
         return ConnectedState(credentialId: _credentialId, contractId: ctId)
@@ -380,8 +448,14 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// Safe to call even when no wallet is connected. State is cleared under the lock before
     /// storage I/O and event emission so listeners see `isConnected == false` without deadlock.
     public func disconnect() async throws {
+        return try await endingCancelledCallAsCancellation {
+            try await performDisconnect()
+        }
+    }
+
+    private func performDisconnect() async throws {
         // NSLock cannot span an await; sync helper does the clear-and-snapshot transition.
-        let contractIdToEmit = clearConnectedStateSnapshot()
+        let contractIdToEmit = clearConnection()
 
         try await storage.clearSession()
 
@@ -396,12 +470,11 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// Returns the previously connected contract id (or `nil` when no
     /// wallet was connected) so the caller can decide whether to emit a
     /// disconnect event outside the lock.
-    private func clearConnectedStateSnapshot() -> String? {
+    internal func clearConnection() -> String? {
         stateLock.lock()
         defer { stateLock.unlock() }
         let previousContractId = _contractId
-        _credentialId = nil
-        _contractId = nil
+        writeConnection(credentialId: nil, contractId: nil)
         return previousContractId
     }
 
@@ -475,10 +548,15 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// Returns the deployer keypair, deriving the default deterministic deployer when no
     /// explicit deployer is configured. The result is cached after the first call.
     ///
-    /// - Returns: The keypair used to deploy smart-account contracts and to pay transaction
-    ///   fees when no relayer is configured.
+    /// - Returns: The keypair used to deploy smart-account contracts. A custom deployer
+    ///   sources and pays every transaction submitted through the RPC or as a signed
+    ///   envelope; the shared default signs only the deployment authorization entry and
+    ///   requires a relayer for every deployment and transaction. With
+    ///   ``OZSmartAccountConfig/deployerSigner`` it is the keypair of the signer's address,
+    ///   which holds no secret key.
     /// - Throws: ``SmartAccountConfigurationException/InvalidConfig`` when default deployer derivation fails.
     public func getDeployer() async throws -> KeyPair {
+        try Task.checkCancellation()
         // NSLock cannot span an await; reads and writes are delegated to sync helpers.
         if let cached = readCachedDeployer() {
             return cached

@@ -27,7 +27,7 @@ public enum OZRelayerErrorCodes {
 
 /// Response from the relayer service.
 ///
-/// The relayer wraps user transactions with fee bumps and submits them to Stellar,
+/// The relayer submits transactions to Stellar and pays their fees,
 /// enabling gasless onboarding for accounts with no XLM balance.
 ///
 /// - `success`: `true` when the relayer accepted the transaction.
@@ -57,6 +57,16 @@ public struct OZRelayerResponse: Decodable, Equatable, Hashable, Sendable {
     /// callers always observe a `[String: OZJSONValue]` shape. `nil` when the
     /// relayer omits `data` entirely.
     public let details: [String: OZJSONValue]?
+
+    /// Whether the request got no answer from the relayer because the transport failed.
+    internal var isTransportFailure = false
+
+    /// Whether the transaction may have reached the network although the relayer did not
+    /// confirm it: the request timed out, the transport failed, or the relayer reports a
+    /// timeout. Every other unsuccessful answer is a refusal by the relayer.
+    internal var outcomeUnknown: Bool {
+        return !success && (isTransportFailure || errorCode == OZRelayerErrorCodes.TIMEOUT)
+    }
 
     public init(
         success: Bool,
@@ -183,15 +193,14 @@ public struct OZRelayerResponse: Decodable, Equatable, Hashable, Sendable {
 
 /// Client for submitting transactions to an OpenZeppelin Smart Account relayer.
 ///
-/// The relayer wraps user transactions with fee bumps and submits them to Stellar,
-/// supplying the transaction fee on behalf of the user. Two submission modes are
-/// supported:
+/// The relayer submits transactions to Stellar, supplying the transaction fee on
+/// behalf of the user. Two submission modes are supported:
 ///
 /// 1. **Host function + auth entries** via `send(hostFunction:authEntries:)`: the
 ///    relayer assembles the full transaction from the supplied components.
 /// 2. **Signed transaction envelope** via `sendXdr(transactionEnvelope:)`: the relayer
 ///    fee-bumps the supplied envelope, preserving the inner signatures (required
-///    for source-account auth such as contract deployments).
+///    for source-account auth such as deployments with a custom deployer).
 ///
 /// Example:
 /// ```swift
@@ -216,6 +225,8 @@ public struct OZRelayerResponse: Decodable, Equatable, Hashable, Sendable {
 /// the internal teardown helper, otherwise the owned `URLSession` will leak. The
 /// SDK recording mocks (`MockOZRelayerClient`) follow this pattern; consumer code
 /// is generally expected to inject a custom `urlSession` rather than subclass.
+///
+/// `send` and `sendXdr` return their value also when the caller's task is cancelled.
 public class OZRelayerClient: @unchecked Sendable {
 
     /// Normalized base URL (no trailing slashes).
@@ -312,7 +323,7 @@ public class OZRelayerClient: @unchecked Sendable {
     /// Submits a transaction using a host function and authorization entries.
     ///
     /// The relayer constructs the full transaction from the supplied components,
-    /// wraps it with a fee bump, and submits it to the Stellar network. As with all
+    /// pays its fee, and submits it to the Stellar network. As with all
     /// submission methods on this client, every failure mode (including pre-request
     /// XDR encoding errors) surfaces in the returned `OZRelayerResponse` rather than
     /// being thrown — see the class documentation.
@@ -328,6 +339,27 @@ public class OZRelayerClient: @unchecked Sendable {
         hostFunction: HostFunctionXDR,
         authEntries: [SorobanAuthorizationEntryXDR],
         perRequestTimeoutMs: Int64? = nil
+    ) async -> OZRelayerResponse {
+        await sendComponents(hostFunction: hostFunction, authEntries: authEntries,
+            perRequestTimeoutMs: perRequestTimeoutMs, retainRejectedHash: false)
+    }
+
+    /// As ``send(hostFunction:authEntries:perRequestTimeoutMs:)``, but keeps the transaction
+    /// hash a relayer reports with a failure: funding returns it, and a wallet creation polls
+    /// it after a timeout and records it without polling after an on-chain failure.
+    internal func sendKeepingRejectedHash(
+        hostFunction: HostFunctionXDR,
+        authEntries: [SorobanAuthorizationEntryXDR]
+    ) async -> OZRelayerResponse {
+        await sendComponents(hostFunction: hostFunction, authEntries: authEntries,
+            perRequestTimeoutMs: nil, retainRejectedHash: true)
+    }
+
+    private func sendComponents(
+        hostFunction: HostFunctionXDR,
+        authEntries: [SorobanAuthorizationEntryXDR],
+        perRequestTimeoutMs: Int64?,
+        retainRejectedHash: Bool
     ) async -> OZRelayerResponse {
         guard let funcBase64 = hostFunction.xdrEncoded else {
             return OZRelayerResponse(
@@ -352,13 +384,14 @@ public class OZRelayerClient: @unchecked Sendable {
             "func": funcBase64,
             "auth": authBase64Array,
         ]
-        return await performRequest(payload: payload, perRequestTimeoutMs: perRequestTimeoutMs)
+        return await performRequest(payload: payload, perRequestTimeoutMs: perRequestTimeoutMs,
+            retainRejectedHash: retainRejectedHash)
     }
 
     /// Submits a signed transaction envelope.
     ///
     /// Use this when the transaction requires source-account authentication (for
-    /// example, smart account contract deployments). The relayer fee-bumps the
+    /// example, smart account deployments with a custom deployer). The relayer fee-bumps the
     /// signed envelope, preserving the inner signatures. Every failure mode surfaces
     /// in the returned `OZRelayerResponse` rather than being thrown — see the class
     /// documentation.
@@ -371,6 +404,21 @@ public class OZRelayerClient: @unchecked Sendable {
         transactionEnvelope: TransactionEnvelopeXDR,
         perRequestTimeoutMs: Int64? = nil
     ) async -> OZRelayerResponse {
+        await sendEnvelope(transactionEnvelope, perRequestTimeoutMs: perRequestTimeoutMs, retainRejectedHash: false)
+    }
+
+    /// As ``sendXdr(transactionEnvelope:perRequestTimeoutMs:)``, but keeps the transaction
+    /// hash a relayer reports with a failure: a wallet creation polls it after a timeout and
+    /// records it without polling after an on-chain failure.
+    internal func sendXdrKeepingRejectedHash(transactionEnvelope: TransactionEnvelopeXDR) async -> OZRelayerResponse {
+        await sendEnvelope(transactionEnvelope, perRequestTimeoutMs: nil, retainRejectedHash: true)
+    }
+
+    private func sendEnvelope(
+        _ transactionEnvelope: TransactionEnvelopeXDR,
+        perRequestTimeoutMs: Int64?,
+        retainRejectedHash: Bool
+    ) async -> OZRelayerResponse {
         guard let xdrBase64 = transactionEnvelope.xdrEncoded else {
             return OZRelayerResponse(
                 success: false,
@@ -381,7 +429,8 @@ public class OZRelayerClient: @unchecked Sendable {
         let payload: [String: Any] = [
             "xdr": xdrBase64
         ]
-        return await performRequest(payload: payload, perRequestTimeoutMs: perRequestTimeoutMs)
+        return await performRequest(payload: payload, perRequestTimeoutMs: perRequestTimeoutMs,
+            retainRejectedHash: retainRejectedHash)
     }
 
     /// Releases the owned `URLSession` and marks the client as closed.
@@ -427,7 +476,8 @@ public class OZRelayerClient: @unchecked Sendable {
     /// `OZRelayerResponse` rather than throwing — see the class documentation.
     private func performRequest(
         payload: [String: Any],
-        perRequestTimeoutMs: Int64?
+        perRequestTimeoutMs: Int64?,
+        retainRejectedHash: Bool = false
     ) async -> OZRelayerResponse {
         guard let urlObject = URL(string: normalizedUrl) else {
             return OZRelayerResponse(
@@ -477,10 +527,12 @@ public class OZRelayerClient: @unchecked Sendable {
                 errorCode: OZRelayerErrorCodes.TIMEOUT
             )
         } catch {
-            return OZRelayerResponse(
+            var transportFailure = OZRelayerResponse(
                 success: false,
                 error: error.localizedDescription
             )
+            transportFailure.isTransportFailure = true
+            return transportFailure
         }
 
         if data.count > OZConstants.maxRelayerResponseBytes {
@@ -547,6 +599,7 @@ public class OZRelayerClient: @unchecked Sendable {
 
         return OZRelayerResponse(
             success: false,
+            hash: retainRejectedHash ? parsed.hash : nil,
             error: errorMessage,
             errorCode: parsed.errorCode,
             details: parsed.details

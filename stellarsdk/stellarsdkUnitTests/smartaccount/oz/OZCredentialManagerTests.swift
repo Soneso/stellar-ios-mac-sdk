@@ -5,17 +5,148 @@
 //  Copyright (c) 2026 Soneso. All rights reserved.
 //
 
+import CryptoKit
 import XCTest
 @testable import stellarsdk
 
 /// Unit tests for ``OZCredentialManager``.
 ///
 /// Covers the credential lifecycle operations the manager owns: create / save /
-/// query / update / sync / delete / setPrimary / clearAll. All tests use the
+/// query / update / sync / delete / clearAll. All tests use the
 /// ``MockOZSmartAccountKit`` test double, which holds a real
 /// ``OZInMemoryStorageAdapter`` and lets the tests inject a scriptable
 /// ``MockSorobanServerScript`` for the on-chain sync paths.
 final class OZCredentialManagerTests: XCTestCase {
+
+    func test_sync_cancelledInstanceRead_keepsCredential() async throws {
+        for call in ["sync", "syncAll", "deleteCredential"] {
+            let deleting = call == "deleteCredential"
+            let script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+            let fixture = try OZCancellationKitFixture(server: CancellingSorobanServer(cancelPoint: .contractInstanceRead))
+            let credential = OZStoredCredential(credentialId: "Y3JlZA", publicKey: OZCancellationFixture.key,
+                contractId: fixture.derivedContract)
+            try await fixture.backing.save(credential: credential)
+            if deleting { script.setEmptyGetLedgerEntriesResponse() }
+            else { try script.setWalletInstanceResponse(contractId: fixture.derivedContract) }
+            let writes = LockedBox([String]())
+            fixture.storage.onOperation = { if $0 == "delete" { writes.modify { $0.append("delete") } } }
+            await assertThrowsCancellationError {
+                switch call {
+                case "sync": _ = try await fixture.kit.credentialManager.sync(credentialId: "Y3JlZA")
+                case "syncAll": _ = try await fixture.kit.credentialManager.syncAll()
+                default: try await fixture.kit.credentialManager.deleteCredential(credentialId: "Y3JlZA")
+                }
+            }
+            let stored = try await fixture.backing.get(credentialId: "Y3JlZA")
+            XCTAssertEqual(stored, credential, call)
+            XCTAssertTrue(writes.get().isEmpty, call)
+            // The empty-read delete case also guards the sync boundary.
+            await fixture.kit.close()
+        }
+    }
+
+    func test_createPendingCredential_cancelledDuplicateRead_doesNotSave() async throws {
+        let fixture = try OZCancellationKitFixture()
+        let saves = LockedBox(0)
+        fixture.storage.onOperation = {
+            if $0 == "get" { cancelCurrentTask() }
+            if $0 == "save" { saves.modify { $0 += 1 } }
+        }
+        await assertThrowsCancellationError {
+            try await fixture.kit.credentialManager.createPendingCredential(credentialId: "pending",
+                publicKey: OZCancellationFixture.key, contractId: OZCancellationFixture.contract)
+        }
+        let stored = try await fixture.backing.getAll()
+        XCTAssertTrue(stored.isEmpty)
+        XCTAssertEqual(saves.get(), 0)
+        await fixture.kit.close()
+    }
+
+    func test_saveCredential_cancelledExistenceRead_doesNotSave() async throws {
+        let fixture = try OZCancellationKitFixture()
+        let saves = LockedBox(0)
+        fixture.storage.onOperation = {
+            if $0 == "get" { cancelCurrentTask() }
+            if $0 == "save" { saves.modify { $0 += 1 } }
+        }
+        await assertThrowsCancellationError {
+            _ = try await fixture.kit.credentialManager.saveCredential(credentialId: "Y3JlZA",
+                publicKey: OZCancellationFixture.key, contractId: OZCancellationFixture.contract)
+        }
+        let stored = try await fixture.backing.getAll()
+        XCTAssertTrue(stored.isEmpty)
+        XCTAssertEqual(saves.get(), 0)
+        await fixture.kit.close()
+    }
+
+    func test_saveAndClear_cancelledOnEntry_doNotWrite() async throws {
+        let fixture = try OZCancellationKitFixture()
+        let credential = OZStoredCredential(credentialId: "existing", publicKey: OZCancellationFixture.key)
+        try await fixture.backing.save(credential: credential)
+        let operations = LockedBox([String]())
+        fixture.storage.onOperation = { operation in operations.modify { $0.append(operation) } }
+        await assertCancelledCalls([
+            ("save", { _ = try await fixture.kit.credentialManager.saveCredential(credentialId: "new", publicKey: OZCancellationFixture.key) }),
+            ("clear", { try await fixture.kit.credentialManager.clearAll() })
+        ], onEntry: true)
+        let stored = try await fixture.backing.getAll()
+        XCTAssertEqual(stored, [credential])
+        XCTAssertTrue(operations.get().isEmpty)
+        await fixture.kit.close()
+    }
+
+    func test_updateNickname_cancelledRead_doesNotWrite() async throws {
+        let fixture = try OZCancellationKitFixture()
+        let credential = OZStoredCredential(credentialId: "existing", publicKey: OZCancellationFixture.key, nickname: "original")
+        try await fixture.backing.save(credential: credential)
+        let updates = LockedBox(0)
+        fixture.storage.onOperation = {
+            if $0 == "get" { cancelCurrentTask() }
+            if $0 == "update" { updates.modify { $0 += 1 } }
+        }
+        await assertThrowsCancellationError {
+            try await fixture.kit.credentialManager.updateNickname(credentialId: "existing", nickname: "changed")
+        }
+        let stored = try await fixture.backing.get(credentialId: "existing")
+        XCTAssertEqual(stored, credential)
+        XCTAssertEqual(updates.get(), 0)
+        await fixture.kit.close()
+    }
+
+
+    func test_cancellationBoundary_table() async throws {
+        let fixture = try OZCancellationFixture()
+        let storage = ObservingSessionStorageAdapter(backing: fixture.kit.storage)
+        storage.onOperation = { _ in
+            cancelCurrentTask()
+            throw NSError(domain: "CancellationBoundary", code: 1)
+        }
+        fixture.kit.storageOverride = storage
+        let manager = OZCredentialManager(kit: fixture.kit)
+        let contract = OZCancellationFixture.contract
+        await assertCancelledCalls([
+            ("createPendingCredential", { _ = try await manager.createPendingCredential(credentialId: "Y3JlZA", publicKey: OZCancellationFixture.key, contractId: contract) }),
+            ("saveCredential", { _ = try await manager.saveCredential(credentialId: "Y3JlZA", publicKey: OZCancellationFixture.key) }),
+            ("sync", { _ = try await manager.sync(credentialId: "Y3JlZA") }),
+            ("syncAll", { _ = try await manager.syncAll() }),
+            ("deleteCredential", { try await manager.deleteCredential(credentialId: "Y3JlZA") }),
+            ("getCredential", { _ = try await manager.getCredential(credentialId: "Y3JlZA") }),
+            ("getCredentialsByContract", { _ = try await manager.getCredentialsByContract(contractId: contract) }),
+            ("getAllCredentials", { _ = try await manager.getAllCredentials() }),
+            ("getForConnectedWallet", { _ = try await manager.getForConnectedWallet() }),
+            ("getPendingCredentials", { _ = try await manager.getPendingCredentials() }),
+            ("updateNickname", { try await manager.updateNickname(credentialId: "Y3JlZA", nickname: "cancel") }),
+            ("clearAll", { try await manager.clearAll() })
+        ])
+        try await fixture.assertNoWrites()
+        fixture.kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("getForConnectedWallet disconnected", { _ = try await manager.getForConnectedWallet() })
+        ], onEntry: true)
+    }
+
 
     // MARK: - Fixtures
 
@@ -24,17 +155,9 @@ final class OZCredentialManagerTests: XCTestCase {
     private let contractB: String =
         "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
 
-    /// A deterministic 65-byte uncompressed secp256r1 public key fixture.
-    /// First byte is the SEC1 prefix; the remaining 64 bytes cycle through
-    /// `1..64` so two consecutive fixtures compare equal but are clearly
-    /// distinguishable from arbitrary other byte sequences.
+    /// The secp256r1 generator point, a valid uncompressed public key.
     private func testPublicKey() -> Data {
-        var bytes = [UInt8](repeating: 0, count: SmartAccountConstants.secp256r1PublicKeySize)
-        bytes[0] = SmartAccountConstants.uncompressedPubkeyPrefix
-        for i in 1..<SmartAccountConstants.secp256r1PublicKeySize {
-            bytes[i] = UInt8(i % 256)
-        }
-        return Data(bytes)
+        return generatorPointPublicKey()
     }
 
     /// Builds a real ``OZCredentialManager`` bound to a ``MockOZSmartAccountKit``.
@@ -50,7 +173,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA,
             storage: storage
         )
@@ -76,17 +199,17 @@ final class OZCredentialManagerTests: XCTestCase {
     func testCreatePendingCredential_validInput_createsCredential() async throws {
         let (manager, _, storage) = try makeManager()
         let credential = try await manager.createPendingCredential(
-            credentialId: "valid-cred",
+            credentialId: "valid-credAA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
-        XCTAssertEqual(credential.credentialId, "valid-cred")
+        XCTAssertEqual(credential.credentialId, "valid-credAA")
         XCTAssertEqual(credential.contractId, contractA)
         XCTAssertEqual(credential.deploymentStatus, .pending)
         XCTAssertFalse(credential.isPrimary)
         XCTAssertGreaterThan(credential.createdAt, 0)
 
-        let fetched = try await storage.get(credentialId: "valid-cred")
+        let fetched = try await storage.get(credentialId: "valid-credAA")
         XCTAssertNotNil(fetched)
         XCTAssertEqual(fetched?.deploymentStatus, .pending)
     }
@@ -96,7 +219,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let (manager, _, _) = try makeManager()
         do {
             _ = try await manager.createPendingCredential(
-                credentialId: "bad-key",
+                credentialId: "bad-keyA",
                 publicKey: Data(repeating: 0, count: 32),
                 contractId: contractA
             )
@@ -152,7 +275,7 @@ final class OZCredentialManagerTests: XCTestCase {
     func testCreatePendingCredential_persistsAllMetadata() async throws {
         let (manager, _, storage) = try makeManager()
         let credential = try await manager.createPendingCredential(
-            credentialId: "meta-cred",
+            credentialId: "meta-credAAA",
             publicKey: testPublicKey(),
             contractId: contractA,
             nickname: "Alice",
@@ -166,7 +289,7 @@ final class OZCredentialManagerTests: XCTestCase {
         XCTAssertEqual(credential.backedUp, true)
         XCTAssertFalse(credential.isPrimary)
 
-        let fetched = try await storage.get(credentialId: "meta-cred")
+        let fetched = try await storage.get(credentialId: "meta-credAAA")
         XCTAssertEqual(fetched?.transports, ["internal", "usb"])
         XCTAssertEqual(fetched?.deviceType, "multiDevice")
         XCTAssertEqual(fetched?.backedUp, true)
@@ -180,18 +303,18 @@ final class OZCredentialManagerTests: XCTestCase {
     func testSaveCredential_validInput_persistsWithDefaults() async throws {
         let (manager, _, _) = try makeManager()
         let saved = try await manager.saveCredential(
-            credentialId: "saved-cred",
+            credentialId: "saved-credAA",
             publicKey: testPublicKey(),
             nickname: "My MacBook",
             contractId: contractA
         )
-        XCTAssertEqual(saved.credentialId, "saved-cred")
+        XCTAssertEqual(saved.credentialId, "saved-credAA")
         XCTAssertEqual(saved.nickname, "My MacBook")
         XCTAssertEqual(saved.contractId, contractA)
         XCTAssertEqual(saved.deploymentStatus, .pending)
         XCTAssertFalse(saved.isPrimary)
 
-        let retrieved = try await manager.getCredential(credentialId: "saved-cred")
+        let retrieved = try await manager.getCredential(credentialId: "saved-credAA")
         XCTAssertEqual(retrieved?.nickname, "My MacBook")
         XCTAssertEqual(retrieved?.contractId, contractA)
     }
@@ -228,124 +351,190 @@ final class OZCredentialManagerTests: XCTestCase {
         }
     }
 
+    // MARK: - Public writers: key validation and verified records
+
+    func testPublicWriters_refuseKeysThatAreNotUncompressedCurvePoints() async throws {
+        let (manager, _, storage) = try makeManager()
+        var offCurve = testPublicKey()
+        offCurve[64] ^= 0x01
+        var compressedPrefix = testPublicKey()
+        compressedPrefix[0] = 0x02
+        let cases: [(Data, String)] = [
+            (offCurve, "Extracted secp256r1 public key coordinates are not on the P-256 curve"),
+            (compressedPrefix, "Expected an uncompressed secp256r1 point (prefix 0x04), got prefix 0x02"),
+            (testPublicKey() + Data([0x00]), "Expected 65 bytes, got 66"),
+        ]
+        for (key, reason) in cases {
+            for write in [
+                { _ = try await manager.saveCredential(credentialId: "Y3JlZA", publicKey: key) },
+                { _ = try await manager.createPendingCredential(credentialId: "Y3JlZA", publicKey: key, contractId: self.contractA) },
+            ] as [() async throws -> Void] {
+                do {
+                    try await write()
+                    XCTFail("expected InvalidInput for \(reason)")
+                } catch let error as SmartAccountValidationException.InvalidInput {
+                    XCTAssertTrue(error.message.contains(reason), error.message)
+                }
+            }
+        }
+        let stored = try await storage.getAll()
+        XCTAssertTrue(stored.isEmpty)
+    }
+
+    func testSaveCredential_refusesToReplaceAVerifiedRecord() async throws {
+        let (manager, _, storage) = try makeManager()
+        let verified = OZStoredCredential(credentialId: "Y3JlZA", publicKey: testPublicKey(), contractId: contractA,
+            deploymentStatus: .deployed, birthWasmHash: String(repeating: "ab", count: 32), isPrimary: true)
+        try await storage.save(credential: verified)
+
+        do {
+            _ = try await manager.saveCredential(credentialId: "Y3JlZA", publicKey: testPublicKey(), contractId: contractB)
+            XCTFail("expected AlreadyExists")
+        } catch let error as SmartAccountCredentialException.AlreadyExists {
+            XCTAssertEqual(error.code.code, 3002)
+            XCTAssertEqual(error.message, "Credential Y3JlZA holds this device's verification of its wallet; saveCredential does not replace it")
+        }
+        let stored = try await storage.get(credentialId: "Y3JlZA")
+        XCTAssertEqual(stored, verified)
+    }
+
+    func testSaveCredential_refusesToReplaceAVerifiedRecordUnderThePaddedSpelling() async throws {
+        let (manager, _, storage) = try makeManager()
+        let verified = OZStoredCredential(credentialId: "Y3JlZA==", publicKey: testPublicKey(), contractId: contractA,
+            deploymentStatus: .deployed, birthWasmHash: String(repeating: "ab", count: 32))
+        try await storage.save(credential: verified)
+
+        do {
+            _ = try await manager.saveCredential(credentialId: "Y3JlZA", publicKey: testPublicKey(), contractId: contractB)
+            XCTFail("expected AlreadyExists")
+        } catch is SmartAccountCredentialException.AlreadyExists {}
+        let stored = try await storage.getAll()
+        XCTAssertEqual(stored, [verified])
+    }
+
+    func testSaveCredential_replacesAnUnverifiedRecord() async throws {
+        let (manager, _, storage) = try makeManager()
+        try await storage.save(credential: OZStoredCredential(credentialId: "Y3JlZA", publicKey: testPublicKey(),
+            contractId: contractA, deploymentStatus: .failed, deploymentError: "boom"))
+
+        let saved = try await manager.saveCredential(credentialId: "Y3JlZA", publicKey: testPublicKey(), contractId: contractB)
+
+        let stored = try await storage.get(credentialId: "Y3JlZA")
+        XCTAssertEqual(stored, saved)
+        XCTAssertEqual(stored?.contractId, contractB)
+        XCTAssertEqual(stored?.deploymentStatus, .pending)
+    }
+
+    func testGetPendingCredentials_returnsPendingFailedAndOccupied() async throws {
+        let (manager, _, storage) = try makeManager()
+        for (id, status) in [("cGVuZA", OZCredentialDeploymentStatus.pending), ("ZmFpbA", .failed),
+                             ("b2NjdQ", .occupied), ("ZGVwbA", .deployed)] {
+            try await storage.save(credential: OZStoredCredential(credentialId: id, publicKey: testPublicKey(),
+                deploymentStatus: status, birthWasmHash: status == .deployed ? String(repeating: "ab", count: 32) : nil))
+        }
+        let pending = try await manager.getPendingCredentials()
+        XCTAssertEqual(Set(pending.map(\.credentialId)), ["cGVuZA", "ZmFpbA", "b2NjdQ"])
+    }
+
+    // MARK: - Canonical credential IDs
+
+    func testCredentialIds_areStoredAndFoundInUnpaddedBase64url() async throws {
+        let (manager, _, storage) = try makeManager()
+        // "+/8" is the standard-alphabet spelling of the bytes FB FF; "-_8" is canonical.
+        let saved = try await manager.saveCredential(credentialId: "+/8=", publicKey: testPublicKey(), contractId: contractA)
+        XCTAssertEqual(saved.credentialId, "-_8")
+        let underCanonical = try await storage.get(credentialId: "-_8")
+        XCTAssertNotNil(underCanonical)
+        let underPadded = try await storage.get(credentialId: "+/8=")
+        XCTAssertNil(underPadded)
+        for spelling in ["-_8", "-_8=", "+/8"] {
+            let found = try await manager.getCredential(credentialId: spelling)
+            XCTAssertEqual(found?.credentialId, "-_8", spelling)
+        }
+        do {
+            _ = try await manager.createPendingCredential(credentialId: "-_8=", publicKey: testPublicKey(), contractId: contractA)
+            XCTFail("expected AlreadyExists")
+        } catch let error as SmartAccountCredentialException.AlreadyExists {
+            XCTAssertEqual(error.message, "Credential already exists: -_8")
+        }
+    }
+
+    func testCredentialIds_thatAreNotBase64url_areRefused() async throws {
+        let (manager, _, _) = try makeManager()
+        do {
+            _ = try await manager.getCredential(credentialId: "abcde")
+            XCTFail("expected InvalidInput")
+        } catch let error as SmartAccountValidationException.InvalidInput {
+            XCTAssertEqual(error.message, "Invalid input for credentialId: Credential ID must be base64url, got: abcde")
+        }
+    }
+
+    func testRecordUnderPaddedSpelling_isFoundAndMovesToTheCanonicalKeyOnTheNextWrite() async throws {
+        let (manager, _, storage) = try makeManager()
+        let legacy = OZStoredCredential(credentialId: "Y3JlZA==", publicKey: testPublicKey(), contractId: contractA,
+            deploymentStatus: .deployed, contextRuleId: 2, birthWasmHash: String(repeating: "ab", count: 32),
+            createdAt: 1_700_000_000_000, nickname: "Phone", isPrimary: true, transports: ["internal"])
+        try await storage.save(credential: legacy)
+
+        let found = try await manager.getCredential(credentialId: "Y3JlZA")
+        XCTAssertEqual(found, legacy)
+
+        try await manager.updateNickname(credentialId: "Y3JlZA", nickname: "Laptop")
+
+        let padded = try await storage.get(credentialId: "Y3JlZA==")
+        XCTAssertNil(padded)
+        let movedRecord = try await storage.get(credentialId: "Y3JlZA")
+        let moved = try XCTUnwrap(movedRecord)
+        XCTAssertEqual(moved.nickname, "Laptop")
+        XCTAssertEqual(moved.deploymentStatus, .deployed)
+        XCTAssertEqual(moved.birthWasmHash, legacy.birthWasmHash)
+        XCTAssertEqual(moved.contextRuleId, 2)
+        XCTAssertEqual(moved.createdAt, legacy.createdAt)
+        XCTAssertEqual(moved.transports, ["internal"])
+        XCTAssertTrue(moved.isPrimary)
+    }
+
+    func testRecordsUnderBothSpellings_theVerifiedOneWinsOtherwiseTheCanonicalOne() async throws {
+        let hash = String(repeating: "ab", count: 32)
+        for paddedVerified in [true, false] {
+            let (manager, _, storage) = try makeManager()
+            let canonical = OZStoredCredential(credentialId: "Y3JlZA", publicKey: testPublicKey(), contractId: contractB)
+            let padded = OZStoredCredential(credentialId: "Y3JlZA==", publicKey: testPublicKey(), contractId: contractA,
+                deploymentStatus: paddedVerified ? .deployed : .pending, birthWasmHash: paddedVerified ? hash : nil)
+            try await storage.save(credential: canonical)
+            try await storage.save(credential: padded)
+
+            let found = try await manager.getCredential(credentialId: "Y3JlZA")
+            XCTAssertEqual(found, paddedVerified ? padded : canonical)
+
+            try await manager.updateCredential(credentialId: "Y3JlZA", updates: OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: "retry"))
+            let leftover = try await storage.get(credentialId: "Y3JlZA==")
+            XCTAssertNil(leftover)
+            let written = try await storage.get(credentialId: "Y3JlZA")
+            XCTAssertEqual(written?.contractId, paddedVerified ? contractA : contractB)
+            XCTAssertEqual(written?.deploymentStatus, .failed)
+        }
+    }
+
+    func testDeleteCredential_removesTheRecordUnderBothSpellings() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let (manager, _, storage) = try makeManager(useScriptedServer: true)
+        try await storage.save(credential: OZStoredCredential(credentialId: "Y3JlZA", publicKey: testPublicKey(), contractId: contractA))
+        try await storage.save(credential: OZStoredCredential(credentialId: "Y3JlZA==", publicKey: testPublicKey(), contractId: contractA))
+        script.setEmptyGetLedgerEntriesResponse()
+
+        try await manager.deleteCredential(credentialId: "Y3JlZA=")
+
+        let remaining = try await storage.getAll()
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
     // MARK: - sync / syncAll
-
-    /// A.3.9: sync deletes the credential and returns true when the contract
-    /// is reachable on-chain.
-    func testSync_contractExists_deletesCredentialReturnsTrue() async throws {
-        let script = MockSorobanServerScript()
-        MockSorobanServer.activate(script: script)
-        defer {
-            MockSorobanServer.deactivate()
-            MockURLProtocol.reset()
-        }
-
-        let (manager, _, storage) = try makeManager(useScriptedServer: true)
-        _ = try await manager.createPendingCredential(
-            credentialId: "deployed-cred",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-
-        try script.setGetContractDataResponse(contractId: contractA)
-
-        let exists = try await manager.sync(credentialId: "deployed-cred")
-        XCTAssertTrue(exists)
-        let leftover = try await storage.get(credentialId: "deployed-cred")
-        XCTAssertNil(leftover)
-    }
-
-    /// A.3.10: sync keeps the credential and returns false when the contract
-    /// is not present on-chain.
-    func testSync_contractMissing_returnsFalseKeepsCredential() async throws {
-        let script = MockSorobanServerScript()
-        MockSorobanServer.activate(script: script)
-        defer {
-            MockSorobanServer.deactivate()
-            MockURLProtocol.reset()
-        }
-
-        let (manager, _, storage) = try makeManager(useScriptedServer: true)
-        _ = try await manager.createPendingCredential(
-            credentialId: "pending-cred",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-
-        script.setEmptyGetLedgerEntriesResponse()
-
-        let exists = try await manager.sync(credentialId: "pending-cred")
-        XCTAssertFalse(exists)
-        let retained = try await storage.get(credentialId: "pending-cred")
-        XCTAssertNotNil(retained)
-    }
-
-    /// A.3.11: sync returns false silently when the on-chain check fails
-    /// (transport error, RPC error, parse failure). The credential is retained
-    /// in storage and no exception escapes.
-    func testSync_rpcError_returnsFalseSilently() async throws {
-        // why: no MockSorobanServer.activate here — the kit is constructed
-        // with a SorobanServer pointing at 127.0.0.1:1 which yields immediate
-        // connection-refused on every call. The error must not propagate.
-        let (manager, _, storage) = try makeManager(useScriptedServer: false)
-        _ = try await manager.createPendingCredential(
-            credentialId: "rpc-fail-cred",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-
-        let exists = try await manager.sync(credentialId: "rpc-fail-cred")
-        XCTAssertFalse(exists)
-        let retained = try await storage.get(credentialId: "rpc-fail-cred")
-        XCTAssertNotNil(retained)
-    }
-
-    /// A.3.12: syncAll counts deployed, pending, and failed credentials
-    /// correctly across a mixed credential set.
-    func testSyncAll_mixedStatuses_countsDeployedPendingFailed() async throws {
-        let script = MockSorobanServerScript()
-        MockSorobanServer.activate(script: script)
-        defer {
-            MockSorobanServer.deactivate()
-            MockURLProtocol.reset()
-        }
-
-        let (manager, _, _) = try makeManager(useScriptedServer: true)
-
-        // Three credentials: one pending (not deployed), one failed (not
-        // deployed), one without contractId (treated as not deployed).
-        _ = try await manager.createPendingCredential(
-            credentialId: "pending-1",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        _ = try await manager.createPendingCredential(
-            credentialId: "failed-1",
-            publicKey: testPublicKey(),
-            contractId: contractB
-        )
-        try await manager.markDeploymentFailed(
-            credentialId: "failed-1",
-            error: "Insufficient balance"
-        )
-        _ = try await manager.saveCredential(
-            credentialId: "no-contract",
-            publicKey: testPublicKey(),
-            contractId: nil
-        )
-
-        // The "pending-1" credential will hit RPC; script an empty response
-        // so it is counted as pending. "failed-1" also hits RPC; script
-        // another empty response. "no-contract" does not hit RPC because its
-        // contractId is empty (early return in sync).
-        script.setEmptyGetLedgerEntriesResponse()
-
-        let result = try await manager.syncAll()
-        XCTAssertEqual(result.deployed, 0)
-        XCTAssertEqual(result.failed, 1)
-        // "pending-1" and "no-contract" both fall into the pending bucket.
-        XCTAssertEqual(result.pending, 2)
-    }
 
     /// A.3.13: sync throws SmartAccountCredentialException.NotFound when the credential
     /// does not exist in storage.
@@ -359,57 +548,6 @@ final class OZCredentialManagerTests: XCTestCase {
         } catch {
             XCTFail("expected SmartAccountCredentialException.NotFound, got \(type(of: error))")
         }
-    }
-
-    // MARK: - sync — credentialSyncFailed event
-
-    /// A.3.14: when sync() cannot reach the RPC endpoint it emits a
-    /// `credentialSyncFailed` event carrying the credential id that was being
-    /// synced and the underlying RPC error.
-    ///
-    /// The test drives the failure path by pointing the kit's SorobanServer at
-    /// a non-routable host (127.0.0.1:1), which yields an immediate
-    /// connection-refused error without needing the mock server infrastructure.
-    func testSync_rpcFailure_emitsCredentialSyncFailedEvent() async throws {
-        let (manager, kit, _) = try makeManager(useScriptedServer: false)
-        _ = try await manager.createPendingCredential(
-            credentialId: "sync-fail-cred",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-
-        let credentialIdBox = EventBox()
-        let errorBox = ErrorBox()
-        let unsubscribe = kit.events.addListener { event in
-            if case let .credentialSyncFailed(credentialId, error) = event {
-                credentialIdBox.set(credentialId)
-                errorBox.set(error)
-            }
-        }
-        defer { unsubscribe() }
-
-        _ = try await manager.sync(credentialId: "sync-fail-cred")
-
-        XCTAssertEqual(credentialIdBox.get(), "sync-fail-cred",
-                       "Event credentialId must match the synced credential")
-        XCTAssertNotNil(errorBox.get(),
-                        "Event must carry the underlying RPC error")
-    }
-
-    /// A.3.15: sync() must still return `false` when the `credentialSyncFailed`
-    /// event is emitted — the event emission must not alter the method's return
-    /// value or cause the method to throw.
-    func testSync_rpcFailure_returnsFalseAfterEmittingEvent() async throws {
-        let (manager, _, _) = try makeManager(useScriptedServer: false)
-        _ = try await manager.createPendingCredential(
-            credentialId: "sync-false-cred",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-
-        let result = try await manager.sync(credentialId: "sync-false-cred")
-        XCTAssertFalse(result,
-                       "sync() must return false when the on-chain check fails")
     }
 
     // MARK: - deleteCredential
@@ -440,41 +578,6 @@ final class OZCredentialManagerTests: XCTestCase {
         XCTAssertEqual(received.get(), "del-cred")
     }
 
-    /// A.4.15: deleteCredential refuses to delete when the on-chain contract
-    /// already exists; sync removes the credential and the deletion then
-    /// throws SmartAccountCredentialException.Invalid.
-    func testDeleteCredential_deployedCredential_throwsCannotDelete() async throws {
-        let script = MockSorobanServerScript()
-        MockSorobanServer.activate(script: script)
-        defer {
-            MockSorobanServer.deactivate()
-            MockURLProtocol.reset()
-        }
-
-        let (manager, _, storage) = try makeManager(useScriptedServer: true)
-        _ = try await manager.createPendingCredential(
-            credentialId: "deployed-cred",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-
-        // sync()'s on-chain check finds the contract and removes the
-        // credential. deleteCredential then surfaces Invalid.
-        try script.setGetContractDataResponse(contractId: contractA)
-
-        do {
-            try await manager.deleteCredential(credentialId: "deployed-cred")
-            XCTFail("expected SmartAccountCredentialException.Invalid")
-        } catch is SmartAccountCredentialException.Invalid {
-            // expected
-        } catch {
-            XCTFail("expected SmartAccountCredentialException.Invalid, got \(type(of: error))")
-        }
-        // sync removed the credential during the pre-delete check.
-        let leftover = try await storage.get(credentialId: "deployed-cred")
-        XCTAssertNil(leftover)
-    }
-
     /// A.4.16: deleteCredential throws SmartAccountCredentialException.NotFound when the
     /// credential does not exist.
     func testDeleteCredential_credentialNotFound_throwsNotFound() async throws {
@@ -495,13 +598,13 @@ final class OZCredentialManagerTests: XCTestCase {
     func testGetCredential_existing_returnsCredential() async throws {
         let (manager, _, _) = try makeManager()
         _ = try await manager.createPendingCredential(
-            credentialId: "lookup-cred",
+            credentialId: "lookup-credA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
-        let credential = try await manager.getCredential(credentialId: "lookup-cred")
+        let credential = try await manager.getCredential(credentialId: "lookup-credA")
         XCTAssertNotNil(credential)
-        XCTAssertEqual(credential?.credentialId, "lookup-cred")
+        XCTAssertEqual(credential?.credentialId, "lookup-credA")
         XCTAssertEqual(credential?.contractId, contractA)
     }
 
@@ -510,28 +613,28 @@ final class OZCredentialManagerTests: XCTestCase {
     func testGetCredentialsByContract_returnsFilteredList() async throws {
         let (manager, _, _) = try makeManager()
         _ = try await manager.createPendingCredential(
-            credentialId: "cred-a1",
+            credentialId: "cred-a1A",
             publicKey: testPublicKey(),
             contractId: contractA
         )
         _ = try await manager.createPendingCredential(
-            credentialId: "cred-a2",
+            credentialId: "cred-a2A",
             publicKey: testPublicKey(),
             contractId: contractA
         )
         _ = try await manager.createPendingCredential(
-            credentialId: "cred-b1",
+            credentialId: "cred-b1A",
             publicKey: testPublicKey(),
             contractId: contractB
         )
 
         let aCreds = try await manager.getCredentialsByContract(contractId: contractA)
         XCTAssertEqual(aCreds.count, 2)
-        XCTAssertEqual(Set(aCreds.map { $0.credentialId }), Set(["cred-a1", "cred-a2"]))
+        XCTAssertEqual(Set(aCreds.map { $0.credentialId }), Set(["cred-a1A", "cred-a2A"]))
 
         let bCreds = try await manager.getCredentialsByContract(contractId: contractB)
         XCTAssertEqual(bCreds.count, 1)
-        XCTAssertEqual(bCreds.first?.credentialId, "cred-b1")
+        XCTAssertEqual(bCreds.first?.credentialId, "cred-b1A")
     }
 
     /// A.5.19: getForConnectedWallet returns empty when no wallet is
@@ -539,7 +642,7 @@ final class OZCredentialManagerTests: XCTestCase {
     func testGetForConnectedWallet_noConnection_returnsEmpty() async throws {
         let (manager, _, _) = try makeManager()
         _ = try await manager.createPendingCredential(
-            credentialId: "free-cred",
+            credentialId: "free-credAAA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
@@ -556,22 +659,19 @@ final class OZCredentialManagerTests: XCTestCase {
             contractId: contractA
         )
         _ = try await manager.createPendingCredential(
-            credentialId: "failed-cred",
+            credentialId: "failed-credA",
             publicKey: testPublicKey(),
             contractId: contractB
         )
-        try await manager.markDeploymentFailed(
-            credentialId: "failed-cred",
-            error: "Insufficient balance"
-        )
+        try await manager.updateCredential(credentialId: "failed-credA", updates: OZStoredCredentialUpdate(deploymentStatus: .failed, deploymentError: "Insufficient balance"))
 
         let pending = try await manager.getPendingCredentials()
         XCTAssertEqual(pending.count, 2)
         let ids = Set(pending.map { $0.credentialId })
         XCTAssertTrue(ids.contains("pending-cred"))
-        XCTAssertTrue(ids.contains("failed-cred"))
+        XCTAssertTrue(ids.contains("failed-credA"))
 
-        let failedOnly = pending.first(where: { $0.credentialId == "failed-cred" })
+        let failedOnly = pending.first(where: { $0.credentialId == "failed-credA" })
         XCTAssertEqual(failedOnly?.deploymentStatus, .failed)
     }
 
@@ -582,15 +682,15 @@ final class OZCredentialManagerTests: XCTestCase {
     func testUpdateNickname_existing_persistsNewNickname() async throws {
         let (manager, _, _) = try makeManager()
         _ = try await manager.createPendingCredential(
-            credentialId: "nick-cred",
+            credentialId: "nick-credAAA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
         try await manager.updateNickname(
-            credentialId: "nick-cred",
+            credentialId: "nick-credAAA",
             nickname: "YubiKey 5"
         )
-        let updated = try await manager.getCredential(credentialId: "nick-cred")
+        let updated = try await manager.getCredential(credentialId: "nick-credAAA")
         XCTAssertEqual(updated?.nickname, "YubiKey 5")
     }
 
@@ -598,79 +698,47 @@ final class OZCredentialManagerTests: XCTestCase {
     func testUpdateLastUsed_internal_setsTimestamp() async throws {
         let (manager, _, _) = try makeManager()
         _ = try await manager.createPendingCredential(
-            credentialId: "used-cred",
+            credentialId: "used-credAAA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
-        try await manager.updateLastUsed(credentialId: "used-cred")
-        let updated = try await manager.getCredential(credentialId: "used-cred")
+        try await manager.updateLastUsed(credentialId: "used-credAAA")
+        let updated = try await manager.getCredential(credentialId: "used-credAAA")
         XCTAssertNotNil(updated?.lastUsedAt)
         XCTAssertGreaterThan(updated?.lastUsedAt ?? 0, 0)
     }
 
-    /// A.6.23: setPrimary demotes any existing primary credential for the
-    /// same contract before promoting the target credential.
-    func testSetPrimary_internal_unsetsExistingPrimary() async throws {
-        let (manager, _, _) = try makeManager()
-        _ = try await manager.createPendingCredential(
-            credentialId: "cred-a",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        _ = try await manager.saveCredential(
-            credentialId: "cred-b",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        // Promote cred-a first; then promote cred-b. setPrimary should demote
-        // cred-a as part of cred-b's promotion.
-        try await manager.setPrimary(credentialId: "cred-a")
-        try await manager.setPrimary(credentialId: "cred-b")
-
-        let credA = try await manager.getCredential(credentialId: "cred-a")
-        let credB = try await manager.getCredential(credentialId: "cred-b")
-        XCTAssertEqual(credA?.isPrimary, false)
-        XCTAssertEqual(credB?.isPrimary, true)
-    }
-
     // MARK: - Task cancellation propagation
 
-    /// `syncAll` walks every stored credential and issues an on-chain
-    /// `sync(credentialId:)` call per entry. Cancelling the parent task
-    /// between iterations must short-circuit the loop rather than continuing
-    /// through the full credential set. The test seeds two credentials so the
-    /// loop iterates at least once before the cancellation checkpoint fires.
+    /// Cancelling a sync before it starts preserves both stored credentials.
     func testSyncAll_cancellation_propagatesCancellationError() async throws {
-        // RPC points at a non-routable host so each sync call would otherwise
-        // hang on connection-refused; cancellation must short-circuit the loop.
-        let (manager, _, _) = try makeManager()
+        // Guard: cancellation before credential iteration preserves the stored set.
+        let (manager, _, storage) = try makeManager()
         _ = try await manager.createPendingCredential(
-            credentialId: "cancel-cred-a",
+            credentialId: "cancel-cred-aAAA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
         _ = try await manager.createPendingCredential(
-            credentialId: "cancel-cred-b",
+            credentialId: "cancel-cred-bAAA",
             publicKey: testPublicKey(),
             contractId: contractB
         )
 
         let task = Task { [manager] in
+            cancelCurrentTask()
             return try await manager.syncAll()
         }
-        task.cancel()
 
         do {
             _ = try await task.value
-            XCTFail("expected cancellation or error before full sync completes")
+            XCTFail("expected CancellationError")
         } catch is CancellationError {
-            // Expected: the loop's `Task.checkCancellation` fired between
-            // credential iterations.
         } catch {
-            // Acceptable alternative: an awaited RPC failure surfaced before
-            // the cancellation checkpoint observed. Any thrown error proves
-            // the loop did not return a fully-populated OZSyncResult.
+            XCTFail("expected CancellationError, got \(error)")
         }
+        let remaining = try await storage.getAll()
+        XCTAssertEqual(Set(remaining.map(\.credentialId)), ["cancel-cred-aAAA", "cancel-cred-bAAA"])
     }
 
     // ========================================================================
@@ -692,7 +760,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA
         )
         let kit = _CredentialManagerTestKit(config: config, storage: failingStorage)
@@ -721,7 +789,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let manager = try makeManagerWithFailingStorage(failOnWrite: true)
         do {
             _ = try await manager.saveCredential(
-                credentialId: "cred-save",
+                credentialId: "cred-saveAAA",
                 publicKey: testPublicKey(),
                 contractId: contractA
             )
@@ -762,7 +830,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let (manager, _, _) = try makeManager()
         do {
             try await manager.updateNickname(
-                credentialId: "does-not-exist",
+                credentialId: "does-not-existAA",
                 nickname: "new name"
             )
             XCTFail("expected SmartAccountCredentialException.NotFound")
@@ -823,7 +891,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA
         )
         let kit = _CredentialManagerTestKit(config: config, storage: throwingStorage)
@@ -831,7 +899,7 @@ final class OZCredentialManagerTests: XCTestCase {
 
         do {
             _ = try await manager.createPendingCredential(
-                credentialId: "cred-ce",
+                credentialId: "cred-ceA",
                 publicKey: testPublicKey(),
                 contractId: contractA
             )
@@ -848,7 +916,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA
         )
         let kit = _CredentialManagerTestKit(config: config, storage: throwingStorage)
@@ -856,7 +924,7 @@ final class OZCredentialManagerTests: XCTestCase {
 
         do {
             _ = try await manager.createPendingCredential(
-                credentialId: "cred-ge",
+                credentialId: "cred-geA",
                 publicKey: testPublicKey(),
                 contractId: contractA
             )
@@ -895,62 +963,19 @@ final class OZCredentialManagerTests: XCTestCase {
         }
     }
 
-    /// `syncAll` deployed-count path (covers line 365: `deployed += 1`).
-    ///
-    /// Setup: a real in-memory manager with a scripted Soroban server that
-    /// returns a valid contract instance for every `getContractData` call.
-    /// With the credential stored and the on-chain check succeeding, `sync`
-    /// returns `true` and `syncAll` increments the `deployed` counter.
-    func test_syncAll_contractDeployed_incrementsDeployedCount() async throws {
-        let script = MockSorobanServerScript()
-        MockSorobanServer.activate(script: script)
-        defer {
-            MockSorobanServer.deactivate()
-            MockURLProtocol.reset()
-        }
-
-        let (manager, _, _) = try makeManager(useScriptedServer: true)
-        _ = try await manager.createPendingCredential(
-            credentialId: "deployed-for-syncall",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-
-        // Script the contract-data response so `sync` returns true.
-        try script.setGetContractDataResponse(contractId: contractA)
-
-        let result = try await manager.syncAll()
-        XCTAssertEqual(result.deployed, 1,
-                       "One deployed credential must be counted as deployed")
-        XCTAssertEqual(result.pending, 0)
-        XCTAssertEqual(result.failed, 0)
-    }
-
     /// `syncAll` must absorb `SmartAccountCredentialException` thrown by `sync` for
-    /// individual credentials (covers lines 356-361: the `SmartAccountCredentialException`
-    /// catch inside the syncAll loop). When `sync` cannot find a credential
-    /// that was in the list (race condition modelled by deleting it between
-    /// `getAll` and the per-entry `sync`), syncAll treats it as not-deployed.
-    ///
-    /// Setup: seed a credential, then replace storage with a version that
-    /// returns the credential from `getAll` but throws `SmartAccountCredentialException`
-    /// from `get(credentialId:)` (which is what `sync` calls internally).
-    func test_syncAll_syncThrowsCredentialException_treatsAsNotDeployed() async throws {
-        // Use a real manager to seed the credential, then call syncAll against
-        // a failing-storage manager that simulates the concurrent-deletion race.
-        let throwingStorage = _DeleteAfterGetAllStorage()
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        // Seed a credential so getAll() returns something.
-        try await throwingStorage.seedForGetAll(
-            credentialId: "race-cred",
+    /// individual credentials. A record a concurrent caller removes after `getAll` has no
+    /// outcome.
+    func test_syncAll_recordRemovedDuringTheSweep_isSkipped() async throws {
+        let racingStorage = _DeleteAfterGetAllStorage()
+        let manager = try _makeManagerWithCustomStorage(racingStorage)
+        try await racingStorage.seedForGetAll(
+            credentialId: "race-credAAA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
-        // syncAll should succeed (returning 0 deployed, because sync throws).
         let result = try await manager.syncAll()
-        XCTAssertEqual(result.deployed, 0)
-        XCTAssertEqual(result.pending, 1,
-                       "credential not deployed must count as pending")
+        XCTAssertEqual(result, OZSyncResult(deployed: 0, pending: 0, failed: 0))
     }
 
     // MARK: - sync storage-error paths
@@ -989,7 +1014,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let manager = try _makeManagerWithCustomStorage(throwingStorage)
         do {
             _ = try await manager.saveCredential(
-                credentialId: "cred-generic-save",
+                credentialId: "cred-generic-saveAAA",
                 publicKey: testPublicKey(),
                 contractId: contractA
             )
@@ -1005,7 +1030,7 @@ final class OZCredentialManagerTests: XCTestCase {
         let throwingStorage = _GenericThrowingStorage(failMode: .readGeneric)
         let manager = try _makeManagerWithCustomStorage(throwingStorage)
         do {
-            _ = try await manager.getCredential(credentialId: "any")
+            _ = try await manager.getCredential(credentialId: "anyA")
             XCTFail("expected SmartAccountStorageException")
         } catch is SmartAccountStorageException {
             // expected
@@ -1015,13 +1040,16 @@ final class OZCredentialManagerTests: XCTestCase {
     /// `getCredentialsByContract` must wrap a non-SmartAccountStorageException read error
     /// (covers the generic catch branch, lines 454-456).
     func test_getCredentialsByContract_storageThrowsGenericError_wrapsInStorageException() async throws {
-        let throwingStorage = _GenericThrowingStorage(failMode: .readByContractGeneric)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        let manager = try _makeManagerWithCustomStorage(_GenericThrowingStorage(failMode: .readByContractGeneric))
         do {
-            _ = try await manager.getCredentialsByContract(contractId: contractA)
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected
+            _ = try await manager.getCredentialsByContract(contractId: seed)
+            XCTFail("Expected ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+        } catch {
+            XCTFail("Unexpected error type")
         }
     }
 
@@ -1073,68 +1101,17 @@ final class OZCredentialManagerTests: XCTestCase {
         let manager = try _makeManagerWithCustomStorage(throwingStorage)
         // Seed a credential so the existence check passes.
         try await throwingStorage.seedCredential(
-            credentialId: "exist-cred",
+            credentialId: "exist-credAA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
         do {
-            try await manager.updateNickname(credentialId: "exist-cred", nickname: "new")
+            try await manager.updateNickname(credentialId: "exist-credAA", nickname: "new")
             XCTFail("expected SmartAccountStorageException")
         } catch is SmartAccountStorageException {
             // expected — generic update error wrapped into SmartAccountStorageException.writeFailed
         } catch is SmartAccountCredentialException {
             // Also acceptable if the existence check fires first (depends on seeding).
-        }
-    }
-
-    /// `setPrimary` must surface `SmartAccountCredentialException.NotFound` when the
-    /// credential does not exist (covers line 658).
-    func test_setPrimary_credentialNotFound_throwsNotFound() async throws {
-        let (manager, _, _) = try makeManager()
-        do {
-            try await manager.setPrimary(credentialId: "nonexistent")
-            XCTFail("expected SmartAccountCredentialException.NotFound")
-        } catch is SmartAccountCredentialException.NotFound {
-            // expected
-        }
-    }
-
-    /// `setPrimary` on a credential with no contractId must use `getAll()`
-    /// to resolve siblings (covers line 665).
-    func test_setPrimary_noContractId_usesGetAllForSiblings() async throws {
-        let (manager, _, storage) = try makeManager()
-        // Create a credential without an explicit contractId.
-        let credential = OZStoredCredential(
-            credentialId: "no-contract-cred",
-            publicKey: testPublicKey(),
-            contractId: nil
-        )
-        try await storage.save(credential: credential)
-        // Calling setPrimary must not throw — it uses getAll() for siblings
-        // when contractId is nil.
-        try await manager.setPrimary(credentialId: "no-contract-cred")
-        let updated = try await storage.get(credentialId: "no-contract-cred")
-        XCTAssertEqual(updated?.isPrimary, true,
-                       "setPrimary must promote the credential to primary")
-    }
-
-    /// `setPrimary` must wrap a non-SmartAccountStorageException final-update error into
-    /// `SmartAccountStorageException.WriteFailed` (covers the generic catch branch, lines 687-691).
-    func test_setPrimary_updateThrowsGenericError_wrapsInStorageException() async throws {
-        let throwingStorage = _GenericThrowingStorage(failMode: .updateGeneric)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "primary-cred",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.setPrimary(credentialId: "primary-cred")
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected — generic update error wrapped
-        } catch is SmartAccountCredentialException {
-            // Acceptable if the not-found guard fires (seeding may not persist).
         }
     }
 
@@ -1160,71 +1137,11 @@ final class OZCredentialManagerTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: contractA
         )
         let kit = _CredentialManagerTestKit(config: config, storage: storage)
         return OZCredentialManager(kit: kit)
-    }
-
-    /// Builds a manager bound to a custom storage adapter and a scripted
-    /// `SorobanServer`, allowing tests to drive both the on-chain check and the
-    /// storage failure surface in a single case. The returned kit exposes the
-    /// scripted server so the on-chain `getContractData` call can be canned.
-    private func _makeManagerWithCustomStorageAndScriptedServer(
-        _ storage: OZStorageAdapter
-    ) throws -> OZCredentialManager {
-        let config = try OZSmartAccountConfig(
-            rpcUrl: "https://mock-rpc.invalid/rpc",
-            networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
-            webauthnVerifierAddress: contractA
-        )
-        let kit = _CredentialManagerTestKit(
-            config: config,
-            storage: storage,
-            sorobanServer: MockSorobanServer.makeMockedSorobanServer()
-        )
-        return OZCredentialManager(kit: kit)
-    }
-
-    // MARK: - sync: storage.delete failure after on-chain success
-
-    /// `sync` must return `false` (not throw) when the on-chain check confirms
-    /// the contract is deployed but the post-confirmation `storage.delete`
-    /// fails. The credential remains in storage so a later sync can retry the
-    /// cleanup. Covers lines 305-310 (the `catch { return false }` after the
-    /// `.success` branch in `sync`).
-    func test_sync_contractDeployedButDeleteFails_returnsFalseKeepsCredential() async throws {
-        let script = MockSorobanServerScript()
-        MockSorobanServer.activate(script: script)
-        defer {
-            MockSorobanServer.deactivate()
-            MockURLProtocol.reset()
-        }
-
-        let storage = _DeleteThrowingStorage()
-        try await storage.seedCredential(
-            credentialId: "deployed-delete-fails",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        let manager = try _makeManagerWithCustomStorageAndScriptedServer(storage)
-
-        // On-chain check finds the contract instance, driving sync into the
-        // `.success` branch where the delete is attempted (and fails).
-        try script.setGetContractDataResponse(contractId: contractA)
-
-        let exists = try await manager.sync(credentialId: "deployed-delete-fails")
-        XCTAssertFalse(
-            exists,
-            "A failed post-confirmation delete must surface as not-deployed so the credential is retained"
-        )
-        let retained = try await storage.get(credentialId: "deployed-delete-fails")
-        XCTAssertNotNil(
-            retained,
-            "The credential must remain in storage when the cleanup delete fails"
-        )
     }
 
     // MARK: - deleteCredential: storage-error catch branches
@@ -1249,19 +1166,16 @@ final class OZCredentialManagerTests: XCTestCase {
     /// `SmartAccountStorageException.WriteFailed`. Covers lines 415-417 (the
     /// generic catch around the delete write in `deleteCredential`).
     ///
-    /// The credential exists and is not deployed on-chain (RPC points at a
-    /// non-routable host, so `sync` returns `false`); the subsequent delete
-    /// then fails with a generic error.
+    /// The credential's record is of neither kind, so `sync` returns `false`; the
+    /// subsequent delete then fails with a generic error.
     func test_deleteCredential_storageDeleteThrowsGenericError_wrapsInStorageException() async throws {
         let storage = _DeleteThrowingStorage()
         try await storage.seedCredential(
             credentialId: "del-generic",
             publicKey: testPublicKey(),
-            contractId: nil
+            contractId: contractA
         )
-        // No scripted server: the kit's SorobanServer points at 127.0.0.1:1 so
-        // sync's on-chain check fails and returns false. With a nil contractId
-        // sync short-circuits before any RPC call, returning false immediately.
+        // A record off the passkey's derived addresses syncs to false without a request.
         let manager = try _makeManagerWithCustomStorage(storage)
         do {
             try await manager.deleteCredential(credentialId: "del-generic")
@@ -1346,12 +1260,12 @@ final class OZCredentialManagerTests: XCTestCase {
     func test_clearAll_success_removesAllCredentials() async throws {
         let (manager, _, storage) = try makeManager()
         _ = try await manager.createPendingCredential(
-            credentialId: "clear-a",
+            credentialId: "clear-aA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
         _ = try await manager.createPendingCredential(
-            credentialId: "clear-b",
+            credentialId: "clear-bA",
             publicKey: testPublicKey(),
             contractId: contractB
         )
@@ -1368,81 +1282,6 @@ final class OZCredentialManagerTests: XCTestCase {
         )
     }
 
-    // MARK: - markDeploymentFailed: not-found and update catch branches
-
-    /// `markDeploymentFailed` must throw `SmartAccountCredentialException.NotFound`
-    /// when the credential does not exist. Covers lines 572-573 (the not-found
-    /// guard in `markDeploymentFailed`).
-    func test_markDeploymentFailed_credentialNotFound_throwsNotFound() async throws {
-        let (manager, _, _) = try makeManager()
-        do {
-            try await manager.markDeploymentFailed(
-                credentialId: "missing-cred",
-                error: "boom"
-            )
-            XCTFail("expected SmartAccountCredentialException.NotFound")
-        } catch is SmartAccountCredentialException.NotFound {
-            // expected
-        }
-    }
-
-    /// `markDeploymentFailed` must rethrow a `SmartAccountCredentialException`
-    /// raised by `storage.update` unchanged. Covers lines 583-584 (the typed
-    /// credential rethrow branch around the update).
-    func test_markDeploymentFailed_updateThrowsCredentialException_rethrows() async throws {
-        let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .credential)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "mark-ce",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.markDeploymentFailed(credentialId: "mark-ce", error: "boom")
-            XCTFail("expected SmartAccountCredentialException")
-        } catch is SmartAccountCredentialException {
-            // expected — typed credential exception propagated as-is
-        }
-    }
-
-    /// `markDeploymentFailed` must rethrow a `SmartAccountStorageException`
-    /// raised by `storage.update` unchanged. Covers lines 585-586 (the typed
-    /// storage rethrow branch around the update).
-    func test_markDeploymentFailed_updateThrowsStorageException_rethrows() async throws {
-        let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .storage)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "mark-se",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.markDeploymentFailed(credentialId: "mark-se", error: "boom")
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected — typed storage exception propagated as-is
-        }
-    }
-
-    /// `markDeploymentFailed` must wrap a generic `storage.update` error into
-    /// `SmartAccountStorageException.WriteFailed`. Covers lines 587-588 (the
-    /// generic catch around the update).
-    func test_markDeploymentFailed_updateThrowsGenericError_wrapsInStorageException() async throws {
-        let throwingStorage = _GenericThrowingStorage(failMode: .updateGeneric)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "mark-ge",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        do {
-            try await manager.markDeploymentFailed(credentialId: "mark-ge", error: "boom")
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected — generic update error wrapped into writeFailed
-        }
-    }
-
     // MARK: - updateCredential: typed update catch branches
 
     /// `updateCredential` (via `updateNickname`) must rethrow a
@@ -1452,12 +1291,12 @@ final class OZCredentialManagerTests: XCTestCase {
         let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .credential)
         let manager = try _makeManagerWithCustomStorage(throwingStorage)
         try await throwingStorage.seedCredential(
-            credentialId: "upd-ce",
+            credentialId: "upd-ceAA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
         do {
-            try await manager.updateNickname(credentialId: "upd-ce", nickname: "new")
+            try await manager.updateNickname(credentialId: "upd-ceAA", nickname: "new")
             XCTFail("expected SmartAccountCredentialException")
         } catch is SmartAccountCredentialException {
             // expected — typed credential exception propagated as-is
@@ -1471,93 +1310,422 @@ final class OZCredentialManagerTests: XCTestCase {
         let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .storage)
         let manager = try _makeManagerWithCustomStorage(throwingStorage)
         try await throwingStorage.seedCredential(
-            credentialId: "upd-se",
+            credentialId: "upd-seAA",
             publicKey: testPublicKey(),
             contractId: contractA
         )
         do {
-            try await manager.updateNickname(credentialId: "upd-se", nickname: "new")
+            try await manager.updateNickname(credentialId: "upd-seAA", nickname: "new")
             XCTFail("expected SmartAccountStorageException")
         } catch is SmartAccountStorageException {
             // expected — typed storage exception propagated as-is
         }
     }
 
-    // MARK: - setPrimary: sibling-demote best-effort swallow
+    // MARK: - Sync, delete and clearAll against the wallet on chain
 
-    /// `setPrimary` must swallow per-sibling demote failures (best-effort) and
-    /// still promote the target credential. Covers lines 670-674 (the
-    /// best-effort `catch { _ = error }` around the sibling unset pass).
-    ///
-    /// Two credentials are bound to the same contract; the existing primary is
-    /// the sibling whose demote update is configured to fail. Promoting the
-    /// second credential must succeed despite the sibling demote error.
-    func test_setPrimary_siblingDemoteFails_stillPromotesTarget() async throws {
-        let storage = _SiblingUpdateFailingStorage(
-            failUpdateForCredentialId: "primary-sibling"
-        )
-        let manager = try _makeManagerWithCustomStorage(storage)
-
-        // The sibling is already primary; its demote update will fail.
-        try await storage.seedPrimaryCredential(
-            credentialId: "primary-sibling",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-        try await storage.seedCredential(
-            credentialId: "new-primary",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
-
-        // Must not throw even though demoting "primary-sibling" fails.
-        try await manager.setPrimary(credentialId: "new-primary")
-
-        let promoted = try await storage.get(credentialId: "new-primary")
-        XCTAssertEqual(
-            promoted?.isPrimary,
-            true,
-            "The target credential must be promoted even when a sibling demote fails"
-        )
+    /// A manager whose kit reads through `script` and parses context rules; `wallet` is the
+    /// address derived from the passkey `Y3JlZA` and the configured deployer.
+    private struct SyncWorld {
+        let script: MockSorobanServerScript
+        let kit: MockOZSmartAccountKit
+        let manager: OZCredentialManager
+        let storage: OZInMemoryStorageAdapter
+        let deployer: KeyPair
+        let wallet: String
+        let credentialIdBytes = Data("cred".utf8)
+        let verifier: String
     }
 
-    // MARK: - setPrimary: final-update typed rethrow branches
-
-    /// `setPrimary` must rethrow a `SmartAccountCredentialException` raised by
-    /// the final promotion `storage.update` unchanged. Covers lines 681-682
-    /// (the typed credential rethrow branch around the final update).
-    func test_setPrimary_finalUpdateThrowsCredentialException_rethrows() async throws {
-        let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .credential)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "primary-ce",
-            publicKey: testPublicKey(),
-            contractId: contractA
+    private func makeSyncWorld(script: MockSorobanServerScript) throws -> SyncWorld {
+        let storage = OZInMemoryStorageAdapter()
+        let deployer = KeyPair(seed: try Seed(bytes: [UInt8](repeating: 0x21, count: 32)))
+        let config = try OZSmartAccountConfig(
+            rpcUrl: "https://mock-rpc.invalid/rpc",
+            networkPassphrase: Network.testnet.passphrase,
+            accountWasmHash: wasmHash,
+            webauthnVerifierAddress: contractA,
+            deployerKeypair: deployer,
+            storage: storage
         )
-        do {
-            try await manager.setPrimary(credentialId: "primary-ce")
-            XCTFail("expected SmartAccountCredentialException")
-        } catch is SmartAccountCredentialException {
-            // expected — typed credential exception propagated as-is
+        let kit = MockOZSmartAccountKit(
+            config: config, sorobanServer: MockSorobanServer.makeMockedSorobanServer(),
+            contextRuleManager: OZContextRuleManager(kit: MockOZSmartAccountKit(config: config)))
+        let wallet = try SmartAccountUtils.deriveContractAddress(
+            credentialId: Data("cred".utf8), deployerPublicKey: deployer.accountId,
+            networkPassphrase: Network.testnet.passphrase)
+        return SyncWorld(script: script, kit: kit, manager: OZCredentialManager(kit: kit), storage: storage,
+                         deployer: deployer, wallet: wallet, verifier: contractA)
+    }
+
+    private let wasmHash = "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a"
+
+    /// Scripts the wallet's creation with `key` as birth signer key, of the build `wasm` and
+    /// with the signer's `verifier`, and returns its hash.
+    private func scriptCreation(_ world: SyncWorld, key: Data? = nil, wasm: String? = nil, verifier: String? = nil) throws -> String {
+        let creation = try buildCreationTransaction(
+            deployer: world.deployer,
+            preimage: defaultCreationPreimage(
+                deployer: world.deployer, salt: SmartAccountUtils.getContractSalt(credentialId: world.credentialIdBytes)),
+            wasmHashHex: wasm ?? wasmHash,
+            constructorArgs: defaultCreationConstructorArgs(
+                publicKey: key ?? testPublicKey(), credentialId: world.credentialIdBytes, verifier: verifier ?? world.verifier))
+        world.script.setGetTransactionDefault(payload: OZPipelineFixtures.validGetTransactionResponse(
+            status: GetTransactionResponse.STATUS_SUCCESS, ledger: 900, envelopeXdr: try creation.encodedEnvelope()))
+        return try creation.getTransactionHash(network: .testnet)
+    }
+
+    /// Scripts the wallet's instance and its context rule `ruleId` holding `signers`.
+    private func scriptRule(_ world: SyncWorld, holds signers: [OZExternalSigner], validUntil: SCValXDR = .void) throws {
+        try world.script.setWalletInstanceResponse(contractId: world.wallet)
+        try world.script.enqueueContextRule(signers: signers, validUntil: validUntil)
+    }
+
+    private func passkey(_ world: SyncWorld) throws -> OZExternalSigner {
+        return try OZExternalSigner(verifierAddress: world.verifier, keyData: testPublicKey() + world.credentialIdBytes)
+    }
+
+    private func record(
+        _ world: SyncWorld, status: OZCredentialDeploymentStatus = .pending, error: String? = nil,
+        hash: String? = nil, contract: String? = "", ruleId: UInt32? = nil, birthWasmHash: String? = nil
+    ) -> OZStoredCredential {
+        return OZStoredCredential(
+            credentialId: "Y3JlZA", publicKey: testPublicKey(), contractId: contract == "" ? world.wallet : contract,
+            deploymentStatus: status, deploymentError: error, deploymentTransactionHash: hash,
+            contextRuleId: ruleId, birthWasmHash: birthWasmHash, createdAt: 1)
+    }
+
+    private func withSyncWorld(_ body: (SyncWorld) async throws -> Void) async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        try await body(try makeSyncWorld(script: script))
+    }
+
+    func test_sync_birthSignerRecordWithoutWalletOrWithFailedRead() async throws {
+        // Without a wallet at the address sync gives false; a failed read throws after the event.
+        try await withSyncWorld { world in
+            try await world.storage.save(credential: record(world))
+            try world.script.setNoContract(contractId: world.wallet)
+            let absent = try await world.manager.sync(credentialId: "Y3JlZA")
+            XCTAssertFalse(absent)
+
+            try world.script.setWalletInstanceRpcError(contractId: world.wallet)
+            let events = WalletEventRecorder(emitter: world.kit.events)
+            do {
+                _ = try await world.manager.sync(credentialId: "Y3JlZA")
+                XCTFail("expected SubmissionFailed")
+            } catch is SmartAccountTransactionException.SubmissionFailed {}
+            XCTAssertEqual(events.allEvents.map(\.eventTypeTag), [OZSmartAccountEventType.credentialSyncFailed.tag])
+            let kept = try await world.storage.get(credentialId: "Y3JlZA")
+            XCTAssertEqual(kept, record(world))
         }
     }
 
-    /// `setPrimary` must rethrow a `SmartAccountStorageException` raised by the
-    /// final promotion `storage.update` unchanged. Covers lines 683-684 (the
-    /// typed storage rethrow branch around the final update).
-    func test_setPrimary_finalUpdateThrowsStorageException_rethrows() async throws {
-        let throwingStorage = _UpdateTypedThrowingStorage(throwOnUpdate: .storage)
-        let manager = try _makeManagerWithCustomStorage(throwingStorage)
-        try await throwingStorage.seedCredential(
-            credentialId: "primary-se",
-            publicKey: testPublicKey(),
-            contractId: contractA
-        )
+    func test_sync_approvedBirthSigner_readsRuleZero() async throws {
+        let cases: [(String, (SyncWorld) throws -> Void, Bool)] = [
+            ("holds", { try self.scriptRule($0, holds: [try self.passkey($0)]) }, true),
+            ("expired", { try self.scriptRule($0, holds: [try self.passkey($0)], validUntil: .u32(999)) }, false),
+            ("absent", { try self.scriptRule($0, holds: []) }, false),
+            ("#3000", { world in
+                try world.script.setWalletInstanceResponse(contractId: world.wallet)
+                world.script.enqueueSimulateError("HostError: Error(Contract, #3000)")
+            }, false)
+        ]
+        for (name, reads, holds) in cases {
+            try await withSyncWorld { world in
+                let approved = record(world, status: .deployed, birthWasmHash: wasmHash)
+                try await world.storage.save(credential: approved)
+                try reads(world)
+                let result = try await world.manager.sync(credentialId: "Y3JlZA")
+                XCTAssertEqual(result, holds, name)
+                let kept = try await world.storage.get(credentialId: "Y3JlZA")
+                XCTAssertEqual(kept, approved, name)
+            }
+        }
+    }
+
+    func test_sync_unapprovedBirthSigner_verifiesTheCreation() async throws {
+        // A verified creation returns an occupied or failed record to pending without approving it.
+        for (status, contract) in [(OZCredentialDeploymentStatus.occupied, ""), (.failed, nil)] as [(OZCredentialDeploymentStatus, String?)] {
+            try await withSyncWorld { world in
+                let hash = try scriptCreation(world)
+                try await world.storage.save(credential: record(world, status: status, error: "earlier", hash: hash, contract: contract))
+                try world.script.setWalletInstanceResponse(contractId: world.wallet)
+
+                let result = try await world.manager.sync(credentialId: "Y3JlZA")
+
+                XCTAssertTrue(result)
+                let synced = try await world.storage.get(credentialId: "Y3JlZA")
+                XCTAssertEqual(synced, record(world, hash: hash, contract: contract))
+            }
+        }
+    }
+
+    func test_sync_creationContradictingTheRecord_marksOccupied() async throws {
+        let otherKey = P256.Signing.PrivateKey().publicKey.x963Representation
+        let cases: [(String, (SyncWorld) throws -> String, String)] = [
+            ("another passkey", { try self.scriptCreation($0, key: otherKey) }, "created for another passkey"),
+            ("another verifier", { try self.scriptCreation($0, verifier: self.contractB) }, "deployer, salt or constructor"),
+            ("another build", { try self.scriptCreation($0, wasm: String(repeating: "ab", count: 32)) }, "acceptedBirthWasmHashes")
+        ]
+        for (name, creation, reason) in cases {
+            try await withSyncWorld { world in
+                let hash = try creation(world)
+                try await world.storage.save(credential: record(world, hash: hash))
+                try world.script.setWalletInstanceResponse(contractId: world.wallet)
+
+                let result = try await world.manager.sync(credentialId: "Y3JlZA")
+
+                XCTAssertFalse(result, name)
+                let synced = try await world.storage.get(credentialId: "Y3JlZA")
+                XCTAssertEqual(synced?.deploymentStatus, .occupied, name)
+                XCTAssertTrue(synced?.deploymentError?.contains(reason) == true, "\(name): \(synced?.deploymentError ?? "")")
+            }
+        }
+    }
+
+    func test_sync_uncheckableCreation_throwsAndKeepsTheRecord() async throws {
+        // No local hash and no indexer: the creation cannot be checked.
+        try await withSyncWorld { world in
+            try await world.storage.save(credential: record(world))
+            try world.script.setWalletInstanceResponse(contractId: world.wallet)
+            do {
+                _ = try await world.manager.sync(credentialId: "Y3JlZA")
+                XCTFail("expected ProvenanceUnverified")
+            } catch let error as SmartAccountWalletException.ProvenanceUnverified {
+                XCTAssertEqual(error.reason, .creationHashUnknown)
+            }
+            let kept = try await world.storage.get(credentialId: "Y3JlZA")
+            XCTAssertEqual(kept, record(world))
+        }
+        // An indexer behind the latest ledger is no contradiction either.
+        try await withSyncWorld { world in
+            try await world.storage.save(credential: record(world))
+            try world.script.setWalletInstanceResponse(contractId: world.wallet, latestLedger: 1000)
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [MockURLProtocol.self]
+            world.kit.indexerClient = try OZIndexerClient(indexerUrl: "https://indexer.test", urlSession: URLSession(configuration: configuration))
+            let script = world.script
+            let answer = #"{"credentialId": "\#(world.credentialIdBytes.base16EncodedString())", "schema": 2, "complete": true, "indexed_through_ledger": 950, "count": 0, "contracts": []}"#
+            MockURLProtocol.requestHandler = { request in
+                guard request.url?.host == "indexer.test" else { return MockSorobanServer.handle(request: request, script: script) }
+                return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data(answer.utf8)))
+            }
+            do {
+                _ = try await world.manager.sync(credentialId: "Y3JlZA")
+                XCTFail("expected IndexerBehind")
+            } catch is SmartAccountWalletException.IndexerBehind {}
+            let kept = try await world.storage.get(credentialId: "Y3JlZA")
+            XCTAssertEqual(kept, record(world))
+        }
+    }
+
+    func test_sync_secondaryRecord() async throws {
+        let marker = { (world: SyncWorld, status: OZCredentialDeploymentStatus, hash: String?) in
+            self.record(world, status: status, hash: hash, ruleId: 2, birthWasmHash: self.wasmHash)
+        }
+        // A present signer approves a marker, also a failed one.
+        for status in [OZCredentialDeploymentStatus.pending, .failed] {
+            try await withSyncWorld { world in
+                try await world.storage.save(credential: marker(world, status, "add"))
+                try scriptRule(world, holds: [try passkey(world)])
+                let result = try await world.manager.sync(credentialId: "Y3JlZA")
+                XCTAssertTrue(result)
+                let synced = try await world.storage.get(credentialId: "Y3JlZA")
+                XCTAssertEqual(synced, marker(world, .deployed, "add"))
+            }
+        }
+        // An absent signer: a failed addition marks the record failed, an unknown one keeps it.
+        for (successful, known) in [(false, true), (true, true), (false, false)] {
+            try await withSyncWorld { world in
+                try await world.storage.save(credential: marker(world, .pending, "add"))
+                try scriptRule(world, holds: [])
+                if known {
+                    world.script.setGetTransactionDefault(payload: OZPipelineFixtures.validGetTransactionResponse(
+                        status: successful ? GetTransactionResponse.STATUS_SUCCESS : GetTransactionResponse.STATUS_FAILED,
+                        ledger: 900, envelopeXdr: try buildCreationTransaction(
+                            deployer: world.deployer, preimage: defaultCreationPreimage(deployer: world.deployer, salt: Data(repeating: 1, count: 32)),
+                            wasmHashHex: wasmHash, constructorArgs: []).encodedEnvelope()))
+                } else {
+                    world.script.enqueueGetTransaction(status: GetTransactionResponse.STATUS_NOT_FOUND)
+                }
+                let result = try await world.manager.sync(credentialId: "Y3JlZA")
+                XCTAssertFalse(result)
+                let synced = try await world.storage.get(credentialId: "Y3JlZA")
+                XCTAssertEqual(synced?.deploymentStatus, known && !successful ? .failed : .pending, "\(successful) \(known)")
+            }
+        }
+        // Without the wallet's instance a secondary record gives false.
+        try await withSyncWorld { world in
+            try await world.storage.save(credential: marker(world, .pending, nil))
+            try world.script.setNoContract(contractId: world.wallet)
+            let result = try await world.manager.sync(credentialId: "Y3JlZA")
+            XCTAssertFalse(result)
+        }
+    }
+
+    func test_sync_recordOfNeitherKind_givesFalseWithoutARead() async throws {
+        try await withSyncWorld { world in
+            try await world.storage.save(credential: record(world, status: .deployed, contract: contractB, birthWasmHash: wasmHash))
+            let result = try await world.manager.sync(credentialId: "Y3JlZA")
+            XCTAssertFalse(result)
+            XCTAssertEqual(world.script.getLedgerEntriesCallCount, 0)
+        }
+    }
+
+    func test_syncAll_reportsEveryCredentialAndContinues() async throws {
+        try await withSyncWorld { world in
+            let approved = record(world, status: .deployed, birthWasmHash: wasmHash)
+            try await world.storage.save(credential: approved)
+            try await world.storage.save(credential: OZStoredCredential(
+                credentialId: "b3RoZXI", publicKey: testPublicKey(), contractId: contractB))
+            try scriptRule(world, holds: [])
+
+            let result = try await world.manager.syncAll()
+
+            XCTAssertEqual(result, OZSyncResult(
+                deployed: 0, pending: 0, failed: 0, signerAbsent: 1, notApplicable: 1,
+                outcomes: ["Y3JlZA": .signerAbsent, "b3RoZXI": .notApplicable]))
+        }
+        // Two credentials whose sync throws: the sweep goes on after the first.
+        try await withSyncWorld { world in
+            try await world.storage.save(credential: record(world))
+            try world.script.setWalletInstanceResponse(contractId: world.wallet)
+            let secondWallet = try SmartAccountUtils.deriveContractAddress(
+                credentialId: Data("cred2".utf8), deployerPublicKey: world.deployer.accountId,
+                networkPassphrase: Network.testnet.passphrase)
+            try await world.storage.save(credential: OZStoredCredential(
+                credentialId: "Y3JlZDI", publicKey: testPublicKey(), contractId: nil))
+            try world.script.setWalletInstanceResponse(contractId: secondWallet)
+
+            let result = try await world.manager.syncAll()
+
+            XCTAssertEqual(result.outcomes, ["Y3JlZA": .error, "Y3JlZDI": .error])
+            XCTAssertTrue(result.errors["Y3JlZA"] is SmartAccountWalletException.ProvenanceUnverified)
+            XCTAssertTrue(result.errors["Y3JlZDI"] is SmartAccountWalletException.ProvenanceUnverified)
+            XCTAssertNotEqual(result, OZSyncResult(deployed: 0, pending: 0, failed: 0, outcomes: result.outcomes))
+            let same = OZSyncResult(deployed: 0, pending: 0, failed: 0, outcomes: result.outcomes, errors: result.errors)
+            XCTAssertEqual(result, same)
+            XCTAssertEqual(Set([result, same]).count, 1)
+        }
+    }
+
+    func test_deleteCredential_refusesWhileTheWalletHoldsThePasskeyOrTheCheckFails() async throws {
+        // A sync that gives true or throws refuses; a permanently uncheckable creation deletes.
+        try await withSyncWorld { world in
+            try await world.storage.save(credential: record(world, status: .deployed, birthWasmHash: wasmHash))
+            try scriptRule(world, holds: [try passkey(world)])
+            do {
+                try await world.manager.deleteCredential(credentialId: "Y3JlZA")
+                XCTFail("expected Invalid")
+            } catch is SmartAccountCredentialException.Invalid {}
+
+            try world.script.setWalletInstanceRpcError(contractId: world.wallet)
+            do {
+                try await world.manager.deleteCredential(credentialId: "Y3JlZA")
+                XCTFail("expected SubmissionFailed")
+            } catch is SmartAccountTransactionException.SubmissionFailed {}
+            let kept = try await world.storage.get(credentialId: "Y3JlZA")
+            XCTAssertNotNil(kept)
+        }
+        // A creation that a later check may still verify keeps refusing.
+        try await withSyncWorld { world in
+            try await world.storage.save(credential: record(world, hash: String(repeating: "cd", count: 32)))
+            try world.script.setWalletInstanceResponse(contractId: world.wallet)
+            world.script.enqueueGetTransaction(status: GetTransactionResponse.STATUS_SUCCESS)
+            do {
+                try await world.manager.deleteCredential(credentialId: "Y3JlZA")
+                XCTFail("expected ProvenanceUnverified")
+            } catch let error as SmartAccountWalletException.ProvenanceUnverified {
+                XCTAssertEqual(error.reason, .historyUndecodable)
+            }
+            let kept = try await world.storage.get(credentialId: "Y3JlZA")
+            XCTAssertNotNil(kept)
+        }
+        try await withSyncWorld { world in
+            try await world.storage.save(credential: record(world))
+            try world.script.setWalletInstanceResponse(contractId: world.wallet)
+            try await world.manager.deleteCredential(credentialId: "Y3JlZA")
+            let removed = try await world.storage.get(credentialId: "Y3JlZA")
+            XCTAssertNil(removed)
+        }
+    }
+
+    func test_saveAdditionMarker_refusesACredentialThatApprovesAWallet() async throws {
+        try await withSyncWorld { world in
+            let marker = record(world, ruleId: 1, birthWasmHash: wasmHash)
+            let approval = record(world, status: .deployed, contract: contractB, ruleId: 0, birthWasmHash: wasmHash)
+            try await world.storage.save(credential: approval)
+            do {
+                try await world.manager.saveAdditionMarker(marker)
+                XCTFail("expected AlreadyExists")
+            } catch is SmartAccountCredentialException.AlreadyExists {}
+            let kept = try await world.storage.get(credentialId: "Y3JlZA")
+            XCTAssertEqual(kept, approval)
+
+            try await world.storage.save(credential: record(world, status: .failed))
+            try await world.manager.saveAdditionMarker(marker)
+            let saved = try await world.storage.get(credentialId: "Y3JlZA")
+            XCTAssertEqual(saved, marker)
+        }
+    }
+
+    func test_deleteCredential_unreadableRecord_namesClearAll() async throws {
+        let manager = try makeManagerWithFailingStorage(failOnRead: true)
         do {
-            try await manager.setPrimary(credentialId: "primary-se")
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            // expected — typed storage exception propagated as-is
+            try await manager.deleteCredential(credentialId: "Y3JlZA")
+            XCTFail("expected ReadFailed")
+        } catch let error as SmartAccountStorageException.ReadFailed {
+            XCTAssertTrue(error.message.contains("clearAll()"), error.message)
+        }
+    }
+
+    func test_clearAll_resetsStorageSessionAndConnection() async throws {
+        for connected in [true, false] {
+            let (manager, kit, storage) = try makeManager()
+            try await storage.save(credential: OZStoredCredential(credentialId: "Y3JlZA", publicKey: testPublicKey()))
+            try await storage.saveSession(OZStoredSession(credentialId: "Y3JlZA", contractId: contractA, connectedAt: 1, expiresAt: .max))
+            if connected { kit.setConnectedState(credentialId: "Y3JlZA", contractId: contractA) }
+            let events = WalletEventRecorder(emitter: kit.events)
+
+            try await manager.clearAll()
+
+            let credentials = try await storage.getAll()
+            let session = try await storage.getSession()
+            XCTAssertTrue(credentials.isEmpty)
+            XCTAssertNil(session)
+            XCTAssertFalse(kit.isConnected)
+            XCTAssertEqual(events.allEvents, connected ? [.walletDisconnected(contractId: contractA)] : [])
+        }
+    }
+
+    func test_clearAll_failingClear_stillClearsTheOtherEndsTheConnectionAndThrows() async throws {
+        for failing in ["clear", "clearSession"] {
+            let (_, kit, storage) = try makeManager()
+            try await storage.save(credential: OZStoredCredential(credentialId: "Y3JlZA", publicKey: testPublicKey()))
+            try await storage.saveSession(OZStoredSession(credentialId: "Y3JlZA", contractId: contractA, connectedAt: 1, expiresAt: .max))
+            let observing = ObservingSessionStorageAdapter(backing: storage)
+            observing.onOperation = { if $0 == failing { throw NSError(domain: "Storage", code: 1) } }
+            kit.storageOverride = observing
+            kit.setConnectedState(credentialId: "Y3JlZA", contractId: contractA)
+            let events = WalletEventRecorder(emitter: kit.events)
+
+            do {
+                try await OZCredentialManager(kit: kit).clearAll()
+                XCTFail("expected WriteFailed")
+            } catch let error as SmartAccountStorageException.WriteFailed {
+                XCTAssertTrue(error.message.contains(failing == "clear" ? "all" : "session"), "\(failing): \(error.message)")
+            }
+            let credentials = try await storage.getAll()
+            XCTAssertEqual(credentials.isEmpty, failing != "clear", failing)
+            if failing == "clear" {
+                // The in-memory clear() also removes the session, so only this case shows clearSession().
+                let session = try await storage.getSession()
+                XCTAssertNil(session)
+            }
+            XCTAssertFalse(kit.isConnected, failing)
+            XCTAssertEqual(events.allEvents, [.walletDisconnected(contractId: contractA)], failing)
         }
     }
 }
@@ -1582,25 +1750,6 @@ private final class EventBox: @unchecked Sendable {
     }
 }
 
-// MARK: - ErrorBox
-
-/// Tiny thread-safe slot used by tests that observe an emitted error value.
-private final class ErrorBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Error?
-
-    func set(_ value: Error) {
-        lock.lock()
-        self.value = value
-        lock.unlock()
-    }
-
-    func get() -> Error? {
-        lock.lock()
-        defer { lock.unlock() }
-        return value
-    }
-}
 
 // MARK: - _CredentialTestFailingStorage
 
@@ -1692,6 +1841,7 @@ private final class _CredentialManagerTestKit: OZSmartAccountKitProtocol, @unche
     let config: OZSmartAccountConfig
     let sorobanServer: SorobanServer
     let indexerClient: OZIndexerClient? = nil
+    let horizonTransactions: TransactionsService? = nil
     let relayerClient: OZRelayerClient? = nil
     let events: OZSmartAccountEventEmitter = OZSmartAccountEventEmitter()
     let contractId: String? = nil
@@ -1703,13 +1853,9 @@ private final class _CredentialManagerTestKit: OZSmartAccountKitProtocol, @unche
     // Lazily constructed on first access to avoid circular init.
     private var _managers: (OZTransactionOperations, OZSignerManager, OZPolicyManager, OZMultiSignerManager)?
 
-    init(
-        config: OZSmartAccountConfig,
-        storage: OZStorageAdapter,
-        sorobanServer: SorobanServer? = nil
-    ) {
+    init(config: OZSmartAccountConfig, storage: OZStorageAdapter) {
         self.config = config
-        self.sorobanServer = sorobanServer ?? SorobanServer(endpoint: "http://127.0.0.1:1")
+        self.sorobanServer = SorobanServer(endpoint: "http://127.0.0.1:1")
         self._storage = storage
         self.credentialManagerProtocol = MockCredentialManager(storage: OZInMemoryStorageAdapter())
         self.contextRuleManagerProtocol = StubContextRuleManager()
@@ -1744,6 +1890,24 @@ private final class _CredentialManagerTestKit: OZSmartAccountKitProtocol, @unche
     }
 
     func setConnectedState(credentialId: String?, contractId: String) {}
+
+    let connectionGeneration: UInt64 = 0
+
+    func endConnection(atGeneration generation: UInt64, credentialId: String, contractId: String) -> Bool { false }
+
+    func clearConnection() -> String? { nil }
+
+    func dropRefusedWallet(contractId: String) async {
+        do {
+            try await removeSessionIfFor(contractId: contractId)
+        } catch {}
+    }
+
+    func removeSessionIfFor(contractId: String) async throws {
+        if let session = try await _storage.getSession(), session.contractId == contractId {
+            try await _storage.clearSession()
+        }
+    }
 }
 
 // MARK: - _TypedThrowingStorage
@@ -2046,7 +2210,7 @@ private final class _DeleteThrowingStorage: OZStorageAdapter, @unchecked Sendabl
 /// `SmartAccountStorageException`). All other operations delegate to an
 /// internal `OZInMemoryStorageAdapter` so existence guards pass before the
 /// update is attempted. Used to cover the typed rethrow branches around the
-/// update call in `markDeploymentFailed`, `updateCredential`, and `setPrimary`.
+/// update call in `updateCredential`.
 private final class _UpdateTypedThrowingStorage: OZStorageAdapter, @unchecked Sendable {
 
     enum ThrowKind {
@@ -2101,93 +2265,6 @@ private final class _UpdateTypedThrowingStorage: OZStorageAdapter, @unchecked Se
         case .storage:
             throw SmartAccountStorageException.writeFailed(key: credentialId)
         }
-    }
-
-    func clear() async throws {
-        try await inner.clear()
-    }
-
-    func saveSession(_ session: OZStoredSession) async throws {
-        try await inner.saveSession(session)
-    }
-
-    func getSession() async throws -> OZStoredSession? {
-        return try await inner.getSession()
-    }
-
-    func clearSession() async throws {
-        try await inner.clearSession()
-    }
-}
-
-// MARK: - _SiblingUpdateFailingStorage
-
-/// `OZStorageAdapter` whose `update(credentialId:updates:)` throws for one
-/// specific credential id (the sibling to demote) but succeeds for every other
-/// id. Used to cover the best-effort sibling-demote swallow in `setPrimary`:
-/// the failing sibling demote must not prevent the target promotion.
-private final class _SiblingUpdateFailingStorage: OZStorageAdapter, @unchecked Sendable {
-
-    private struct SyntheticError: Error {}
-    private let failUpdateForCredentialId: String
-    private let inner = OZInMemoryStorageAdapter()
-
-    init(failUpdateForCredentialId: String) {
-        self.failUpdateForCredentialId = failUpdateForCredentialId
-    }
-
-    func seedCredential(
-        credentialId: String,
-        publicKey: Data,
-        contractId: String?
-    ) async throws {
-        let credential = OZStoredCredential(
-            credentialId: credentialId,
-            publicKey: publicKey,
-            contractId: contractId
-        )
-        try await inner.save(credential: credential)
-    }
-
-    func seedPrimaryCredential(
-        credentialId: String,
-        publicKey: Data,
-        contractId: String?
-    ) async throws {
-        let credential = OZStoredCredential(
-            credentialId: credentialId,
-            publicKey: publicKey,
-            contractId: contractId,
-            isPrimary: true
-        )
-        try await inner.save(credential: credential)
-    }
-
-    func save(credential: OZStoredCredential) async throws {
-        try await inner.save(credential: credential)
-    }
-
-    func get(credentialId: String) async throws -> OZStoredCredential? {
-        return try await inner.get(credentialId: credentialId)
-    }
-
-    func getByContract(contractId: String) async throws -> [OZStoredCredential] {
-        return try await inner.getByContract(contractId: contractId)
-    }
-
-    func getAll() async throws -> [OZStoredCredential] {
-        return try await inner.getAll()
-    }
-
-    func delete(credentialId: String) async throws {
-        try await inner.delete(credentialId: credentialId)
-    }
-
-    func update(credentialId: String, updates: OZStoredCredentialUpdate) async throws {
-        if credentialId == failUpdateForCredentialId {
-            throw SyntheticError()
-        }
-        try await inner.update(credentialId: credentialId, updates: updates)
     }
 
     func clear() async throws {
