@@ -67,7 +67,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// lifecycle is the caller's responsibility.
     private let ownedUrlSession: URLSession?
 
-    /// Optional indexer client used for credential-to-contract discovery.
+    /// Optional indexer client used for the creation claims of wallets.
     ///
     /// Present when ``OZSmartAccountConfig/effectiveIndexerUrl()`` resolves to
     /// a non-`nil` URL at ``create(config:)`` time. The kit owns the lifetime
