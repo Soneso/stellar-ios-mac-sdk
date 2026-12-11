@@ -460,21 +460,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
-        let publicKey: Data
-        do {
-            publicKey = try SmartAccountUtils.extractPublicKeyFromRegistration(
-                publicKey: registrationResult.publicKey,
-                attestationObject: registrationResult.attestationObject
-            )
-        } catch let error as SmartAccountValidationException {
-            throw error
-        } catch {
-            throw SmartAccountValidationException.invalidInput(
-                field: "publicKey",
-                reason: "Failed to extract public key from registration: \(SmartAccountException.messageOf(error) ?? "unknown")",
-                cause: error
-            )
-        }
+        let publicKey = try OZWalletOperations.registeredPublicKey(registrationResult)
 
         try OZBirthProfile.requireCreatableKeyData(publicKey + registrationResult.credentialId)
 
@@ -692,7 +678,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// Returns ``OZConnectWalletResult`` on success, or `nil` when no session restores and
     /// `options.prompt == false`. The non-`nil` result is either an
     /// ``OZConnectWalletResult/connected(credentialId:contractId:restoredFromSession:)`` arm
-    /// (kit state set, session saved) or an ``OZConnectWalletResult/ambiguous(credentialId:candidates:)``
+    /// (kit state set) or an ``OZConnectWalletResult/ambiguous(credentialId:candidates:)``
     /// arm (several addresses derived from the passkey hold a wallet; kit state NOT set, the
     /// caller lets the user pick).
     ///
@@ -708,10 +694,22 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// stores the approval. A connect by credential ID prompts the passkey only then, or with
     /// `fresh`.
     ///
-    /// A restore clears an expired session and then emits `sessionExpired`. A restore without
-    /// the approval or the marker clears the session; without `prompt` it then returns `nil`.
-    /// A refused restore clears the session and ends the connection to its wallet. A connect
-    /// refused for a wallet ends the connection to that wallet and removes its session.
+    /// An expired session, a session without the approval or the marker (before any network
+    /// read), and a restore that ends with `ProvenanceUnverified`, `OwnershipUnverified`,
+    /// `CodeNotAccepted` or `NotFound` end the session: it is cleared, a connection with its
+    /// credential and contract ends, then `sessionExpired` is emitted for an expired session
+    /// and `walletDisconnected` when the connection ended; without `prompt` the call then
+    /// returns `nil`. A connection that replaced the restored one while the restore ran
+    /// stays, as does a stored session replaced before the restore reads it a second time; a
+    /// session saved after that read can be cleared. Other errors propagate without this
+    /// cleanup, and a failed storage call leaves the stored session as the adapter left it.
+    /// A connect by prompt or by IDs refused for a wallet ends the connection to that wallet
+    /// and removes its session.
+    ///
+    /// A connect saves the session before it connects the kit and emits `walletConnected`; a
+    /// cancellation that arrives after the session write ends the call once the kit is
+    /// connected and the event emitted. A connect that keeps an approved record of another
+    /// wallet clears the session and connects without saving one.
     ///
     /// - Parameter options: Connect-wallet options. Defaults to a silent
     ///   session-only restore.
@@ -723,7 +721,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     ///   ``SmartAccountWalletException/CodeNotAccepted``, ``SmartAccountValidationException``
     ///   (options validation), ``SmartAccountTransactionException`` (RPC failure),
     ///   ``SmartAccountIndexerException`` (indexer request failure),
-    ///   ``SmartAccountStorageException`` (storage failure). A failed request keeps the session.
+    ///   ``SmartAccountStorageException`` (storage failure; a failed session write or clear
+    ///   keeps the previous connection and emits no event). A failed request keeps the session.
     public func connectWallet(
         options: OZConnectWalletOptions = OZConnectWalletOptions()
     ) async throws -> OZConnectWalletResult? {
@@ -760,39 +759,65 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         return OZAssertionVerification(kit: kit)
     }
 
-    /// Restores the stored session. An expired session is cleared before the
-    /// `sessionExpired` event. A session whose credential has neither this device's approval
-    /// of the wallet nor an addition marker is cleared before any network read, since its
-    /// restore would need a passkey prompt. A restore refused for its wallet clears the
-    /// session and ends the connection to that wallet.
+    /// Restores the stored session. An expired session ends. A session whose credential has
+    /// neither this device's approval of the wallet nor an addition marker ends before any
+    /// network read, since its restore would need a passkey prompt. A restore refused for its
+    /// wallet or ending with `NotFound` ends the session too, as
+    /// ``endStaleSession(_:generation:expired:)`` describes. Other errors propagate and keep
+    /// the session and the connection.
     ///
     /// - Returns: The restored connection, or `nil` when no session restores.
     private func restoreSession() async throws -> OZConnectWalletResult? {
-        let storage = kit.getStorage()
+        let generation = kit.connectionGeneration
         guard let session = try await readSession() else {
             return nil
         }
         if session.isExpired {
-            try Task.checkCancellation()
-            try await storage.clearSession()
-            kit.events.emit(.sessionExpired(contractId: session.contractId, credentialId: session.credentialId))
+            try await endStaleSession(session, generation: generation, expired: true)
             return nil
         }
         let record = try await credentialManager.getCredential(credentialId: session.credentialId)
         guard let record, record.contractOrNil == session.contractId,
               record.isApproved(for: session.contractId) || record.isAdditionMarker else {
-            try Task.checkCancellation()
-            try await storage.clearSession()
+            try await endStaleSession(session, generation: generation, expired: false)
             return nil
         }
         do {
             let result = try await connectPasskey(
-                credentialId: session.credentialId, namedContract: session.contractId, assertion: nil, fresh: false)
+                credentialId: session.credentialId, namedContract: session.contractId, assertion: nil, fresh: false,
+                restoring: true)
             return .connected(credentialId: result.credentialId, contractId: session.contractId, restoredFromSession: true)
         } catch where OZWalletOperations.refusesWallet(error) || error is SmartAccountWalletException.NotFound {
-            try Task.checkCancellation()
-            await kit.dropRefusedWallet(contractId: session.contractId)
+            try await endStaleSession(session, generation: generation, expired: false)
             return nil
+        }
+    }
+
+    /// Clears the restored `session` and ends a connection with its credential and contract,
+    /// then emits `sessionExpired` for an `expired` session and `walletDisconnected` when the
+    /// connection ended. Does nothing when the connection state changed since `generation` or
+    /// the stored session, read a second time, is no longer `session`.
+    ///
+    /// - Throws: `CancellationError` before any step; ``SmartAccountStorageException`` and the
+    ///   adapter's error when the session cannot be read or cleared, with the connection kept,
+    ///   no event emitted, and the stored session as the adapter left it.
+    private func endStaleSession(_ session: OZStoredSession, generation: UInt64, expired: Bool) async throws {
+        try Task.checkCancellation()
+        guard kit.connectionGeneration == generation,
+              try await readSession() == session,
+              kit.connectionGeneration == generation else {
+            return
+        }
+        // No lock spans storage and the connection state: a session saved after the read above
+        // is cleared while its connection stays.
+        try await kit.getStorage().clearSession()
+        let ended = kit.endConnection(
+            atGeneration: generation, credentialId: session.credentialId, contractId: session.contractId)
+        if expired {
+            kit.events.emit(.sessionExpired(contractId: session.contractId, credentialId: session.credentialId))
+        }
+        if ended {
+            kit.events.emit(.walletDisconnected(contractId: session.contractId))
         }
     }
 
@@ -825,12 +850,15 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// otherwise the creation transaction is verified. The passkey's context rule is read on
     /// chain. A connect without the approval needs a fresh verified assertion, and every
     /// assertion is verified. A verified birth-signer connect saves the approved record,
-    /// a confirmed addition marker becomes approved, before the session is saved.
+    /// a confirmed addition marker becomes approved, before the session is saved. A refusal
+    /// ends the connection to the refused wallet, except when `restoring`, where the session
+    /// restore ends it.
     private func connectPasskey(
         credentialId rawCredentialId: String,
         namedContract: String?,
         assertion: OZFreshAssertion?,
-        fresh: Bool
+        fresh: Bool,
+        restoring: Bool = false
     ) async throws -> OZConnectWalletResult {
         let credentialId = try OZCredentialId.canonical(rawCredentialId)
         if let namedContract {
@@ -842,9 +870,10 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         do {
             return try await connectPasskey(
                 credentialId: credentialId, credentialIdBytes: credentialIdBytes, record: record,
-                derived: derived, namedContract: namedContract, assertion: assertion, fresh: fresh)
+                derived: derived, namedContract: namedContract, assertion: assertion, fresh: fresh,
+                restoring: restoring)
         } catch let error as SmartAccountWalletException where OZWalletOperations.refusesWallet(error) {
-            if let contractId = OZWalletOperations.refusedContract(error) {
+            if !restoring, let contractId = OZWalletOperations.refusedContract(error) {
                 try Task.checkCancellation()
                 await kit.dropRefusedWallet(contractId: contractId)
             }
@@ -868,7 +897,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         derived: [String],
         namedContract: String?,
         assertion: OZFreshAssertion?,
-        fresh: Bool
+        fresh: Bool,
+        restoring: Bool
     ) async throws -> OZConnectWalletResult {
         if let namedContract, !derived.contains(namedContract), record?.contractOrNil != namedContract {
             throw SmartAccountWalletException.provenanceUnverified(
@@ -901,7 +931,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 return .ambiguous(credentialId: credentialId, candidates: contractIds)
             }
         }
-        try await checkAcceptedCode(contractId: target, entry: instance.entry)
+        try await checkAcceptedCode(contractId: target, entry: instance.entry, restoring: restoring)
 
         let birth = try await connectBirth(
             record: counted, target: target, credentialId: credentialIdBytes, latestLedger: instance.latestLedger)
@@ -932,7 +962,10 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             try connect(credentialId: credentialId, contractId: target)
             return .connected(credentialId: credentialId, contractId: target, restoredFromSession: false)
         }
-        try await connectAndSaveSession(credentialId: credentialId, contractId: target)
+        try Task.checkCancellation()
+        try await saveSession(credentialId: credentialId, contractId: target)
+        // With the session saved, the connection and its event follow even when the caller cancels.
+        commitConnection(credentialId: credentialId, contractId: target)
         return .connected(credentialId: credentialId, contractId: target, restoredFromSession: false)
     }
 
@@ -1361,9 +1394,10 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     }
 
     /// Checks the code of the instance entry. On a refusal it disconnects the
-    /// kit from the contract and removes its stored session. A decode failure
-    /// is a failed lookup: it says nothing about the code.
-    private func checkAcceptedCode(contractId: String, entry: LedgerEntry) async throws {
+    /// kit from the contract and removes its stored session, except when `restoring`, where
+    /// the session restore ends them. A decode failure is a failed lookup: it says nothing
+    /// about the code.
+    private func checkAcceptedCode(contractId: String, entry: LedgerEntry, restoring: Bool = false) async throws {
         let entryData: LedgerEntryDataXDR
         do {
             entryData = try LedgerEntryDataXDR(fromBase64: entry.xdr)
@@ -1380,8 +1414,10 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 executable: executable
             )
         } catch let error as SmartAccountWalletException.CodeNotAccepted {
-            try Task.checkCancellation()
-            await kit.dropRefusedWallet(contractId: contractId)
+            if !restoring {
+                try Task.checkCancellation()
+                await kit.dropRefusedWallet(contractId: contractId)
+            }
             throw error
         }
     }
@@ -1404,6 +1440,11 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     private func connect(credentialId: String, contractId: String) throws {
         // A cancelled call keeps the previous connection and session.
         try Task.checkCancellation()
+        commitConnection(credentialId: credentialId, contractId: contractId)
+    }
+
+    /// Sets the kit's connected state and emits `walletConnected` without a cancellation check.
+    private func commitConnection(credentialId: String, contractId: String) {
         kit.setConnectedState(credentialId: credentialId, contractId: contractId)
         kit.events.emit(.walletConnected(contractId: contractId, credentialId: credentialId))
     }
@@ -1991,5 +2032,16 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
         return Data(bytes)
+    }
+
+    /// The 65-byte P-256 point of a passkey registration: the raw point or SubjectPublicKeyInfo
+    /// in `publicKey`, or without one the COSE key in `attestationObject`.
+    ///
+    /// - Throws: ``SmartAccountValidationException/InvalidInput`` when no valid point is found.
+    internal static func registeredPublicKey(_ registration: WebAuthnRegistrationResult) throws -> Data {
+        return try SmartAccountUtils.extractPublicKeyFromRegistration(
+            publicKey: registration.publicKey,
+            attestationObject: registration.attestationObject
+        )
     }
 }

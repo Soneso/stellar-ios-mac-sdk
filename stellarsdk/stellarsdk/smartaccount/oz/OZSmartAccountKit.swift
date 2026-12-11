@@ -215,6 +215,9 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     /// Currently connected smart-account contract address (C-strkey).
     private var _contractId: String? = nil
 
+    /// Raised by every write of the connection state; guarded by stateLock.
+    private var _connectionGeneration: UInt64 = 0
+
     /// Set to `true` once ``close()`` has run. Guards against double-close
     /// re-entry across the optional indexer/relayer clients and the event
     /// emitter.
@@ -353,9 +356,32 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
     ///   - contractId: Smart account contract address (C-strkey).
     internal func setConnectedState(credentialId: String?, contractId: String) {
         stateLock.lock()
+        writeConnection(credentialId: credentialId, contractId: contractId)
+        stateLock.unlock()
+    }
+
+    /// Writes the connection state and raises the connection generation; the caller holds
+    /// `stateLock`.
+    private func writeConnection(credentialId: String?, contractId: String?) {
         _credentialId = credentialId
         _contractId = contractId
-        stateLock.unlock()
+        _connectionGeneration += 1
+    }
+
+    internal var connectionGeneration: UInt64 {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _connectionGeneration
+    }
+
+    internal func endConnection(atGeneration generation: UInt64, credentialId: String, contractId: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard _connectionGeneration == generation, _credentialId == credentialId, _contractId == contractId else {
+            return false
+        }
+        writeConnection(credentialId: nil, contractId: nil)
+        return true
     }
 
     /// Removes the stored session when it names this contract, and disconnects the kit when it
@@ -389,8 +415,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
         guard _contractId == contractId else {
             return false
         }
-        _credentialId = nil
-        _contractId = nil
+        writeConnection(credentialId: nil, contractId: nil)
         return true
     }
 
@@ -449,8 +474,7 @@ public final class OZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Send
         stateLock.lock()
         defer { stateLock.unlock() }
         let previousContractId = _contractId
-        _credentialId = nil
-        _contractId = nil
+        writeConnection(credentialId: nil, contractId: nil)
         return previousContractId
     }
 

@@ -726,8 +726,8 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         }
     }
 
-    /// Validates that the supplied string is exactly 64 hex characters.
-    private static func isValidWasmHashHex(_ candidate: String) -> Bool {
+    /// Validates that the supplied string is exactly 64 ASCII hex characters.
+    internal static func isValidWasmHashHex(_ candidate: String) -> Bool {
         if candidate.count != 64 {
             return false
         }

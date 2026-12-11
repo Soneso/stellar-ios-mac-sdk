@@ -35,6 +35,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
     private let stateLock = NSLock()
     private var connectedCredentialId: String?
     private var connectedContractId: String?
+    private var generation: UInt64 = 0
 
     // MARK: - Pinned transactionOperations
 
@@ -212,10 +213,32 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
 
     func setConnectedState(credentialId: String?, contractId: String) {
         stateLock.lock()
-        connectedCredentialId = credentialId
-        connectedContractId = contractId
+        writeConnection(credentialId: credentialId, contractId: contractId)
         setConnectedStateInvocations.append((credentialId, contractId))
         stateLock.unlock()
+    }
+
+    /// Writes the connection state and raises the generation, as the kit does; the caller holds `stateLock`.
+    private func writeConnection(credentialId: String?, contractId: String?) {
+        connectedCredentialId = credentialId
+        connectedContractId = contractId
+        generation += 1
+    }
+
+    var connectionGeneration: UInt64 {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return generation
+    }
+
+    func endConnection(atGeneration generation: UInt64, credentialId: String, contractId: String) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard self.generation == generation, connectedCredentialId == credentialId, connectedContractId == contractId else {
+            return false
+        }
+        writeConnection(credentialId: nil, contractId: nil)
+        return true
     }
 
     func dropRefusedWallet(contractId: String) async {
@@ -239,8 +262,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
         stateLock.lock()
         defer { stateLock.unlock() }
         let previous = connectedContractId
-        connectedCredentialId = nil
-        connectedContractId = nil
+        writeConnection(credentialId: nil, contractId: nil)
         return previous
     }
 
@@ -250,8 +272,7 @@ final class MockOZSmartAccountKit: OZSmartAccountKitProtocol, @unchecked Sendabl
         guard connectedContractId == contractId else {
             return false
         }
-        connectedCredentialId = nil
-        connectedContractId = nil
+        writeConnection(credentialId: nil, contractId: nil)
         return true
     }
 

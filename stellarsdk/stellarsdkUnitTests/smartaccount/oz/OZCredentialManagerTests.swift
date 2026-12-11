@@ -1891,6 +1891,10 @@ private final class _CredentialManagerTestKit: OZSmartAccountKitProtocol, @unche
 
     func setConnectedState(credentialId: String?, contractId: String) {}
 
+    let connectionGeneration: UInt64 = 0
+
+    func endConnection(atGeneration generation: UInt64, credentialId: String, contractId: String) -> Bool { false }
+
     func clearConnection() -> String? { nil }
 
     func dropRefusedWallet(contractId: String) async {

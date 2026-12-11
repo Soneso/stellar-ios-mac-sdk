@@ -1138,6 +1138,8 @@ final class CancellationLookupServer: SorobanServer, @unchecked Sendable {
 final class ObservingSessionStorageAdapter: OZStorageAdapter, @unchecked Sendable {
     var sessionOverride: OZStoredSession?
     var onOperation: (@Sendable (String) throws -> Void)?
+    /// Replaces the record `get(credentialId:)` returns for the stored one.
+    var onRecordRead: (@Sendable (_ credentialId: String, _ stored: OZStoredCredential?) -> OZStoredCredential?)?
 
     private let backing: OZInMemoryStorageAdapter
     private let saveSessionError: Error?
@@ -1160,7 +1162,8 @@ final class ObservingSessionStorageAdapter: OZStorageAdapter, @unchecked Sendabl
 
     func get(credentialId: String) async throws -> OZStoredCredential? {
         try onOperation?("get")
-        return try await backing.get(credentialId: credentialId)
+        let stored = try await backing.get(credentialId: credentialId)
+        return onRecordRead.map { $0(credentialId, stored) } ?? stored
     }
 
     func getByContract(contractId: String) async throws -> [OZStoredCredential] {
@@ -1239,7 +1242,7 @@ struct OZCancellationKitFixture {
     /// The wallet address derived from the passkey `Y3JlZA` and ``deployer``.
     let derivedContract: String
 
-    init(server: SorobanServer? = nil) throws {
+    init(server: SorobanServer? = nil, indexerClient: OZIndexerClient? = nil) throws {
         deployer = try KeyPair.generateRandomKeyPair()
         derivedContract = try SmartAccountUtils.deriveContractAddress(
             credentialId: Data("cred".utf8), deployerPublicKey: deployer.accountId,
@@ -1256,7 +1259,7 @@ struct OZCancellationKitFixture {
         )
         kit = OZSmartAccountKit(config: config, storage: storage,
             sorobanServer: server ?? MockSorobanServer.makeMockedSorobanServer(),
-            relayerClient: nil, indexerClient: nil)
+            relayerClient: nil, indexerClient: indexerClient)
     }
 
     /// The passkey `Y3JlZA` as External signer of the configured verifier.
@@ -1621,6 +1624,92 @@ func registrationResult(
         deviceType: "multiDevice",
         backedUp: true
     )
+}
+
+/// Encodes a CBOR text string (major type 3).
+func buildCborTextString(_ text: String) -> Data {
+    let utf8 = Data(text.utf8)
+    return buildCborHead(majorType: 3, length: utf8.count) + utf8
+}
+
+/// Encodes a CBOR byte string (major type 2).
+func buildCborByteString(_ data: Data) -> Data {
+    return buildCborHead(majorType: 2, length: data.count) + data
+}
+
+/// Builds a CBOR head byte (and any extended length bytes) for the given major type and length.
+func buildCborHead(majorType: Int, length: Int) -> Data {
+    let major = majorType << 5
+    if length < 24 {
+        return Data([UInt8(major | length)])
+    } else if length < 256 {
+        return Data([UInt8(major | 24), UInt8(length)])
+    } else if length < 65536 {
+        return Data([
+            UInt8(major | 25),
+            UInt8((length >> 8) & 0xFF),
+            UInt8(length & 0xFF)
+        ])
+    } else {
+        return Data([
+            UInt8(major | 26),
+            UInt8((length >> 24) & 0xFF),
+            UInt8((length >> 16) & 0xFF),
+            UInt8((length >> 8) & 0xFF),
+            UInt8(length & 0xFF)
+        ])
+    }
+}
+
+/// Builds authenticator data with the AT flag set, the given credential ID, and a
+/// COSE ES256 key whose X/Y coordinates are taken from the supplied public key.
+func makeAuthenticatorData(publicKey: Data, credentialId: Data) -> Data {
+    var auth = Data()
+    auth.append(Data(repeating: 0x00, count: 32)) // rpIdHash
+    auth.append(0x40) // flags: AT bit
+    auth.append(Data(repeating: 0x00, count: 4)) // signCount
+    auth.append(Data(repeating: 0x00, count: 16)) // aaguid
+    let credIdLen = credentialId.count
+    auth.append(UInt8((credIdLen >> 8) & 0xFF))
+    auth.append(UInt8(credIdLen & 0xFF))
+    auth.append(credentialId)
+    // COSE ES256 prefix
+    auth.append(Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]))
+    // X coordinate from publicKey (skip leading 0x04 prefix when present).
+    let xStart = publicKey.first == 0x04 ? 1 : 0
+    auth.append(publicKey.subdata(in: xStart..<(xStart + 32)))
+    // Y separator
+    auth.append(Data([0x22, 0x58, 0x20]))
+    // Y coordinate
+    auth.append(publicKey.subdata(in: (xStart + 32)..<(xStart + 64)))
+    return auth
+}
+
+/// Builds a CBOR attestation object `{ "fmt": "none", "attStmt": {}, "authData": ... }`
+/// whose authenticator data holds the COSE key of the supplied public key.
+func makeAttestationObject(publicKey: Data) -> Data {
+    return attestationObject(authData: makeAuthenticatorData(publicKey: publicKey, credentialId: Data([0xAA, 0xBB])))
+}
+
+func attestationObject(authData: Data) -> Data {
+    var attestation = buildCborHead(majorType: 5, length: 3)
+    attestation.append(buildCborTextString("fmt"))
+    attestation.append(buildCborTextString("none"))
+    attestation.append(buildCborTextString("attStmt"))
+    attestation.append(buildCborHead(majorType: 5, length: 0))
+    attestation.append(buildCborTextString("authData"))
+    attestation.append(buildCborByteString(authData))
+    return attestation
+}
+
+/// The P-256 SubjectPublicKeyInfo DER encoding of a 65-byte uncompressed point.
+func p256Spki(_ point: Data) -> Data {
+    var spki = Data([0x30, 0x59, 0x30, 0x13,
+                     0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01,
+                     0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07,
+                     0x03, 0x42, 0x00])
+    spki.append(point)
+    return spki
 }
 
 

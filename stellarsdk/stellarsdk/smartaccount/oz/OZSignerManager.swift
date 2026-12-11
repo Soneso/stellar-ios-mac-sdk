@@ -249,8 +249,7 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
-        let publicKey = registrationResult.publicKey
-        try SmartAccountUtils.requireValidPublicKey(publicKey)
+        let publicKey = try OZWalletOperations.registeredPublicKey(registrationResult)
         try OZBirthProfile.requireCreatableKeyData(publicKey + registrationResult.credentialId)
         let credentialIdBase64url = registrationResult.credentialId.base64URLEncodedString()
         let credentialManager = credentialManagerOverride ?? kit.credentialManagerProtocol

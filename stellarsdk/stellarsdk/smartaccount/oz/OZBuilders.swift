@@ -294,17 +294,14 @@ public enum OZBuilders {
                 reason: "WASM hash must be 32 bytes (64 hex characters), got: \(cleanHash.count) characters"
             )
         }
-        let hashBytes: Data
-        do {
-            hashBytes = try Data(base16Encoded: cleanHash)
-        } catch {
+        // The decoder's pair parsing would also take a sign, so only plain ASCII hex passes.
+        guard OZSmartAccountConfig.isValidWasmHashHex(cleanHash) else {
             throw SmartAccountValidationException.invalidInput(
                 field: "wasmHash",
-                reason: "WASM hash hex string must contain only hex characters",
-                cause: error
+                reason: "WASM hash hex string must contain only hex characters"
             )
         }
-        return .createContract(wasmHash: hashBytes)
+        return .createContract(wasmHash: try Data(base16Encoded: cleanHash))
     }
 
     /// Creates a create-contract context rule type from raw WASM hash bytes.

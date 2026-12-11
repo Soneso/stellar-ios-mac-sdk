@@ -263,6 +263,16 @@ internal protocol OZSmartAccountKitProtocol: AnyObject, Sendable {
     ///   - contractId: Smart account contract address.
     func setConnectedState(credentialId: String?, contractId: String)
 
+    /// Raised by every write of the connection state, so a session restore can tell whether
+    /// the connection it started from is still the current one.
+    var connectionGeneration: UInt64 { get }
+
+    /// Ends the connection when it is still the connection of `credentialId` and `contractId`
+    /// at `generation`. Emits nothing.
+    ///
+    /// - Returns: Whether it ended the connection.
+    func endConnection(atGeneration generation: UInt64, credentialId: String, contractId: String) -> Bool
+
     /// Removes the stored session when it names this contract, and disconnects the kit when it
     /// is connected to this contract. Any other connection and any other session stay untouched.
     /// A failure to remove the stored session is dropped, so the error that led here reaches

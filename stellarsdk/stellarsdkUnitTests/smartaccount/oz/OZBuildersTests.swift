@@ -256,13 +256,14 @@ final class OZBuildersTests: XCTestCase {
 
     /// `createCreateContractContextType(wasmHashHex:)` with a 64-character string
     /// that contains non-hex characters must throw `SmartAccountValidationException.InvalidInput`.
+    /// A sign inside a character pair is no hex digit either.
     func test_createCreateContractContextType_invalidHexChars_throws() {
-        XCTAssertThrowsError(
-            try OZBuilders.createCreateContractContextType(
-                wasmHashHex: String(repeating: "g", count: 64)
-            )
-        ) { error in
-            XCTAssertTrue(error is SmartAccountValidationException.InvalidInput)
+        for wasmHashHex in [String(repeating: "g", count: 64), String(repeating: "+a", count: 32)] {
+            XCTAssertThrowsError(
+                try OZBuilders.createCreateContractContextType(wasmHashHex: wasmHashHex), wasmHashHex
+            ) { error in
+                XCTAssertTrue(error is SmartAccountValidationException.InvalidInput, wasmHashHex)
+            }
         }
     }
 }

@@ -985,6 +985,34 @@ final class OZSignerManagerTests: XCTestCase {
         }
     }
 
+    func test_addNewPasskeySigner_readsTheKeyFromSpkiOrAttestation() async throws {
+        let point = generatorPointPublicKey()
+        let registrations = [
+            ("SubjectPublicKeyInfo", WebAuthnRegistrationResult(
+                credentialId: addedCredential, publicKey: p256Spki(point), attestationObject: Data())),
+            ("attestation object", WebAuthnRegistrationResult(
+                credentialId: addedCredential, publicKey: Data(), attestationObject: makeAttestationObject(publicKey: point)))
+        ]
+        for (name, registration) in registrations {
+            try await withScript { script in
+                let connection = try await approvedConnection()
+                connection.provider.enqueueRegister(registration)
+                try script.enqueueContextRule(signers: [])
+                connection.submitter.defaultResult = OZTransactionResult(success: false, error: "refused")
+
+                let added = try await add(connection)
+
+                XCTAssertEqual(added.publicKey, point, name)
+                let marker = try await connection.storage.get(credentialId: "YWRkZWQ")
+                XCTAssertEqual(marker?.publicKey, point, name)
+                let expected = try OZSignerManager.buildAddSignerFunction(
+                    contractId: validContractC, contextRuleId: 1, signer: try addedSigner())
+                XCTAssertEqual(connection.submitter.invocations.first?.hostFunction.xdrEncoded,
+                               try XCTUnwrap(expected.xdrEncoded), name)
+            }
+        }
+    }
+
     func test_addNewPasskeySigner_unknownOutcome_keepsTheMarkerWithTheHashAndReturnsAFailedResult() async throws {
         // A polling timeout, whose result names the hash, and a relayer success without a hash,
         // whose result names none: the outcome's hash reaches the record and the result.
