@@ -125,7 +125,7 @@ public enum TransactionPostResponseEnum {
 
 ```swift
 public enum TransactionPostAsyncResponseEnum {
-    case success(details: SubmitTransactionAsyncResponse)    // txStatus + txHash
+    case success(details: SubmitTransactionAsyncResponse)    // txStatus + txHash + errorResultXdr
     case destinationRequiresMemo(destinationAccountId: String)
     case failure(error: HorizonRequestError)
 }
@@ -133,7 +133,7 @@ public enum TransactionPostAsyncResponseEnum {
 
 `SubmitTransactionResponse` is a typealias for `TransactionResponse`. Access the hash as `response.transactionHash`.
 
-`SubmitTransactionAsyncResponse` has `txStatus` (String: "PENDING", "ERROR", "DUPLICATE", "TRY_AGAIN_LATER") and `txHash` (String).
+`SubmitTransactionAsyncResponse` has `txStatus` (String: "PENDING", "ERROR", "DUPLICATE", "TRY_AGAIN_LATER"), `txHash` (String), and `errorResultXdr` (String?, the base64 transaction result XDR, sent with status "ERROR").
 
 ## Method Signatures
 
