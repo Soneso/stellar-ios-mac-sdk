@@ -4,9 +4,10 @@
 //
 //  Copyright (c) 2026 Soneso. All rights reserved.
 //
-//  Note: register() and authenticate() are NOT exercised end-to-end here.
-//  They require a live AuthenticationServices session (biometric prompt /
-//  system UI) that cannot be driven from a unit test. Live ASAuthorization
+//  Note: register() and authenticate() run here against a recording
+//  controller that shows no UI. A successful authorization needs a live
+//  AuthenticationServices session (biometric prompt / system UI), because
+//  `ASAuthorization` cannot be constructed in a test. Live ASAuthorization
 //  paths are validated manually on device / simulator and via the integration
 //  smoke tests under the smartaccount integration test tree.
 //
@@ -201,104 +202,235 @@ final class AppleWebAuthnProviderTests: XCTestCase {
     }
 
     // ========================================================================
-    // Active Delegate Lifecycle
+    // Request Lifecycle (recording controller, no UI, test-fired timeout)
     // ========================================================================
 
-    func test_active_delegate_cleared_after_success() throws {
-        let provider = try AppleWebAuthnProvider(rpId: "example.com", rpName: "My Wallet")
-        // The provider exposes its active-delegate slot through an internal
-        // accessor; verify it starts empty and is cleared after the public
-        // helpers manipulate it. Direct simulation of the delegate-success
-        // callback uses the same `clearActiveDelegate` path the real
-        // continuation closure invokes.
-        XCTAssertNil(provider.currentActiveDelegate())
-    }
-
-    func test_active_delegate_cleared_after_error() throws {
-        let provider = try AppleWebAuthnProvider(rpId: "example.com", rpName: "My Wallet")
-        // The fast-path `mapAuthorizationError` does not modify the delegate
-        // slot; the production `register` / `authenticate` flow clears the
-        // slot inside the error closure. Verify the slot remains empty when
-        // no flow has been started.
-        XCTAssertNil(provider.currentActiveDelegate())
-    }
-
-    func test_active_delegate_cleared_after_timeout() async throws {
-        // Use a 1 ms timeout so the watchdog branch runs deterministically.
-        // On hosts without Associated Domains entitlement the system can
-        // also surface ASAuthorizationError 1004 before the watchdog fires;
-        // either outcome must leave the active-delegate slot empty.
-        let provider = try AppleWebAuthnProvider(
-            rpId: "example.com",
-            rpName: "My Wallet",
-            timeout: 1
-        )
-        do {
-            _ = try await provider.register(
-                challenge: Data(repeating: 0x01, count: 32),
-                userId: Data(repeating: 0x02, count: 16),
-                userName: "tester"
-            )
-            XCTFail("expected register() to throw")
-        } catch is WebAuthnException {
-            // Both the watchdog timeout and the system 1004 path raise a
-            // `WebAuthnException` subclass. The lifecycle invariant under
-            // test is delegate cleanup, not the message body.
+    private func makeProvider(
+        log: ControllerLog,
+        errorsOnPerform: [ASAuthorizationError.Code] = []
+    ) throws -> AppleWebAuthnProvider {
+        let provider = try AppleWebAuthnProvider(rpId: "example.com", rpName: "My Wallet", timeout: 30_000)
+        provider.makeAuthorizationController = {
+            RecordingAuthorizationController(request: $0, log: log, errorsOnPerform: errorsOnPerform)
         }
-        // Drain any main-queue work the system may still have queued so the
-        // delegate cleanup closure has a chance to run before the assertion.
-        try await Task.sleep(nanoseconds: 200_000_000)
-        let final = provider.currentActiveDelegate()
-        XCTAssertNil(
-            final,
-            "expected delegate to be cleared after timeout, was \(String(describing: final))"
-        )
-    }
-
-    // ========================================================================
-    // Timeout Branch
-    // ========================================================================
-
-    func test_register_timeout_throws_registration_failed_with_timeout_message() async throws {
-        let provider = try AppleWebAuthnProvider(
-            rpId: "example.com",
-            rpName: "My Wallet",
-            timeout: 1
-        )
-        do {
-            _ = try await provider.register(
-                challenge: Data(repeating: 0x03, count: 32),
-                userId: Data(repeating: 0x04, count: 16),
-                userName: "timeout-test"
-            )
-            XCTFail("expected register() to throw a RegistrationFailed")
-        } catch let error as WebAuthnException.RegistrationFailed {
-            // Either the watchdog wins (timeout-flavored message) or the
-            // system surfaces ASAuthorizationError 1004 first when the host
-            // process lacks the Associated Domains entitlement. Both are
-            // valid `RegistrationFailed` outcomes — the test asserts the
-            // exception type and code, not the message content.
-            XCTAssertEqual(error.code, .webAuthnRegistrationFailed)
+        provider.armTimeout = { _, fire in
+            log.armedTimeouts.yield(fire)
+            return Task {}
         }
+        return provider
     }
 
-    func test_authenticate_timeout_throws_authentication_failed_with_timeout_message() async throws {
-        let provider = try AppleWebAuthnProvider(
-            rpId: "example.com",
-            rpName: "My Wallet",
-            timeout: 1
+    func test_register_timeout_after_presentation_dismisses_sheet() async throws {
+        let log = await ControllerLog()
+        let provider = try makeProvider(log: log)
+        let task = Task { try await registerTester(provider) }
+        await fulfillment(of: [log.presented], timeout: 5)
+        await log.nextTimeout()()
+
+        let error = await failure(of: task)
+        XCTAssertTrue(error is WebAuthnException.RegistrationFailed, "\(String(describing: error))")
+        XCTAssertEqual(
+            (error as? WebAuthnException)?.message,
+            "WebAuthn registration failed: WebAuthn operation timed out after 30000ms"
         )
-        do {
-            _ = try await provider.authenticate(
-                challenge: Data(repeating: 0x05, count: 32),
-                allowCredentials: nil
-            )
-            XCTFail("expected authenticate() to throw an AuthenticationFailed")
-        } catch let error as WebAuthnException.AuthenticationFailed {
-            // Same caveat as the register variant: either the watchdog or
-            // the system error wins depending on the host environment. Both
-            // are valid `AuthenticationFailed` outcomes.
-            XCTAssertEqual(error.code, .webAuthnAuthenticationFailed)
+        await log.assertEnded(performed: 1, cancelled: 1, delivered: 1)
+    }
+
+    func test_authenticate_timeout_after_presentation_dismisses_sheet() async throws {
+        let log = await ControllerLog()
+        let provider = try makeProvider(log: log)
+        let task = Task {
+            try await provider.authenticate(challenge: Data(repeating: 0x05, count: 32), allowCredentials: nil)
+        }
+        await fulfillment(of: [log.presented], timeout: 5)
+        await log.nextTimeout()()
+
+        let error = await failure(of: task)
+        XCTAssertTrue(error is WebAuthnException.AuthenticationFailed, "\(String(describing: error))")
+        XCTAssertEqual(
+            (error as? WebAuthnException)?.message,
+            "WebAuthn authentication failed: WebAuthn operation timed out after 30000ms"
+        )
+        await log.assertEnded(performed: 1, cancelled: 1, delivered: 1)
+    }
+
+    func test_caller_cancellation_after_presentation_dismisses_sheet() async throws {
+        let log = await ControllerLog()
+        let provider = try makeProvider(log: log)
+        let task = Task { try await registerTester(provider) }
+        await fulfillment(of: [log.presented], timeout: 5)
+
+        task.cancel()
+        let error = await failure(of: task)
+        XCTAssertTrue(error is CancellationError, "\(String(describing: error))")
+        await log.assertEnded(performed: 1, cancelled: 1, delivered: 1)
+    }
+
+    func test_caller_cancellation_before_continuation_shows_no_sheet() async throws {
+        let log = await ControllerLog()
+        let provider = try makeProvider(log: log)
+        let task = Task {
+            _ = withUnsafeCurrentTask { $0?.cancel() }
+            return try await registerTester(provider)
+        }
+
+        let error = await failure(of: task)
+        XCTAssertTrue(error is CancellationError, "\(String(describing: error))")
+        await log.assertEnded(performed: 0, cancelled: 0, delivered: 0)
+    }
+
+    func test_timeout_before_presentation_shows_no_sheet() async throws {
+        let log = await ControllerLog()
+        let provider = try makeProvider(log: log)
+        // Hold the main queue so the presentation block runs only after the
+        // timeout has ended the request.
+        let gate = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async { _ = gate.wait(timeout: .now() + 10) }
+        let task = Task { try await registerTester(provider) }
+        await log.nextTimeout()()
+        gate.signal()
+
+        let error = await failure(of: task)
+        XCTAssertEqual(
+            (error as? WebAuthnException)?.message,
+            "WebAuthn registration failed: WebAuthn operation timed out after 30000ms"
+        )
+        await log.assertEnded(performed: 0, cancelled: 0, delivered: 0)
+    }
+
+    func test_delegate_error_before_timeout_keeps_sheet_and_ignores_later_callbacks() async throws {
+        let log = await ControllerLog()
+        // The first callback reports a failure, the second a late cancellation.
+        let provider = try makeProvider(log: log, errorsOnPerform: [.failed, .canceled])
+        let task = Task { try await registerTester(provider) }
+
+        let error = await failure(of: task)
+        XCTAssertTrue(error is WebAuthnException.RegistrationFailed, "\(String(describing: error))")
+        XCTAssertTrue(
+            (error as? WebAuthnException)?.message.hasPrefix(
+                "WebAuthn registration failed: Authenticator operation failed: "
+            ) == true,
+            "\(String(describing: error))"
+        )
+        // A timeout after the end does not dismiss the sheet.
+        await log.nextTimeout()()
+        await log.assertEnded(performed: 1, cancelled: 0, delivered: 2)
+    }
+}
+
+// ============================================================================
+// Test Doubles
+// ============================================================================
+
+@available(iOS 16.0, macOS 13.0, *)
+private func registerTester(_ provider: AppleWebAuthnProvider) async throws -> WebAuthnRegistrationResult {
+    try await provider.register(
+        challenge: Data(repeating: 0x01, count: 32),
+        userId: Data(repeating: 0x02, count: 16),
+        userName: "tester"
+    )
+}
+
+private func failure<T: Sendable>(of task: Task<T, Error>) async -> Error? {
+    if case .failure(let error) = await task.result { return error }
+    XCTFail("expected the request to throw")
+    return nil
+}
+
+/// Records what the provider does with the controllers it creates, and the
+/// timeouts it arms.
+@available(iOS 16.0, macOS 13.0, *)
+@MainActor
+private final class ControllerLog {
+    nonisolated let presented = XCTestExpectation(description: "performRequests() called")
+    nonisolated let timeouts: AsyncStream<@Sendable () -> Void>
+    nonisolated let armedTimeouts: AsyncStream<@Sendable () -> Void>.Continuation
+    var performed = 0
+    var cancelled = 0
+    var delivered = 0
+    weak var controller: ASAuthorizationController?
+    weak var delegate: (any ASAuthorizationControllerDelegate)?
+
+    init() {
+        (timeouts, armedTimeouts) = AsyncStream.makeStream(of: (@Sendable () -> Void).self)
+    }
+
+    /// Waits until the provider arms the request's timeout and returns the
+    /// closure that fires it.
+    nonisolated func nextTimeout() async -> @Sendable () -> Void {
+        var iterator = timeouts.makeAsyncIterator()
+        guard let fire = await iterator.next() else {
+            return { @Sendable in XCTFail("no timeout armed") }
+        }
+        return fire
+    }
+
+    /// Runs after the main-queue work of the request and checks the recorded
+    /// calls, the delegate callbacks delivered, and that the request released
+    /// its controller and delegate.
+    func assertEnded(
+        performed: Int,
+        cancelled: Int,
+        delivered: Int,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertEqual(self.performed, performed, "performRequests() calls", file: file, line: line)
+        XCTAssertEqual(self.cancelled, cancelled, "cancel() calls", file: file, line: line)
+        XCTAssertEqual(self.delivered, delivered, "delegate callbacks delivered", file: file, line: line)
+        XCTAssertNil(controller, "controller released", file: file, line: line)
+        XCTAssertNil(delegate, "delegate released", file: file, line: line)
+    }
+}
+
+/// Stands in for the system controller and shows no UI. `cancel()` reports
+/// `ASAuthorizationError.canceled` to the delegate before it returns, as the
+/// system may. The provider calls it on the main queue only.
+@available(iOS 16.0, macOS 13.0, *)
+private final class RecordingAuthorizationController: ASAuthorizationController {
+    private let log: ControllerLog
+    private let errorsOnPerform: [ASAuthorizationError.Code]
+
+    init(request: ASAuthorizationRequest, log: ControllerLog, errorsOnPerform: [ASAuthorizationError.Code]) {
+        self.log = log
+        self.errorsOnPerform = errorsOnPerform
+        super.init(authorizationRequests: [request])
+    }
+
+    override func performRequests() {
+        nonisolated(unsafe) let controller = self
+        MainActor.assumeIsolated { controller.recordPerform() }
+    }
+
+    override func cancel() {
+        nonisolated(unsafe) let controller = self
+        MainActor.assumeIsolated { controller.recordCancel() }
+    }
+
+    @MainActor
+    private func recordPerform() {
+        log.performed += 1
+        log.controller = self
+        // Holds the delegate across all callbacks, so a callback after the
+        // request has ended still reaches it.
+        let recipient = autoreleasepool { delegate }
+        log.delegate = recipient
+        log.presented.fulfill()
+        for code in errorsOnPerform { report(code, to: recipient) }
+    }
+
+    @MainActor
+    private func recordCancel() {
+        log.cancelled += 1
+        report(.canceled, to: autoreleasepool { delegate })
+    }
+
+    @MainActor
+    private func report(_ code: ASAuthorizationError.Code, to recipient: (any ASAuthorizationControllerDelegate)?) {
+        guard let recipient else { return }
+        log.delivered += 1
+        autoreleasepool {
+            recipient.authorizationController?(controller: self, didCompleteWithError: ASAuthorizationError(code))
         }
     }
 }
