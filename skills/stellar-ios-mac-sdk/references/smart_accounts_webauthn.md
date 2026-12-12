@@ -93,7 +93,7 @@ public protocol WebAuthnProvider: Sendable {
 }
 ```
 
-`Sendable` is required — the protocol crosses actor/task boundaries inside the transaction pipeline. Both methods are `async throws`. Thrown errors are `WebAuthnException` subclasses (`RegistrationFailed`, `AuthenticationFailed`, `NotSupported`, `Cancelled`).
+`Sendable` is required — the protocol crosses actor/task boundaries inside the transaction pipeline. Both methods are `async throws`. Thrown errors are `WebAuthnException` subclasses (`RegistrationFailed`, `AuthenticationFailed`, `NotSupported`, `Cancelled`). With `AppleWebAuthnProvider`, canceling the caller's task throws `CancellationError`, not a `WebAuthnException` subclass.
 
 ```swift
 // WRONG: provider.register(challenge: "challenge-string", ...)  — challenge is Data, not String
