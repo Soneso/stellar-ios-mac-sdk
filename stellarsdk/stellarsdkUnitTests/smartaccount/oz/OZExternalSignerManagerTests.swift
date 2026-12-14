@@ -692,6 +692,99 @@ final class OZExternalSignerManagerTests: XCTestCase {
                        "removeAll() must clear the Ed25519 signer from ed25519Signers")
     }
 
+    private struct CancelledCallOutcome: Sendable {
+        let cancelledOnEntry: Bool
+        let error: Error?
+    }
+
+    private func runInAlreadyCancelledChild(
+        _ operation: @escaping @Sendable () async throws -> Void
+    ) async -> CancelledCallOutcome {
+        await withTaskGroup(of: CancelledCallOutcome.self, returning: CancelledCallOutcome.self) { group in
+            group.cancelAll()
+            group.addTask {
+                let cancelledOnEntry = Task.isCancelled
+                do {
+                    try await operation()
+                    return CancelledCallOutcome(cancelledOnEntry: cancelledOnEntry, error: nil)
+                } catch {
+                    return CancelledCallOutcome(cancelledOnEntry: cancelledOnEntry, error: error)
+                }
+            }
+            return await group.next() ?? CancelledCallOutcome(cancelledOnEntry: false, error: nil)
+        }
+    }
+
+    func test_remove_whenCallerAlreadyCancelled_clearsKeypairAndReportsCancellation() async throws {
+        let manager = makeManager()
+        let kp = try newKeypair()
+        let secret = try XCTUnwrap(kp.secretSeed)
+        let address = try await manager.addFromSecret(secretKey: secret)
+
+        let canSignBefore = await manager.canSignFor(address: address)
+        XCTAssertTrue(canSignBefore)
+
+        let outcome = await runInAlreadyCancelledChild {
+            try await manager.remove(address: address)
+        }
+
+        XCTAssertTrue(outcome.cancelledOnEntry, "child task must already be cancelled when remove(address:) starts")
+        XCTAssertTrue(
+            outcome.error is CancellationError,
+            "cancelled remove(address:) must report CancellationError, got: \(String(describing: outcome.error))"
+        )
+        XCTAssertFalse(Task.isCancelled, "parent task must remain active")
+
+        let canSignAfter = await manager.canSignFor(address: address)
+        let allAfter = await manager.getAll()
+        let hasSignersAfter = await manager.hasSigners()
+        XCTAssertFalse(canSignAfter, "remove(address:) must clear keypair signing material when cancelled")
+        XCTAssertTrue(allAfter.isEmpty, "getAll() must be empty after cancelled remove(address:)")
+        XCTAssertFalse(hasSignersAfter, "hasSigners() must be false after cancelled remove(address:)")
+    }
+
+    func test_removeAll_whenCallerAlreadyCancelled_clearsKeypairAndEd25519AndReportsCancellation() async throws {
+        let manager = makeManager()
+        let kp = try newKeypair()
+        let secret = try XCTUnwrap(kp.secretSeed)
+        let address = try await manager.addFromSecret(secretKey: secret)
+        let publicKey = try await manager.addEd25519FromRawKey(
+            secretKeyBytes: ed25519SecretBytes,
+            verifierAddress: ed25519VerifierAlpha
+        )
+
+        let canSignBefore = await manager.canSignFor(address: address)
+        let canSignEd25519Before = await manager.canSignEd25519For(
+            verifierAddress: ed25519VerifierAlpha,
+            publicKey: publicKey
+        )
+        XCTAssertTrue(canSignBefore)
+        XCTAssertTrue(canSignEd25519Before)
+
+        let outcome = await runInAlreadyCancelledChild {
+            try await manager.removeAll()
+        }
+
+        XCTAssertTrue(outcome.cancelledOnEntry, "child task must already be cancelled when removeAll() starts")
+        XCTAssertTrue(
+            outcome.error is CancellationError,
+            "cancelled removeAll() must report CancellationError, got: \(String(describing: outcome.error))"
+        )
+        XCTAssertFalse(Task.isCancelled, "parent task must remain active")
+
+        let canSignAfter = await manager.canSignFor(address: address)
+        let allAfter = await manager.getAll()
+        let hasSignersAfter = await manager.hasSigners()
+        let canSignEd25519After = await manager.canSignEd25519For(
+            verifierAddress: ed25519VerifierAlpha,
+            publicKey: publicKey
+        )
+        XCTAssertFalse(canSignAfter, "removeAll() must clear keypair signing material when cancelled")
+        XCTAssertTrue(allAfter.isEmpty, "getAll() must be empty after cancelled removeAll()")
+        XCTAssertFalse(hasSignersAfter, "hasSigners() must be false after cancelled removeAll()")
+        XCTAssertFalse(canSignEd25519After, "removeAll() must clear Ed25519 signing material when cancelled")
+    }
+
     // ========================================================================
     // hasWalletAdapter
     // ========================================================================

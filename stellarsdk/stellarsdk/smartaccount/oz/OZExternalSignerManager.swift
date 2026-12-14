@@ -145,8 +145,10 @@ public struct OZExternalSignerInfo: Sendable, Codable, Equatable, Hashable {
 /// ```
 ///
 /// Public async throwing calls and `addEd25519FromRawKey` end with `CancellationError`
-/// when the caller's task is cancelled. The nonthrowing `canSignFor`, `get`, `getAll`,
-/// `hasSigners` and `canSignEd25519For` keep their return values; `removeEd25519` completes normally.
+/// when the caller's task is cancelled; `remove(address:)` and `removeAll()` still clear
+/// their in-memory signing material before throwing `CancellationError`. The nonthrowing
+/// `canSignFor`, `get`, `getAll`, `hasSigners` and `canSignEd25519For` keep their return
+/// values; `removeEd25519` completes normally.
 public actor OZExternalSignerManager {
 
     private let addressLogPrefixCount = 8
@@ -481,36 +483,47 @@ public actor OZExternalSignerManager {
     /// address that is somehow registered as both a keypair and a wallet is fully
     /// cleared.
     ///
+    /// When the caller's task is already cancelled, the in-memory keypair for
+    /// `address` is still removed before the call throws `CancellationError`;
+    /// disconnecting the external wallet adapter stops on cancellation only after
+    /// the in-memory keypair has been cleared.
+    ///
     /// - Parameter address: The G-address of the signer to remove.
-    /// - Throws: Rethrows any error raised by the adapter.
+    /// - Throws: `CancellationError` when the caller's task is cancelled (after
+    ///           clearing the in-memory keypair); otherwise rethrows any error
+    ///           raised by the adapter.
     public func remove(address: String) async throws {
-        return try await endingCancelledCallAsCancellation {
-            try await performRemove(address: address)
-        }
-    }
-
-    private func performRemove(address: String) async throws {
-
         keypairSigners.removeValue(forKey: address)
-
-        try await walletAdapter?.disconnectByAddress(address: address)
+        try Task.checkCancellation()
+        guard let adapter = walletAdapter else {
+            return
+        }
+        return try await endingCancelledCallAsCancellation {
+            try await adapter.disconnectByAddress(address: address)
+        }
     }
 
     /// Removes all signers. Clears in-memory keypair signers, in-memory Ed25519
-    /// keypairs, and disconnects all external wallets. Failures propagate to the
-    /// caller.
+    /// keypairs, and disconnects all external wallets.
+    ///
+    /// When the caller's task is already cancelled, all in-memory keypair and
+    /// Ed25519 signing material is still cleared before the call throws
+    /// `CancellationError`; disconnecting the external wallet adapter stops on
+    /// cancellation only after the in-memory material has been cleared.
+    ///
+    /// - Throws: `CancellationError` when the caller's task is cancelled (after
+    ///           clearing in-memory signing material); otherwise rethrows any
+    ///           error raised by the adapter.
     public func removeAll() async throws {
-        return try await endingCancelledCallAsCancellation {
-            try await performRemoveAll()
-        }
-    }
-
-    private func performRemoveAll() async throws {
-
         keypairSigners.removeAll()
         ed25519Signers.removeAll()
-
-        try await walletAdapter?.disconnect()
+        try Task.checkCancellation()
+        guard let adapter = walletAdapter else {
+            return
+        }
+        return try await endingCancelledCallAsCancellation {
+            try await adapter.disconnect()
+        }
     }
 
     /// Drops in-memory keypair and Ed25519 signing secrets only. Unlike
