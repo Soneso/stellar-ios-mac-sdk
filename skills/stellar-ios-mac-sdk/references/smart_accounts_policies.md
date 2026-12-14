@@ -1255,8 +1255,8 @@ Without the callback, automatic resolution picks one rule for each invocation co
 
 - It leaves out a rule whose `validUntil` lies before the latest ledger. `listContextRules()` still returns such a rule. A call that names it through the callback fails in the contract with 3002 (`UnvalidatedContext`).
 - When exactly one rule for the context remains, it uses that rule, whatever its signers.
-- With several rules for the context, two steps compare the rules with the signers that sign. The first step looks for a rule whose signers are exactly those signers. The second looks for a rule without policies whose signers are all among them. The first step that leaves exactly one rule decides.
-- A Default rule matches any operation. Each step leaves out the Default rules when a specific rule qualifies in the same step. A later step can still choose a Default rule.
+- With several rules for the context, three steps compare the rules with the signers that sign. The first step looks for a rule whose signers are exactly those signers. The second looks for a rule without policies whose signers are all among them. The first of these two steps that leaves exactly one rule decides. When the second step finds no rule and at least one signer signs, the third takes the one rule with policies whose signers include every signer that signs. Its policies decide on chain whether those signers suffice.
+- A Default rule matches any operation. The first two steps leave out the Default rules when a specific rule qualifies in the same step. A later step can still choose a Default rule.
 
 ```swift
 // Force every auth entry to use rule 2
