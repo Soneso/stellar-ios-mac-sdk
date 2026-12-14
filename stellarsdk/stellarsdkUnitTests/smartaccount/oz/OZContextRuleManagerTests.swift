@@ -1603,13 +1603,16 @@ final class OZContextRuleManagerTests: XCTestCase {
     // resolveContextRuleIdsForEntry: no tier decides
     // ========================================================================
 
-    /// No tier decides when the selected signers are only a subset of a rule's signers.
+    /// No tier decides for a rule without policies whose signers include every
+    /// selected signer and more: tier 3 matches only rules with policies.
     ///
     /// Setup: two Default candidates, selected [A, B].
-    /// - ruleBig: signers [A, B, C], no policies. It is no exact match, and signer C is
-    ///   not selected, so the rule-subset tier does not match it.
-    /// - ruleOther: signers [A] plus a policy, which keeps it out of the rule-subset tier.
-    func test_resolveContextRuleIds_selectedSubsetOfRuleSigners_multipleCandidates_throwsAndAsksForRuleIds() async throws {
+    /// - ruleBig: signers [A, B, C], no policies. It is no exact match, signer C
+    ///   is not selected, so the rule-subset tier does not match it, and tier 3
+    ///   skips it for its missing policies.
+    /// - ruleOther: signers [A] plus a policy, which keeps it out of the
+    ///   rule-subset tier; it lacks signer B, so tier 3 does not match it.
+    func test_resolveContextRuleIds_selectedSubsetOfRuleWithoutPolicies_throwsAndAsksForRuleIds() async throws {
         let signerA = try OZDelegatedSigner(address: validAccountAddress)
         let signerB = try OZDelegatedSigner(address: "GBGWONUYEPTSADFMLRQSPRAPTWMGX5PMQXXHGSBVRF2KLUNVZT57SLVW")
         let signerC = try OZDelegatedSigner(address: "GB33CUURS5XLLECMLSE2EMMDJBMZSVF27BW6PLS53OFTJMP46CZH3CVG")
@@ -1832,6 +1835,7 @@ final class OZContextRuleManagerTests: XCTestCase {
 
     /// Tier 1 has no match and tier 2 ties between two contract-specific rules:
     /// resolution throws and lists every candidate, the Default rule included.
+    /// The Default rule would qualify for tier 3, which does not run after a tier 2 tie.
     func test_resolveContextRuleIds_ruleSubsetTie_throwsAndAsksForRuleIds() async throws {
         let signerA = try OZDelegatedSigner(address: validAccountAddress)
         let signerB = try OZDelegatedSigner(address: "GBGWONUYEPTSADFMLRQSPRAPTWMGX5PMQXXHGSBVRF2KLUNVZT57SLVW")
@@ -2040,6 +2044,320 @@ final class OZContextRuleManagerTests: XCTestCase {
             latestLedger: nil
         )
         XCTAssertEqual([UInt32(1)], ids)
+    }
+
+    // ========================================================================
+    // resolveContextRuleIdsForEntry: tier 3
+    // ========================================================================
+
+    /// Tier 3 picks the only rule with policies whose signers include every selected signer, for a selection of one signer and for a selection of two.
+    func test_resolveContextRuleIds_selectedSignersSubsetOfPolicyRule_picksThatRule() async throws {
+        let signerA = try OZDelegatedSigner(address: validAccountAddress)
+        let signerB = try OZDelegatedSigner(address: "GBGWONUYEPTSADFMLRQSPRAPTWMGX5PMQXXHGSBVRF2KLUNVZT57SLVW")
+        let signerC = try OZDelegatedSigner(address: "GB33CUURS5XLLECMLSE2EMMDJBMZSVF27BW6PLS53OFTJMP46CZH3CVG")
+        let signerD = try OZDelegatedSigner(address: try Data(repeating: 0x0D, count: 32).encodeEd25519PublicKey())
+
+        let defaultRule = OZParsedContextRule(
+            id: 0,
+            contextType: .defaultRule,
+            name: "DefaultRule",
+            signers: [signerD],
+            signerIds: [0],
+            policies: [],
+            policyIds: [],
+            validUntil: nil
+        )
+        let policyRule = OZParsedContextRule(
+            id: 1,
+            contextType: .callContract(contractAddress: validContractAddress),
+            name: "PolicyRule",
+            signers: [signerA, signerB, signerC],
+            signerIds: [0, 1, 2],
+            policies: [validContractAddress],
+            policyIds: [0],
+            validUntil: nil
+        )
+
+        let entry = try OZPipelineFixtures.addressCredentialsAuthEntry(
+            contractAddress: validContractAddress,
+            targetContract: validContractAddress,
+            targetFn: "noop"
+        )
+        let (_, manager) = try connectedKit()
+        let twoSignerIds = try await manager.resolveContextRuleIdsForEntry(
+            entry: entry,
+            signers: [signerB, signerC],
+            contextRules: [defaultRule, policyRule],
+            latestLedger: nil
+        )
+        XCTAssertEqual([UInt32(1)], twoSignerIds)
+
+        let oneSignerIds = try await manager.resolveContextRuleIdsForEntry(
+            entry: entry,
+            signers: [signerB],
+            contextRules: [defaultRule, policyRule],
+            latestLedger: nil
+        )
+        XCTAssertEqual([UInt32(1)], oneSignerIds)
+    }
+
+    /// Tier 3 does not run without selected signers: resolution throws and lists every candidate.
+    func test_resolveContextRuleIds_noSelectedSigners_skipsTier3AndThrows() async throws {
+        let signerA = try OZDelegatedSigner(address: validAccountAddress)
+        let signerB = try OZDelegatedSigner(address: "GBGWONUYEPTSADFMLRQSPRAPTWMGX5PMQXXHGSBVRF2KLUNVZT57SLVW")
+        let signerC = try OZDelegatedSigner(address: "GB33CUURS5XLLECMLSE2EMMDJBMZSVF27BW6PLS53OFTJMP46CZH3CVG")
+        let signerD = try OZDelegatedSigner(address: try Data(repeating: 0x0D, count: 32).encodeEd25519PublicKey())
+
+        let defaultRule = OZParsedContextRule(
+            id: 0,
+            contextType: .defaultRule,
+            name: "DefaultRule",
+            signers: [signerD],
+            signerIds: [0],
+            policies: [],
+            policyIds: [],
+            validUntil: nil
+        )
+        let policyRule = OZParsedContextRule(
+            id: 1,
+            contextType: .callContract(contractAddress: validContractAddress),
+            name: "PolicyRule",
+            signers: [signerA, signerB, signerC],
+            signerIds: [0, 1, 2],
+            policies: [validContractAddress],
+            policyIds: [0],
+            validUntil: nil
+        )
+
+        let entry = try OZPipelineFixtures.addressCredentialsAuthEntry(
+            contractAddress: validContractAddress,
+            targetContract: validContractAddress,
+            targetFn: "noop"
+        )
+        let (_, manager) = try connectedKit()
+        do {
+            _ = try await manager.resolveContextRuleIdsForEntry(
+                entry: entry,
+                signers: [],
+                contextRules: [defaultRule, policyRule],
+                latestLedger: nil
+            )
+            XCTFail("expected SmartAccountValidationException.InvalidInput")
+        } catch let error as SmartAccountValidationException.InvalidInput {
+            let expected = "Invalid input for contextRuleIds: Unable to resolve a unique context rule for "
+                + "\(OZContextRuleType.callContract(contractAddress: validContractAddress)). "
+                + "Pass the rule IDs through resolveContextRuleIds. Matched 2 rules: 0, 1."
+            XCTAssertEqual(error.message, expected)
+        }
+    }
+
+    /// Each context of a nested entry resolves on its own: the root call by tier 2, the sub-invocation by tier 3, which picks the Default rule as its only match.
+    func test_resolveContextRuleIds_nestedEntry_resolvesEachContextInItsOwnTier() async throws {
+        let signerA = try OZDelegatedSigner(address: validAccountAddress)
+        let signerB = try OZDelegatedSigner(address: "GBGWONUYEPTSADFMLRQSPRAPTWMGX5PMQXXHGSBVRF2KLUNVZT57SLVW")
+        let signerC = try OZDelegatedSigner(address: "GB33CUURS5XLLECMLSE2EMMDJBMZSVF27BW6PLS53OFTJMP46CZH3CVG")
+        let contractY = try generateContractAddress(seed: 9)
+        let contractZ = try generateContractAddress(seed: 10)
+
+        let mainInvokeArgs = InvokeContractArgsXDR(
+            contractAddress: try SCAddressXDR(contractId: contractY),
+            functionName: "main_fn",
+            args: []
+        )
+        let subInvokeArgs = InvokeContractArgsXDR(
+            contractAddress: try SCAddressXDR(contractId: validContractAddress),
+            functionName: "sub_fn",
+            args: []
+        )
+        let subInvocation = SorobanAuthorizedInvocationXDR(
+            function: .contractFn(subInvokeArgs),
+            subInvocations: []
+        )
+        let rootInvocation = SorobanAuthorizedInvocationXDR(
+            function: .contractFn(mainInvokeArgs),
+            subInvocations: [subInvocation]
+        )
+        let credentials = SorobanAddressCredentialsXDR(
+            address: try SCAddressXDR(contractId: validContractAddress),
+            nonce: 0,
+            signatureExpirationLedger: 0,
+            signature: .void
+        )
+        let entry = SorobanAuthorizationEntryXDR(
+            credentials: .address(credentials),
+            rootInvocation: rootInvocation
+        )
+
+        let defaultRule = OZParsedContextRule(
+            id: 0,
+            contextType: .defaultRule,
+            name: "DefaultRule",
+            signers: [signerA, signerB, signerC],
+            signerIds: [0, 1, 2],
+            policies: [validContractAddress],
+            policyIds: [0],
+            validUntil: nil
+        )
+        let subPolicyRule = OZParsedContextRule(
+            id: 1,
+            contextType: .callContract(contractAddress: validContractAddress),
+            name: "SubPolicyRule",
+            signers: [signerA],
+            signerIds: [0],
+            policies: [validContractAddress],
+            policyIds: [0],
+            validUntil: nil
+        )
+        let rootRule = OZParsedContextRule(
+            id: 2,
+            contextType: .callContract(contractAddress: contractY),
+            name: "RootRule",
+            signers: [signerB],
+            signerIds: [0],
+            policies: [],
+            policyIds: [],
+            validUntil: nil
+        )
+        let unrelatedRule = OZParsedContextRule(
+            id: 3,
+            contextType: .callContract(contractAddress: contractZ),
+            name: "UnrelatedRule",
+            signers: [signerA, signerB],
+            signerIds: [0, 1],
+            policies: [validContractAddress],
+            policyIds: [0],
+            validUntil: nil
+        )
+
+        let (_, manager) = try connectedKit()
+        let ids = try await manager.resolveContextRuleIdsForEntry(
+            entry: entry,
+            signers: [signerA, signerB],
+            contextRules: [defaultRule, subPolicyRule, rootRule, unrelatedRule],
+            latestLedger: nil
+        )
+        XCTAssertEqual([UInt32(2), UInt32(0)], ids)
+    }
+
+    /// Tier 3 sees only the rules the expiry filter keeps: a rule whose validUntil lies before the latest ledger is no candidate, a rule valid until the latest ledger is, and without a latest ledger no rule is dropped.
+    func test_resolveContextRuleIds_tier3_seesOnlyRulesTheExpiryFilterKeeps() async throws {
+        let signerA = try OZDelegatedSigner(address: validAccountAddress)
+        let signerB = try OZDelegatedSigner(address: "GBGWONUYEPTSADFMLRQSPRAPTWMGX5PMQXXHGSBVRF2KLUNVZT57SLVW")
+        let signerC = try OZDelegatedSigner(address: "GB33CUURS5XLLECMLSE2EMMDJBMZSVF27BW6PLS53OFTJMP46CZH3CVG")
+        let signerD = try OZDelegatedSigner(address: try Data(repeating: 0x0D, count: 32).encodeEd25519PublicKey())
+        let policyQ = try generateContractAddress(seed: 7)
+
+        let expiringRule = OZParsedContextRule(
+            id: 1,
+            contextType: .callContract(contractAddress: validContractAddress),
+            name: "ExpiringRule",
+            signers: [signerA, signerB, signerC],
+            signerIds: [0, 1, 2],
+            policies: [validContractAddress],
+            policyIds: [0],
+            validUntil: 100
+        )
+        let permanentRule = OZParsedContextRule(
+            id: 2,
+            contextType: .callContract(contractAddress: validContractAddress),
+            name: "PermanentRule",
+            signers: [signerA, signerB, signerC],
+            signerIds: [0, 1, 2],
+            policies: [policyQ],
+            policyIds: [0],
+            validUntil: nil
+        )
+        let unrelatedSignerRule = OZParsedContextRule(
+            id: 3,
+            contextType: .callContract(contractAddress: validContractAddress),
+            name: "UnrelatedSignerRule",
+            signers: [signerD],
+            signerIds: [0],
+            policies: [],
+            policyIds: [],
+            validUntil: nil
+        )
+        let rules = [expiringRule, permanentRule, unrelatedSignerRule]
+
+        let entry = try OZPipelineFixtures.addressCredentialsAuthEntry(
+            contractAddress: validContractAddress,
+            targetContract: validContractAddress,
+            targetFn: "noop"
+        )
+        let (_, manager) = try connectedKit()
+        let idsAfterExpiry = try await manager.resolveContextRuleIdsForEntry(
+            entry: entry,
+            signers: [signerA, signerB],
+            contextRules: rules,
+            latestLedger: 101
+        )
+        XCTAssertEqual([UInt32(2)], idsAfterExpiry)
+
+        for latestLedger: UInt32? in [100, nil] {
+            do {
+                _ = try await manager.resolveContextRuleIdsForEntry(
+                    entry: entry,
+                    signers: [signerA, signerB],
+                    contextRules: rules,
+                    latestLedger: latestLedger
+                )
+                XCTFail("expected SmartAccountValidationException.InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                let expected = "Invalid input for contextRuleIds: Unable to resolve a unique context rule for "
+                    + "\(OZContextRuleType.callContract(contractAddress: validContractAddress)). "
+                    + "Pass the rule IDs through resolveContextRuleIds. Matched 3 rules: 1, 2, 3."
+                XCTAssertEqual(error.message, expected)
+            }
+        }
+    }
+
+    /// A Default and a specific rule that both match tier 3 throw: tier 3 does not prefer the specific rule.
+    func test_resolveContextRuleIds_defaultAndSpecificRuleMatchTier3_throwsListingBothIds() async throws {
+        let signerA = try OZDelegatedSigner(address: validAccountAddress)
+        let signerB = try OZDelegatedSigner(address: "GBGWONUYEPTSADFMLRQSPRAPTWMGX5PMQXXHGSBVRF2KLUNVZT57SLVW")
+        let signerC = try OZDelegatedSigner(address: "GB33CUURS5XLLECMLSE2EMMDJBMZSVF27BW6PLS53OFTJMP46CZH3CVG")
+
+        let defaultRule = OZParsedContextRule(
+            id: 11,
+            contextType: .defaultRule,
+            name: "DefaultRule",
+            signers: [signerA, signerB, signerC],
+            signerIds: [0, 1, 2],
+            policies: [validContractAddress],
+            policyIds: [0],
+            validUntil: nil
+        )
+        let specificRule = OZParsedContextRule(
+            id: 12,
+            contextType: .callContract(contractAddress: validContractAddress),
+            name: "SpecificRule",
+            signers: [signerA, signerB, signerC],
+            signerIds: [0, 1, 2],
+            policies: [validContractAddress],
+            policyIds: [0],
+            validUntil: nil
+        )
+
+        let entry = try OZPipelineFixtures.addressCredentialsAuthEntry(
+            contractAddress: validContractAddress,
+            targetContract: validContractAddress,
+            targetFn: "noop"
+        )
+        let (_, manager) = try connectedKit()
+        do {
+            _ = try await manager.resolveContextRuleIdsForEntry(
+                entry: entry,
+                signers: [signerA, signerB],
+                contextRules: [defaultRule, specificRule],
+                latestLedger: nil
+            )
+            XCTFail("expected SmartAccountValidationException.InvalidInput")
+        } catch let error as SmartAccountValidationException.InvalidInput {
+            let expected = "Invalid input for contextRuleIds: Unable to resolve a unique context rule for "
+                + "\(OZContextRuleType.callContract(contractAddress: validContractAddress)). "
+                + "Pass the rule IDs through resolveContextRuleIds. Matched 2 rules: 11, 12."
+            XCTAssertEqual(error.message, expected)
+        }
     }
 
     // ========================================================================

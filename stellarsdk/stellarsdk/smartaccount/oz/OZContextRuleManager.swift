@@ -360,14 +360,21 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     /// 4. **Tier 2**, rule signers subset of selected with no policies: every
     ///    rule signer must appear in `signers`, and the rule must have no
     ///    installed policies.
-    /// 5. Within a tier, when its matches hold a rule whose context type is not
+    /// 5. In tiers 1 and 2, when the matches hold a rule whose context type is not
     ///    ``OZContextRuleType/defaultRule``, the Default rules are dropped from
     ///    that tier's matches. A rule for the exact context is preferred over a
     ///    Default rule that matches equally, so the policies of the specific
     ///    rule are checked.
-    /// 6. The first tier with exactly one remaining match decides. The
-    ///    preference holds per tier: when the specific rules of tier 1 tie,
-    ///    tier 2 can still choose a Default rule.
+    /// 6. Tier 1 decides when exactly one match remains, tier 2 when tier 1 does
+    ///    not decide and exactly one match remains. The preference holds per
+    ///    tier: when the specific rules of tier 1 tie, tier 2 can still choose a
+    ///    Default rule. Two or more remaining tier 2 matches throw.
+    /// 7. **Tier 3**, when tier 2 has no match and `signers` is not empty: the
+    ///    candidates that have at least one policy and whose signers include
+    ///    every selected signer. Exactly one such rule decides, whatever its
+    ///    context type; several, a specific and a Default rule included, throw.
+    ///    The chosen rule's policies decide on chain whether the selected
+    ///    signers suffice.
     ///
     /// With `latestLedger`, a rule whose `validUntil` lies before that ledger is
     /// dropped before the choice. A rule whose `validUntil` equals the latest
@@ -424,9 +431,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
             // Tier 1: bidirectional exact match between selected signers and rule signers.
             let exactSignerMatches = preferSpecificRules(candidates.filter { rule in
                 if rule.signers.count != signers.count { return false }
-                let allSelectedInRule = signers.allSatisfy { selected in
-                    rule.signers.contains { OZSmartAccountBuilders.signersEqual($0, selected) }
-                }
+                let allSelectedInRule = everySelectedInRule(rule, signers: signers)
                 let allRuleInSelected = rule.signers.allSatisfy { ruleSigner in
                     signers.contains { OZSmartAccountBuilders.signersEqual(ruleSigner, $0) }
                 }
@@ -447,6 +452,18 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
             if signerSubsetMatches.count == 1 {
                 result.append(signerSubsetMatches[0].id)
                 continue
+            }
+
+            // Tier 3: the rule has policies and its signers include every selected signer. A tie in
+            // tier 2 skips it, and so does an empty selection, which every rule would include.
+            if signerSubsetMatches.isEmpty && !signers.isEmpty {
+                let selectedSubsetPolicyMatches = candidates.filter { rule in
+                    !rule.policies.isEmpty && everySelectedInRule(rule, signers: signers)
+                }
+                if selectedSubsetPolicyMatches.count == 1 {
+                    result.append(selectedSubsetPolicyMatches[0].id)
+                    continue
+                }
             }
 
             if candidates.isEmpty {
@@ -580,15 +597,26 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         return address
     }
 
-    /// Drops the Default rules from `matches`, the matches of one tier, when they hold
-    /// a rule for the exact context.
+    /// Drops the Default rules from `matches`, the matches of tier 1 or tier 2,
+    /// when they hold a rule for the exact context.
     ///
-    /// Within a tier a rule for the exact context is preferred over a Default rule that
-    /// matches equally, so the policies of the specific rule are checked. A later tier
-    /// can still choose a Default rule.
+    /// Within such a tier a rule for the exact context is preferred over a Default
+    /// rule that matches equally, so the policies of the specific rule are
+    /// checked. A later tier can still choose a Default rule. Tier 3 has no such
+    /// preference.
     private func preferSpecificRules(_ matches: [OZParsedContextRule]) -> [OZParsedContextRule] {
         let specific = matches.filter { $0.contextType != .defaultRule }
         return specific.isEmpty ? matches : specific
+    }
+
+    /// Whether every signer in `signers` is one of the signers of `rule`; tiers 1 and 3 check it.
+    private func everySelectedInRule(
+        _ rule: OZParsedContextRule,
+        signers: [any OZSmartAccountSigner]
+    ) -> Bool {
+        signers.allSatisfy { selected in
+            rule.signers.contains { OZSmartAccountBuilders.signersEqual($0, selected) }
+        }
     }
 
     /// Returns `true` when the rule's context type matches the required
