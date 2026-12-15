@@ -43,22 +43,11 @@ internal struct OZAssertionVerification {
             )
         }
         let challenge = try OZWalletOperations.secureRandomData(count: 32)
-        // A preceding read can cancel the caller before this prompt.
-        try Task.checkCancellation()
-        let result: WebAuthnAuthenticationResult
-        do {
-            result = try await provider.authenticate(
-                challenge: challenge,
-                allowCredentials: credentialId.map { [WebAuthnAllowCredential(id: $0, transports: transports)] }
-            )
-        } catch let error as WebAuthnException {
-            throw error
-        } catch {
-            throw WebAuthnException.authenticationFailed(
-                reason: SmartAccountException.messageOf(error) ?? "WebAuthn authentication failed",
-                cause: error
-            )
-        }
+        let result = try await promptPasskey(
+            provider,
+            challenge: challenge,
+            allowCredentials: credentialId.map { [WebAuthnAllowCredential(id: $0, transports: transports)] }
+        )
         if let credentialId, result.credentialId != credentialId {
             throw SmartAccountValidationException.invalidInput(
                 field: "credentialId",
@@ -81,11 +70,7 @@ internal struct OZAssertionVerification {
     ///   signature that is not strict DER; ``SmartAccountTransactionException/SimulationFailed``
     ///   for a failed simulation or request.
     func verify(_ assertion: OZFreshAssertion, keyData: Data, contractId: String) async throws {
-        let signature = try OZWebAuthnSignature(
-            authenticatorData: assertion.result.authenticatorData,
-            clientData: assertion.result.clientDataJSON,
-            signature: try SmartAccountUtils.normalizeSignature(assertion.result.signature)
-        )
+        let signature = try OZWebAuthnSignature(assertion: assertion.result)
         let hostFunction = HostFunctionXDR.invokeContract(InvokeContractArgsXDR(
             contractAddress: try SCAddressXDR(contractId: kit.config.webauthnVerifierAddress),
             functionName: OZAssertionVerification.verifyFunction,
@@ -142,6 +127,51 @@ internal struct OZAssertionVerification {
             contractId: contractId,
             credentialId: assertion.credentialId,
             details: "the WebAuthn verifier refused the passkey assertion: \(detail)"
+        )
+    }
+}
+
+// MARK: - Passkey prompt
+
+/// Shows the passkey prompt of `provider` over `challenge`.
+///
+/// The task is checked for cancellation right before the prompt, since a preceding read can
+/// cancel the caller. A ``WebAuthnException`` of the provider passes unchanged; any other
+/// error becomes ``WebAuthnException/AuthenticationFailed`` with the error as cause and the
+/// reason `failureReason` builds from the error's message.
+///
+/// - Throws: `CancellationError` when the task is cancelled before the prompt;
+///   ``WebAuthnException`` for a failed prompt.
+internal func promptPasskey(
+    _ provider: WebAuthnProvider,
+    challenge: Data,
+    allowCredentials: [WebAuthnAllowCredential]?,
+    failureReason: (String?) -> String = { $0 ?? "WebAuthn authentication failed" }
+) async throws -> WebAuthnAuthenticationResult {
+    try Task.checkCancellation()
+    do {
+        return try await provider.authenticate(challenge: challenge, allowCredentials: allowCredentials)
+    } catch let error as WebAuthnException {
+        throw error
+    } catch {
+        throw WebAuthnException.authenticationFailed(
+            reason: failureReason(SmartAccountException.messageOf(error)),
+            cause: error
+        )
+    }
+}
+
+extension OZWebAuthnSignature {
+
+    /// The contract signature of `assertion`, its DER signature in compact low-S form.
+    ///
+    /// - Throws: ``SmartAccountValidationException/InvalidInput`` when the signature is not
+    ///   strict DER.
+    init(assertion: WebAuthnAuthenticationResult) throws {
+        try self.init(
+            authenticatorData: assertion.authenticatorData,
+            clientData: assertion.clientDataJSON,
+            signature: try SmartAccountUtils.normalizeSignature(assertion.signature)
         )
     }
 }

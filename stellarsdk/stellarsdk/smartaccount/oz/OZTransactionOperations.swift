@@ -718,29 +718,12 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 id: credIdBytes,
                 transports: stored?.transports
             )
-            let authResult: WebAuthnAuthenticationResult
-            // Rule resolution can cancel the caller before this entry is signed.
-            try Task.checkCancellation()
-            do {
-                authResult = try await webauthnProvider.authenticate(
-                    challenge: authDigest,
-                    allowCredentials: [allowCredential]
-                )
-            } catch let error as WebAuthnException {
-                throw error
-            } catch {
-                throw WebAuthnException.authenticationFailed(
-                    reason: SmartAccountException.messageOf(error) ?? "WebAuthn authentication failed",
-                    cause: error
-                )
-            }
-
-            let compactSig = try SmartAccountUtils.normalizeSignature(authResult.signature)
-            let webAuthnSig = try OZWebAuthnSignature(
-                authenticatorData: authResult.authenticatorData,
-                clientData: authResult.clientDataJSON,
-                signature: compactSig
+            let authResult = try await promptPasskey(
+                webauthnProvider,
+                challenge: authDigest,
+                allowCredentials: [allowCredential]
             )
+            let webAuthnSig = try OZWebAuthnSignature(assertion: authResult)
 
             let signedEntry = try await OZSmartAccountAuth.signAuthEntry(
                 entry: entry,
@@ -2209,28 +2192,6 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 reason: "Failed to get min resource fee from simulation"
             )
         }
-    }
-}
-
-// MARK: - Internal exception-message helper
-
-extension SmartAccountException {
-
-    /// Returns a best-effort message description for an arbitrary error.
-    ///
-    /// Used by the operations classes when wrapping platform errors into
-    /// `SmartAccountException` subclasses; falls back to
-    /// `localizedDescription` and then to `String(describing:)`.
-    internal static func messageOf(_ error: Error?) -> String? {
-        guard let error = error else { return nil }
-        if let smartError = error as? SmartAccountException {
-            return smartError.message
-        }
-        let localized = error.localizedDescription
-        if !localized.isEmpty {
-            return localized
-        }
-        return String(describing: error)
     }
 }
 

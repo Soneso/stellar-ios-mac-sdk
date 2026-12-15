@@ -915,29 +915,16 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
                 allowCredentials = nil
             }
 
-            let authResult: WebAuthnAuthenticationResult
-            do {
-                authResult = try await webauthnProvider.authenticate(
-                    challenge: authDigest,
-                    allowCredentials: allowCredentials
-                )
-            } catch let error as WebAuthnException {
-                throw error
-            } catch {
-                throw WebAuthnException.authenticationFailed(
-                    reason: "WebAuthn authentication failed for passkey signer " +
-                        "\(signerIndex + 1)/\(selectedSigners.count): " +
-                        (SmartAccountException.messageOf(error) ?? "unknown"),
-                    cause: error
-                )
-            }
-
-            let compactSig = try SmartAccountUtils.normalizeSignature(authResult.signature)
-            let webAuthnSig = try OZWebAuthnSignature(
-                authenticatorData: authResult.authenticatorData,
-                clientData: authResult.clientDataJSON,
-                signature: compactSig
+            let authResult = try await promptPasskey(
+                webauthnProvider,
+                challenge: authDigest,
+                allowCredentials: allowCredentials,
+                failureReason: { message in
+                    "WebAuthn authentication failed for passkey signer " +
+                        "\(signerIndex + 1)/\(selectedSigners.count): " + (message ?? "unknown")
+                }
             )
+            let webAuthnSig = try OZWebAuthnSignature(assertion: authResult)
 
             let passkeySigner = try OZExternalSigner(
                 verifierAddress: kit.config.webauthnVerifierAddress,

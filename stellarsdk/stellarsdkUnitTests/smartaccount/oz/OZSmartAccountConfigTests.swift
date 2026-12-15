@@ -743,23 +743,25 @@ final class OZSmartAccountConfigTests: XCTestCase {
         XCTAssertNotEqual(upgraded.hashValue, legacy.hashValue)
     }
 
-    // MARK: - isValidWasmHashHex — invalid character in 64-char string (line 328)
+    // MARK: - accountWasmHash with a non-hex character
 
-    /// A 64-character string that is otherwise the right length but contains a
-    /// non-hex character must throw `SmartAccountConfigurationException.InvalidConfig`.
-    /// This exercises the `return false` branch inside the hex character loop
-    /// (line 328 in `OZSmartAccountConfig.swift`).
+    /// A 64-character string that contains a character other than an ASCII hex digit, such
+    /// as a fullwidth digit, must throw `SmartAccountConfigurationException.InvalidConfig`.
     func testAccountWasmHash_invalidCharInHexString_throws() {
-        let invalidHash = "a" + String(repeating: "0", count: 62) + "Z"
-        XCTAssertThrowsError(
-            try OZSmartAccountConfig(
-                rpcUrl: validRpcUrl,
-                networkPassphrase: validPassphrase,
-                accountWasmHash: invalidHash,
-                webauthnVerifierAddress: validVerifier
-            )
-        ) { error in
-            XCTAssertTrue(error is SmartAccountConfigurationException.InvalidConfig)
+        for invalidHash in ["a" + String(repeating: "0", count: 62) + "Z", String(repeating: "\u{FF10}", count: 64)] {
+            XCTAssertThrowsError(
+                try OZSmartAccountConfig(
+                    rpcUrl: validRpcUrl,
+                    networkPassphrase: validPassphrase,
+                    accountWasmHash: invalidHash,
+                    webauthnVerifierAddress: validVerifier
+                ), invalidHash
+            ) { error in
+                XCTAssertEqual(
+                    (error as? SmartAccountConfigurationException.InvalidConfig)?.message,
+                    "Invalid configuration: accountWasmHash must be a 64-character hex string (SHA-256 of WASM), got: \(invalidHash)"
+                )
+            }
         }
     }
 

@@ -167,6 +167,24 @@ public enum SmartAccountUtils {
         )
     }
 
+    /// Extracts the secp256r1 public key from the result of a WebAuthn registration.
+    ///
+    /// A non-empty `publicKey` of the result decides: it must be a raw uncompressed point
+    /// (65 bytes, `0x04` prefix) or a P-256 SubjectPublicKeyInfo. Without one, the COSE key in
+    /// the `authData` of its `attestationObject` is parsed. The returned point is validated on
+    /// the curve.
+    ///
+    /// - Parameter registration: The result a ``WebAuthnProvider`` returned for the registration.
+    /// - Returns: 65-byte uncompressed public key (`0x04` prefix + `X` + `Y`).
+    /// - Throws: `SmartAccountValidationException.InvalidInput` when the source that decides is
+    ///           malformed, when the point is not on the curve, or when no source holds a key.
+    public static func extractPublicKeyFromRegistration(_ registration: WebAuthnRegistrationResult) throws -> Data {
+        return try extractPublicKeyFromRegistration(
+            publicKey: registration.publicKey,
+            attestationObject: registration.attestationObject
+        )
+    }
+
     /// Validates a raw secp256r1 public key: 65 bytes, the uncompressed-point prefix `0x04`,
     /// and a point on the curve.
     ///

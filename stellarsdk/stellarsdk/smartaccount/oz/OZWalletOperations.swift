@@ -462,7 +462,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
 
-        let publicKey = try OZWalletOperations.registeredPublicKey(registrationResult)
+        let publicKey = try SmartAccountUtils.extractPublicKeyFromRegistration(registrationResult)
 
         try OZBirthProfile.requireCreatableKeyData(publicKey + registrationResult.credentialId)
 
@@ -1166,56 +1166,13 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             allowCredentials = built
         }
 
-        let authenticationResult: WebAuthnAuthenticationResult
-        // A preceding read can cancel the caller before this prompt.
-        try Task.checkCancellation()
-        do {
-            authenticationResult = try await webauthnProvider.authenticate(
-                challenge: challengeData,
-                allowCredentials: allowCredentials
-            )
-        } catch let error as WebAuthnException {
-            throw error
-        } catch {
-            throw WebAuthnException.authenticationFailed(
-                reason: SmartAccountException.messageOf(error) ?? "WebAuthn authentication failed",
-                cause: error
-            )
-        }
-
+        let authenticationResult = try await promptPasskey(
+            webauthnProvider,
+            challenge: challengeData,
+            allowCredentials: allowCredentials
+        )
         let credentialIdBase64url = authenticationResult.credentialId.base64URLEncodedString()
-
-        let normalizedSignature: Data
-        do {
-            normalizedSignature = try SmartAccountUtils.normalizeSignature(
-                authenticationResult.signature
-            )
-        } catch let error as SmartAccountValidationException {
-            throw error
-        } catch {
-            throw SmartAccountValidationException.invalidInput(
-                field: "signature",
-                reason: "Failed to normalize WebAuthn signature: \(SmartAccountException.messageOf(error) ?? "unknown")",
-                cause: error
-            )
-        }
-
-        let webAuthnSignature: OZWebAuthnSignature
-        do {
-            webAuthnSignature = try OZWebAuthnSignature(
-                authenticatorData: authenticationResult.authenticatorData,
-                clientData: authenticationResult.clientDataJSON,
-                signature: normalizedSignature
-            )
-        } catch let error as SmartAccountValidationException {
-            throw error
-        } catch {
-            throw SmartAccountValidationException.invalidInput(
-                field: "signature",
-                reason: "Failed to build WebAuthn signature: \(SmartAccountException.messageOf(error) ?? "unknown")",
-                cause: error
-            )
-        }
+        let webAuthnSignature = try OZWebAuthnSignature(assertion: authenticationResult)
 
         let publicKey = try await credentialManager.getCredential(credentialId: credentialIdBase64url)?.publicKey ?? Data()
 
@@ -2032,16 +1989,5 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             )
         }
         return Data(bytes)
-    }
-
-    /// The 65-byte P-256 point of a passkey registration: the raw point or SubjectPublicKeyInfo
-    /// in `publicKey`, or without one the COSE key in `attestationObject`.
-    ///
-    /// - Throws: ``SmartAccountValidationException/InvalidInput`` when no valid point is found.
-    internal static func registeredPublicKey(_ registration: WebAuthnRegistrationResult) throws -> Data {
-        return try SmartAccountUtils.extractPublicKeyFromRegistration(
-            publicKey: registration.publicKey,
-            attestationObject: registration.attestationObject
-        )
     }
 }

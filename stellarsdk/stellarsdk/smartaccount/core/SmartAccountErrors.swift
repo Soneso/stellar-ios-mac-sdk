@@ -146,7 +146,7 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
     ///   - code: The stable numeric error code for the condition.
     ///   - message: Human-readable description of the condition.
     ///   - cause: Optional underlying error that triggered this exception.
-    fileprivate init(code: SmartAccountErrorCode, message: String, cause: Error? = nil) {
+    internal init(code: SmartAccountErrorCode, message: String, cause: Error? = nil) {
         self.code = code
         self.message = message
         self.cause = cause
@@ -156,7 +156,7 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
     /// message when one is present.
     public var description: String {
         var output = "SmartAccountException [\(code.code)]: \(message)"
-        if let causeMessage = SmartAccountException.message(of: cause) {
+        if let causeMessage = SmartAccountException.messageOf(cause) {
             output += " (caused by: \(causeMessage))"
         }
         return output
@@ -181,7 +181,7 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
         if let smartAccountError = err as? SmartAccountException {
             return smartAccountError
         }
-        let message = SmartAccountException.message(of: err) ?? String(describing: err)
+        let message = SmartAccountException.messageOf(err) ?? String(describing: err)
         switch defaultCode {
         case .invalidConfig:
             return SmartAccountConfigurationException.InvalidConfig(message: message, cause: err)
@@ -250,9 +250,9 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
         }
     }
 
-    /// Best-effort message extraction for an arbitrary error, used when formatting `cause`
-    /// information without losing the underlying description.
-    private static func message(of error: Error?) -> String? {
+    /// Best-effort message of an arbitrary error: the message of a `SmartAccountException`,
+    /// else the `localizedDescription`, else `String(describing:)`; `nil` for no error.
+    internal static func messageOf(_ error: Error?) -> String? {
         guard let error = error else { return nil }
         if let smartAccountError = error as? SmartAccountException {
             return smartAccountError.message
@@ -354,38 +354,6 @@ public class SmartAccountWalletException: SmartAccountException, @unchecked Send
             self.actualWasmHash = actualWasmHash
             self.acceptedWasmHashes = acceptedWasmHashes
             super.init(code: .walletCodeNotAccepted, message: message, cause: cause)
-        }
-    }
-
-    /// The creation of a smart account could not be verified against the accepted birth
-    /// profile: the configured deployers, `acceptedBirthWasmHashes`, the constructor and the
-    /// creation transaction. An instance made by `wrapError` carries no contract ID and no
-    /// reason.
-    public final class ProvenanceUnverified: SmartAccountWalletException, @unchecked Sendable {
-
-        /// The smart account whose creation was checked; `nil` for an instance made by
-        /// `wrapError`.
-        public let contractId: String?
-
-        /// Why the creation could not be verified; `nil` for an instance made by `wrapError`.
-        public let reason: SmartAccountWalletProvenanceReason?
-
-        /// Creates the error without a contract ID and a reason; `wrapError` uses it.
-        public init(message: String, cause: Error? = nil) {
-            self.contractId = nil
-            self.reason = nil
-            super.init(code: .walletProvenanceUnverified, message: message, cause: cause)
-        }
-
-        fileprivate init(
-            message: String,
-            contractId: String,
-            reason: SmartAccountWalletProvenanceReason,
-            cause: Error?
-        ) {
-            self.contractId = contractId
-            self.reason = reason
-            super.init(code: .walletProvenanceUnverified, message: message, cause: cause)
         }
     }
 
@@ -492,28 +460,6 @@ public class SmartAccountWalletException: SmartAccountException, @unchecked Send
         )
     }
 
-    /// Creates the provenance error for a smart account whose creation could not be verified.
-    ///
-    /// - Parameters:
-    ///   - contractId: The smart account whose creation was checked.
-    ///   - reason: Why the creation could not be verified.
-    ///   - details: What the check found and what to configure, appended to the message.
-    ///   - cause: Optional underlying error that triggered this exception.
-    /// - Returns: The provenance error.
-    public static func provenanceUnverified(
-        contractId: String,
-        reason: SmartAccountWalletProvenanceReason,
-        details: String,
-        cause: Error? = nil
-    ) -> ProvenanceUnverified {
-        return ProvenanceUnverified(
-            message: "Smart account \(contractId) has unverified birth provenance: \(details)",
-            contractId: contractId,
-            reason: reason,
-            cause: cause
-        )
-    }
-
     /// Creates the ownership error for a passkey that could not prove control of a signer of
     /// a smart account.
     ///
@@ -559,67 +505,6 @@ public class SmartAccountWalletException: SmartAccountException, @unchecked Send
             latestLedger: latestLedger,
             cause: cause
         )
-    }
-}
-
-/// Why the creation of a smart account could not be verified
-/// (``SmartAccountWalletException/ProvenanceUnverified``).
-public enum SmartAccountWalletProvenanceReason: Sendable, CaseIterable {
-
-    /// The named contract is neither at an address derived from the passkey and an accepted
-    /// deployer nor the contract of the passkey's stored record.
-    case notDerivedAddress
-
-    /// The wallet was created with a WASM hash outside `acceptedBirthWasmHashes`.
-    case birthBuildNotAccepted
-
-    /// The creation does not fit the birth profile: deployer, salt, constructor signer or
-    /// policies, or a creation with the CreateContract (v1) operation.
-    case birthProfileMismatch
-
-    /// The creation claimed by the local record or the indexer does not match the fetched
-    /// transaction: hash, success, ledger, WASM or a single creation of the wallet.
-    case claimMismatch
-
-    /// The claimed transaction succeeded but creates the wallet only inside a contract call,
-    /// which the transaction envelope cannot prove.
-    case notTopLevelCreation
-
-    /// The history source returned a transaction that does not decode.
-    case historyUndecodable
-
-    /// No creation hash is known: no usable local hash and no indexer configured.
-    case creationHashUnknown
-
-    /// Neither the RPC nor the configured Horizon source holds the creation transaction.
-    case creationHistoryUnavailable
-
-    /// The indexer answer is not a well-formed schema-2 answer.
-    case indexerMalformed
-
-    /// The indexer answer reports reducer errors.
-    case indexerReducerErrors
-
-    /// The indexer lists the wallet as incomplete.
-    case indexerTargetIncomplete
-
-    /// The indexer lists the wallet more than once.
-    case indexerTargetDuplicate
-
-    /// The indexer answer is current and does not list the wallet.
-    case indexerTargetMissing
-
-    /// Whether retrying the same check cannot verify the creation, because the transaction,
-    /// the history or the indexer configuration it depends on will not change.
-    public var isPermanent: Bool {
-        switch self {
-        case .notTopLevelCreation, .creationHashUnknown, .creationHistoryUnavailable, .indexerTargetMissing:
-            return true
-        case .notDerivedAddress, .birthBuildNotAccepted, .birthProfileMismatch, .claimMismatch,
-             .historyUndecodable, .indexerMalformed, .indexerReducerErrors, .indexerTargetIncomplete,
-             .indexerTargetDuplicate:
-            return false
-        }
     }
 }
 
@@ -734,9 +619,8 @@ public class SmartAccountTransactionException: SmartAccountException, @unchecked
     ///
     /// A failure the RPC reports in its simulation response carries the response's diagnostic
     /// events in ``diagnosticEventsXdr`` and the contract error the response reports in
-    /// ``reportedContractError``; `OZContractErrorCodes.decodeFromSimulationFailure(_:)` names
-    /// a known code. Transport, JSON-RPC and parsing failures and the kit's own checks carry
-    /// `[]` and `nil`.
+    /// ``reportedContractError``. Transport, JSON-RPC and parsing failures and the kit's own
+    /// checks carry `[]` and `nil`.
     public final class SimulationFailed: SmartAccountTransactionException, @unchecked Sendable {
 
         /// The diagnostic events of the failed simulation response as base64

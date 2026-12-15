@@ -683,13 +683,13 @@ public class OZIndexerClient: @unchecked Sendable {
     /// `count` equal to the number of contracts, and incomplete reasons only where the
     /// schema allows them. The listed contracts are unverified candidates.
     ///
-    /// - Parameter credentialId: The credential ID to look up, base64url-encoded with
-    ///   no padding. The client converts it to hex before contacting the indexer.
+    /// - Parameter credentialId: The credential ID to look up, base64url-encoded, padded or
+    ///   unpadded. The client converts it to hex before contacting the indexer.
     /// - Returns: The decoded `OZCredentialLookupResponse`.
-    /// - Throws: `SmartAccountValidationException.InvalidInput` when the credential ID is not
-    ///   valid base64url. `SmartAccountIndexerException.RequestFailed` on network failure,
-    ///   non-2xx response, decoding failure, or an answer that is not a well-formed schema-2
-    ///   answer. `SmartAccountIndexerException.Timeout` when the request exceeds the
+    /// - Throws: `SmartAccountValidationException.InvalidInput`, before any request, when the
+    ///   credential ID is empty, pure padding or not valid base64url.
+    ///   `SmartAccountIndexerException.RequestFailed` on network failure, non-2xx response,
+    ///   decoding failure, or an answer that is not a well-formed schema-2 answer. `SmartAccountIndexerException.Timeout` when the request exceeds the
     ///   configured timeout.
     public func lookupByCredentialId(credentialId: String) async throws -> OZCredentialLookupResponse {
         do {
@@ -914,21 +914,13 @@ public class OZIndexerClient: @unchecked Sendable {
         return data
     }
 
-    /// Converts a base64url-encoded string to lowercase hex with no `0x` prefix.
+    /// Converts a credential ID to lowercase hex with no `0x` prefix, the form the indexer
+    /// API expects.
     ///
-    /// The SDK stores credential IDs in base64url format (RFC 4648, no padding). The
-    /// indexer API expects hex encoding without any prefix. Invalid base64url input
-    /// surfaces as `SmartAccountValidationException.InvalidInput`.
+    /// - Throws: ``SmartAccountValidationException/InvalidInput`` from
+    ///   ``OZCredentialId/canonical(_:)`` when the ID is empty or not base64url.
     private func base64UrlToHex(_ base64url: String) throws -> String {
-        do {
-            let bytes = try Data(base64URLEncoded: base64url)
-            return bytes.base16EncodedString()
-        } catch {
-            throw SmartAccountValidationException.invalidInput(
-                field: "credentialId",
-                reason: "Failed to decode base64url credential ID"
-            )
-        }
+        return try Data(base64URLEncoded: OZCredentialId.canonical(base64url)).base16EncodedString()
     }
 }
 

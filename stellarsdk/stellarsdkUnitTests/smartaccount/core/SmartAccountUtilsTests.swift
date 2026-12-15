@@ -423,6 +423,16 @@ final class SmartAccountUtilsTests: XCTestCase {
         XCTAssertEqual(extracted, pk)
     }
 
+    func test_extractFromRegistrationResult_readsPublicKeyThenAttestationObject() throws {
+        let pk = generatorPoint()
+        let direct = WebAuthnRegistrationResult(credentialId: Data([0xAA]), publicKey: pk, attestationObject: Data())
+        XCTAssertEqual(try SmartAccountUtils.extractPublicKeyFromRegistration(direct), pk)
+        let attested = WebAuthnRegistrationResult(
+            credentialId: Data([0xAA]), publicKey: Data(), attestationObject: makeAttestationObject(publicKey: pk)
+        )
+        XCTAssertEqual(try SmartAccountUtils.extractPublicKeyFromRegistration(attested), pk)
+    }
+
     func test_extract_cose_key_missing_rejected() {
         XCTAssertThrowsError(try SmartAccountUtils.extractPublicKeyFromRegistration()) { error in
             XCTAssertTrue(error is SmartAccountValidationException.InvalidInput)

@@ -500,6 +500,8 @@ final class OZBirthVerificationTests: XCTestCase {
                                                               indexedThrough: 1000) }, .indexerTargetIncomplete),
             ("incomplete without reason", { self.indexerAnswers([good], complete: false) }, .indexerMalformed),
             ("malformed creation hash", { self.indexerAnswers([self.candidate(hash: "not-a-hash")]) }, .indexerTargetIncomplete),
+            ("fullwidth creation hash", { self.indexerAnswers([self.candidate(hash: String(repeating: "\u{FF10}", count: 64))]) },
+             .indexerTargetIncomplete),
             ("schema 1", { self.indexerAnswer.set(#"{"credentialId": "00", "contracts": [], "count": 0}"#) }, .indexerMalformed)
         ]
         for (name, answer, reason) in cases {

@@ -295,7 +295,7 @@ public enum OZBuilders {
             )
         }
         // The decoder's pair parsing would also take a sign, so only plain ASCII hex passes.
-        guard OZSmartAccountConfig.isValidWasmHashHex(cleanHash) else {
+        guard isHex32ByteHash(cleanHash) else {
             throw SmartAccountValidationException.invalidInput(
                 field: "wasmHash",
                 reason: "WASM hash hex string must contain only hex characters"

@@ -79,6 +79,14 @@ internal func isLocalhostUrl(_ url: String) -> Bool {
     return true
 }
 
+// MARK: - Hashes
+
+/// Whether `candidate` spells a 32-byte hash as exactly 64 ASCII hex digits (`0-9`, `a-f`,
+/// `A-F`). `Character.isHexDigit` alone also takes fullwidth digits and letters.
+internal func isHex32ByteHash(_ candidate: String) -> Bool {
+    return candidate.count == 64 && candidate.allSatisfy { $0.isASCII && $0.isHexDigit }
+}
+
 // MARK: - Credential IDs
 
 /// The canonical spelling of WebAuthn credential IDs: unpadded base64url, the form the kit
@@ -220,10 +228,8 @@ internal func requireAccountOrContractAddress(
     field: String
 ) throws -> String {
     switch address {
-    case .account(let publicKey):
-        return publicKey.accountId
-    case .contract(let contractId):
-        return try contractId.wrapped.encodeContractId()
+    case .account, .contract:
+        return try address.toStrKey()
     case .muxedAccount:
         throw SmartAccountValidationException.InvalidInput(
             message: "\(field) has an unsupported address type: scAddressTypeMuxedAccount"
@@ -638,15 +644,14 @@ enum OZAddressStrKey {
 
     /// Returns the canonical strkey representation of `scAddress`: an account address
     /// (`G…`/`M…`) for account variants or a contract address (`C…`) for contract
-    /// variants. Returns `nil` for unsupported variants, or if contract-id encoding
-    /// fails (unreachable for a well-formed `.contract` payload).
+    /// variants. Returns `nil` for unsupported variants, or if the strkey encoding fails
+    /// (unreachable for a decoded address).
     static func fromXdr(_ scAddress: SCAddressXDR) -> String? {
-        if let accountId = scAddress.accountId {
-            return accountId
+        switch scAddress {
+        case .account, .muxedAccount, .contract:
+            return try? scAddress.toStrKey()
+        case .claimableBalanceId, .liquidityPoolId, .muxedContract:
+            return nil
         }
-        if case .contract(let wrapped) = scAddress {
-            return try? wrapped.wrapped.encodeContractId()
-        }
-        return nil
     }
 }

@@ -199,18 +199,12 @@ internal struct OZBirthVerification {
     static func hashesAndOperations(
         _ envelope: TransactionEnvelopeXDR, network: Network
     ) throws -> (Set<String>, [OperationXDR]) {
-        switch envelope {
-        case .v0(let v0):
-            return ([try v0.tx.hash(network: network).base16EncodedString()], v0.tx.operations)
-        case .v1(let v1):
-            return ([try v1.tx.hash(network: network).base16EncodedString()], v1.tx.operations)
-        case .feeBump(let feeBump):
-            switch feeBump.tx.innerTx {
-            case .v1(let inner):
-                return ([try feeBump.tx.hash(network: network).base16EncodedString(),
-                         try inner.tx.hash(network: network).base16EncodedString()], inner.tx.operations)
-            }
+        // For a fee bump, txHash and txOperations read the inner transaction.
+        var hashes: Set<String> = [try envelope.txHash(network: network).base16EncodedString()]
+        if case .feeBump(let feeBump) = envelope {
+            hashes.insert(try feeBump.tx.hash(network: network).base16EncodedString())
         }
+        return (hashes, envelope.txOperations)
     }
 
     /// A top-level operation that creates the wallet.
@@ -253,7 +247,7 @@ internal struct OZBirthVerification {
             return nil
         }
         let normalized = OZCredentialLookupResponse.normalizedHex(value)
-        return normalized.count == 64 && normalized.allSatisfy(\.isHexDigit) ? normalized : nil
+        return isHex32ByteHash(normalized) ? normalized : nil
     }
 
     private func provenance(_ contractId: String, _ reason: SmartAccountWalletProvenanceReason, _ details: String) -> Error {

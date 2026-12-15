@@ -401,9 +401,9 @@ extension OZContextRuleManager {
             )
         }
         switch scAddress {
-        case .contract(let wrapped):
+        case .contract:
             do {
-                return try wrapped.wrapped.encodeContractId()
+                return try scAddress.toStrKey()
             } catch {
                 throw SmartAccountValidationException.invalidInput(
                     field: "address",

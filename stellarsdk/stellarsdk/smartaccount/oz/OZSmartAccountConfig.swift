@@ -334,7 +334,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         if accountWasmHash.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw SmartAccountConfigurationException.missingConfig(param: "accountWasmHash")
         }
-        if !OZSmartAccountConfig.isValidWasmHashHex(accountWasmHash) {
+        if !isHex32ByteHash(accountWasmHash) {
             throw SmartAccountConfigurationException.invalidConfig(
                 details: "accountWasmHash must be a 64-character hex string (SHA-256 of WASM), got: \(accountWasmHash)"
             )
@@ -630,7 +630,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         var normalizedEntries: [String: OZAuthDigestScheme] = [:]
         // why: sorted keys make the conflict message name the same pair on every run.
         for (wasmHash, scheme) in configured.sorted(by: { $0.key < $1.key }) {
-            if !isValidWasmHashHex(wasmHash) {
+            if !isHex32ByteHash(wasmHash) {
                 throw SmartAccountConfigurationException.invalidConfig(
                     details: "authDigestSchemes key must be a 64-character hex string (SHA-256 of WASM), got: \(wasmHash)"
                 )
@@ -697,7 +697,7 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
         }
         var unique: [String] = []
         for entry in configured {
-            if !isValidWasmHashHex(entry) {
+            if !isHex32ByteHash(entry) {
                 throw SmartAccountConfigurationException.invalidConfig(
                     details: "\(field) entry must be a 64-character hex string (SHA-256 of WASM), got: \(entry)"
                 )
@@ -732,23 +732,6 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
                 cause: error
             )
         }
-    }
-
-    /// Validates that the supplied string is exactly 64 ASCII hex characters.
-    internal static func isValidWasmHashHex(_ candidate: String) -> Bool {
-        if candidate.count != 64 {
-            return false
-        }
-        for scalar in candidate.unicodeScalars {
-            let value = scalar.value
-            let isDigit = value >= 0x30 && value <= 0x39
-            let isLowerHex = value >= 0x61 && value <= 0x66
-            let isUpperHex = value >= 0x41 && value <= 0x46
-            if !(isDigit || isLowerHex || isUpperHex) {
-                return false
-            }
-        }
-        return true
     }
 
     // MARK: - Builder

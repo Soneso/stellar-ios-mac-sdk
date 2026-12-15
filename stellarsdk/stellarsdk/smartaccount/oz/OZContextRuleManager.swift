@@ -494,21 +494,18 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
 
     // MARK: - Private helpers
 
-    /// Extracts the context-type list from an auth entry's invocation tree.
+    /// Extracts the context list from an auth entry's invocation tree.
     ///
     /// Walks the root invocation followed by every sub-invocation (depth-first)
-    /// and emits one ``OZContextRuleType`` per invocation node:
+    /// and emits one ``InvocationContext`` per invocation node:
     /// - `contractFn` produces ``OZContextRuleType/callContract(contractAddress:)``
     ///   with the invocation's contract address.
-    /// - `createContractHostFn` / `createContractV2HostFn` produce
-    ///   ``OZContextRuleType/createContract(wasmHash:)`` with the executable's
-    ///   WASM hash, or ``OZContextRuleType/createContractExternalRef(owner:tag:)``
-    ///   with the owner and tag of an executable reference. Stellar Asset
-    ///   Contract executables throw because they have no WASM hash.
+    /// - `createContractHostFn` / `createContractV2HostFn` produce the context of
+    ///   their executable (``createContractContext(executable:)``).
     private func buildInvocationContextTypes(
         entry: SorobanAuthorizationEntryXDR
-    ) throws -> [OZContextRuleType] {
-        var result: [OZContextRuleType] = []
+    ) throws -> [InvocationContext] {
+        var result: [InvocationContext] = []
         try collectInvocationContextTypes(
             function: entry.rootInvocation.function,
             into: &result
@@ -522,7 +519,7 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
 
     private func collectInvocationContextTypes(
         function: SorobanAuthorizedFunctionXDR,
-        into result: inout [OZContextRuleType]
+        into result: inout [InvocationContext]
     ) throws {
         switch function {
         case .contractFn(let invokeArgs):
@@ -536,19 +533,19 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
                     cause: error
                 )
             }
-            result.append(.callContract(contractAddress: address))
+            result.append(.rule(.callContract(contractAddress: address)))
 
         case .createContractHostFn(let args):
-            result.append(try createContractContextType(executable: args.executable))
+            result.append(try createContractContext(executable: args.executable))
 
         case .createContractV2HostFn(let args):
-            result.append(try createContractContextType(executable: args.executable))
+            result.append(try createContractContext(executable: args.executable))
         }
     }
 
     private func collectSubInvocationContextTypes(
         subInvocations: [SorobanAuthorizedInvocationXDR],
-        into result: inout [OZContextRuleType]
+        into result: inout [InvocationContext]
     ) throws {
         for subInvocation in subInvocations {
             try collectInvocationContextTypes(
@@ -562,29 +559,54 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
         }
     }
 
-    /// Maps the executable of a create-contract invocation to the context type
-    /// the deployment matches: ``OZContextRuleType/createContract(wasmHash:)``
-    /// for a WASM hash, ``OZContextRuleType/createContractExternalRef(owner:tag:)``
-    /// for an executable reference. The reference's owner is kept as the strkey
-    /// of its address and its tag bytes are read as UTF-8, with malformed
-    /// sequences replaced by U+FFFD. Stellar Asset Contract executables (the
-    /// `.token` arm) carry no WASM hash and throw.
-    private func createContractContextType(
+    /// Maps the executable of a create-contract invocation to the context the
+    /// deployment matches: ``OZContextRuleType/createContract(wasmHash:)`` for a
+    /// WASM hash, ``OZContextRuleType/createContractExternalRef(owner:tag:)`` for
+    /// an executable reference. The reference's owner is kept as the strkey of
+    /// its address and its tag as the text its bytes spell in UTF-8, every byte
+    /// kept. A tag that is not valid UTF-8 gives
+    /// ``InvocationContext/externalRefWithInvalidTag(owner:tag:)``, which only a
+    /// Default rule matches. Stellar Asset Contract executables (the `.token`
+    /// arm) carry no WASM hash and throw.
+    private func createContractContext(
         executable: ContractExecutableXDR
-    ) throws -> OZContextRuleType {
+    ) throws -> InvocationContext {
         switch executable {
         case .wasm(let hash):
-            return .createContract(wasmHash: Data(hash.wrapped))
+            return .rule(.createContract(wasmHash: Data(hash.wrapped)))
         case .token:
             throw SmartAccountValidationException.invalidInput(
                 field: "executable",
                 reason: "CreateContract invocation references a Stellar Asset Contract, not a WASM contract"
             )
         case .externalRef(let reference):
-            return .createContractExternalRef(
-                owner: try reference.executableOwner.toStrKey(),
-                tag: String(decoding: reference.tag, as: UTF8.self)
-            )
+            let owner = try reference.executableOwner.toStrKey()
+            guard let tag = reference.tagString else {
+                return .externalRefWithInvalidTag(owner: owner, tag: reference.tag)
+            }
+            return .rule(.createContractExternalRef(owner: owner, tag: tag))
+        }
+    }
+
+    /// The context one invocation needs a rule for.
+    private enum InvocationContext: CustomStringConvertible {
+
+        /// A context that the rules of this type match.
+        case rule(OZContextRuleType)
+
+        /// A deployment from an executable reference whose tag bytes are not valid UTF-8.
+        /// The contract compares tag bytes and a rule's tag is a string, so no
+        /// external-reference rule matches it.
+        case externalRefWithInvalidTag(owner: String, tag: Data)
+
+        /// The printed form of the context type, with the bytes of an invalid tag in hex.
+        var description: String {
+            switch self {
+            case .rule(let type):
+                return type.description
+            case .externalRefWithInvalidTag(let owner, let tag):
+                return "CreateContractExternalRef:\(owner):invalid UTF-8 tag \(tag.base16EncodedString())"
+            }
         }
     }
 
@@ -621,17 +643,18 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     }
 
     /// Returns `true` when the rule's context type matches the required
-    /// context type.
+    /// context.
     ///
-    /// ``OZContextRuleType/defaultRule`` matches any required context type (the
+    /// ``OZContextRuleType/defaultRule`` matches any required context (the
     /// fallback semantics intended by the contract); every other arm requires
-    /// exact equality.
+    /// an equal context type.
     private func contextRuleTypeMatches(
         ruleType: OZContextRuleType,
-        requiredType: OZContextRuleType
+        requiredType: InvocationContext
     ) -> Bool {
         if case .defaultRule = ruleType { return true }
-        return ruleType == requiredType
+        guard case .rule(let type) = requiredType else { return false }
+        return ruleType == type
     }
 
     /// Updates the human-readable name of an existing context rule.

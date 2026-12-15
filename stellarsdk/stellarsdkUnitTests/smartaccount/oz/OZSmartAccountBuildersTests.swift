@@ -191,36 +191,34 @@ final class OZSmartAccountBuildersTests: XCTestCase {
     }
 
     func testSignerMatchesCredentialId_acceptsPaddedAndUnpaddedBase64UrlInputs() throws {
-        // Credential id whose canonical Base64URL encoding requires one `=`
-        // pad character: a single byte yields a 2-char unpadded encoding plus
-        // `==` padding under standard Base64. A 2-byte id maps to `kqs` /
-        // `kqs=` (1-char pad). Use a 2-byte fixture so we can compare against
-        // both spellings without ambiguity.
+        // A 2-byte credential id encodes to three characters plus one `=` pad, and the bytes
+        // 0xFB 0xFF use the two characters in which the base64url and the standard base64
+        // alphabet differ: `-_8` and `+/8=`.
         var pubkey = Data(repeating: 0x42, count: 65)
         pubkey[0] = 0x04
-        let credId = Data([0x92, 0xAB])
+        let credId = Data([0xFB, 0xFF])
         let signer = try OZExternalSigner.webAuthn(
             verifierAddress: validContractC,
             publicKey: pubkey,
             credentialId: credId
         )
         let unpadded = credId.base64URLEncodedString()
-        // Sanity-check the fixture: the SDK encoder strips padding, so
-        // re-padding by hand for the assertion below is well-defined.
-        XCTAssertFalse(unpadded.contains("="))
-        let paddedOnce = unpadded + "="
-        let paddedTwice = unpadded + "=="
+        XCTAssertEqual(unpadded, "-_8")
 
         XCTAssertTrue(
             OZSmartAccountBuilders.signerMatchesCredentialId(signer: signer, credentialId: unpadded)
         )
         XCTAssertTrue(
-            OZSmartAccountBuilders.signerMatchesCredentialId(signer: signer, credentialId: paddedOnce),
+            OZSmartAccountBuilders.signerMatchesCredentialId(signer: signer, credentialId: "-_8="),
             "padded Base64URL input must match the unpadded signer-derived id"
         )
         XCTAssertTrue(
-            OZSmartAccountBuilders.signerMatchesCredentialId(signer: signer, credentialId: paddedTwice),
-            "double-padded Base64URL input must match the unpadded signer-derived id"
+            OZSmartAccountBuilders.signerMatchesCredentialId(signer: signer, credentialId: "+/8="),
+            "the standard base64 spelling must match the unpadded signer-derived id"
+        )
+        XCTAssertFalse(
+            OZSmartAccountBuilders.signerMatchesCredentialId(signer: signer, credentialId: "-_8!"),
+            "a credential id that is no base64url matches no signer"
         )
     }
 

@@ -348,8 +348,11 @@ final class OZIndexerClientTests: XCTestCase {
         )
     }
 
+    /// Input that is no base64url, empty input and pure padding name no credential and throw
+    /// before any request.
     func testLookupByCredentialId_invalidBase64url_throwsValidationException() async throws {
-        installResponder(body: "{}")
+        var capturedUrl: String?
+        installCapturingResponder(body: "{}") { capturedUrl = $0 }
         let session = makeMockSession()
         let indexer = try OZIndexerClient(
             indexerUrl: "https://indexer.example.com",
@@ -357,14 +360,22 @@ final class OZIndexerClientTests: XCTestCase {
         )
         defer { indexer.close() }
 
-        do {
-            _ = try await indexer.lookupByCredentialId(credentialId: "!!!invalid-base64url!!!")
-            XCTFail("Expected SmartAccountValidationException.InvalidInput")
-        } catch is SmartAccountValidationException.InvalidInput {
-            // expected
-        } catch {
-            XCTFail("Unexpected error: \(error)")
+        let cases = [
+            ("!!!invalid-base64url!!!", "Credential ID must be base64url, got: !!!invalid-base64url!!!"),
+            ("", "Credential ID cannot be empty"),
+            ("====", "Credential ID cannot be empty")
+        ]
+        for (credentialId, reason) in cases {
+            do {
+                _ = try await indexer.lookupByCredentialId(credentialId: credentialId)
+                XCTFail("Expected SmartAccountValidationException.InvalidInput for '\(credentialId)'")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertEqual(error.message, "Invalid input for credentialId: \(reason)")
+            } catch {
+                XCTFail("Unexpected error for '\(credentialId)': \(error)")
+            }
         }
+        XCTAssertNil(capturedUrl)
     }
 
     func testLookupByCredentialId_http404_throwsIndexerException() async throws {

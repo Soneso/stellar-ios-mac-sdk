@@ -167,35 +167,21 @@ public enum OZSmartAccountBuilders {
         return signerCredId == credentialId
     }
 
-    /// Returns `true` when `signer` is a WebAuthn signer whose credential ID, encoded as
-    /// Base64URL, equals `credentialId`.
+    /// Returns `true` when `signer` is a WebAuthn signer whose credential ID is the one
+    /// `credentialId` spells.
     ///
-    /// The caller-supplied `credentialId` is normalised by stripping trailing `=` padding
-    /// before comparison so padded and unpadded Base64URL spellings of the same credential
-    /// match. The signer-derived id is already unpadded.
+    /// `credentialId` may be padded or unpadded and use the base64url or the standard base64
+    /// alphabet; every spelling of one credential matches. An empty `credentialId`, pure
+    /// padding and a string that is no base64url match no signer.
     public static func signerMatchesCredentialId(
         signer: any OZSmartAccountSigner,
         credentialId: String
     ) -> Bool {
-        guard let signerCredId = getCredentialIdStringFromSigner(signer: signer) else {
+        guard let signerCredId = getCredentialIdStringFromSigner(signer: signer),
+              let canonical = try? OZCredentialId.canonical(credentialId) else {
             return false
         }
-        return signerCredId == strippedBase64URLPadding(credentialId)
-    }
-
-    /// Strips trailing `=` padding from a Base64URL-encoded string.
-    ///
-    /// The SDK encoder always emits unpadded output; this helper normalises caller-supplied
-    /// strings so padded and unpadded spellings compare and key equal.
-    static func strippedBase64URLPadding(_ value: String) -> String {
-        var index = value.endIndex
-        while index > value.startIndex {
-            let previous = value.index(before: index)
-            if value[previous] != "=" { break }
-            index = previous
-        }
-        if index == value.endIndex { return value }
-        return String(value[value.startIndex..<index])
+        return signerCredId == canonical
     }
 
     /// Returns `true` when `signer` is an `OZDelegatedSigner` whose address equals `address`.
