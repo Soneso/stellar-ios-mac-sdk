@@ -544,7 +544,7 @@ public class SmartAccountCredentialException: SmartAccountException, @unchecked 
     }
 
     public static func notFound(credentialId: String, cause: Error? = nil) -> NotFound {
-        return NotFound(message: "Credential not found: \(credentialId)", cause: cause)
+        return NotFound(message: "Credential not found: \(SecretSeedRedaction.keyPositionText(credentialId))", cause: cause)
     }
 
     public static func alreadyExists(credentialId: String, cause: Error? = nil) -> AlreadyExists {

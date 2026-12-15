@@ -310,6 +310,17 @@ final class SmartAccountErrorsTests: XCTestCase {
         XCTAssertEqual(error.message, "Invalid address: GBAD")
     }
 
+    func test_companion_factory_credentialNotFound_hides_secret_seed_and_shows_other_ids() throws {
+        let seed = try SeedVariants().seed
+        let seedError = SmartAccountCredentialException.notFound(credentialId: seed)
+        XCTAssertEqual(seedError.message, "Credential not found: a secret seed (S...)")
+        XCTAssertFalse(seedError.description.contains(seed))
+
+        let credentialId = "dGVzdC1jcmVkZW50aWFsLWlk"
+        let error = SmartAccountCredentialException.notFound(credentialId: credentialId)
+        XCTAssertEqual(error.message, "Credential not found: dGVzdC1jcmVkZW50aWFsLWlk")
+    }
+
     func test_companion_factory_invalidAmount_optional_reason_appended_after_dash() {
         let withReason = SmartAccountValidationException.invalidAmount(amount: "12.34", reason: "negative")
         XCTAssertEqual(withReason.message, "Invalid amount: 12.34 - negative")
