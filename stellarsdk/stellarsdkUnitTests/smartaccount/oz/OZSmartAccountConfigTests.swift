@@ -1467,6 +1467,7 @@ final class OZSmartAccountConfigTests: XCTestCase {
 
     private func connectConfig(
         networkPassphrase: String? = nil,
+        relayerUrl: String? = nil,
         indexerUrl: String? = nil,
         defaultPolicies: [String: SCValXDR] = [:],
         acceptedDeployers: [String] = [],
@@ -1479,6 +1480,7 @@ final class OZSmartAccountConfigTests: XCTestCase {
             networkPassphrase: networkPassphrase ?? validPassphrase,
             accountWasmHash: validWasmHash,
             webauthnVerifierAddress: validVerifier,
+            relayerUrl: relayerUrl,
             indexerUrl: indexerUrl,
             defaultPolicies: defaultPolicies,
             acceptedDeployers: acceptedDeployers,
@@ -1512,14 +1514,21 @@ final class OZSmartAccountConfigTests: XCTestCase {
         XCTAssertEqual(trailingSlash.effectiveHorizonUrl(), "https://history.example.com")
     }
 
-    func test_indexerAndHorizonUrls_areCheckedAtConstruction() {
+    func test_relayerIndexerAndHorizonUrls_areCheckedAtConstruction() {
+        assertInvalidConfigDetail({ try self.connectConfig(relayerUrl: "http://relayer.example.com") },
+            detail: "Relayer URL must use HTTPS (or http://localhost for development): http://relayer.example.com")
+        assertInvalidConfigDetail({ try OZSmartAccountConfig.builder(rpcUrl: self.validRpcUrl, networkPassphrase: self.validPassphrase,
+                                                                     accountWasmHash: self.validWasmHash, webauthnVerifierAddress: self.validVerifier)
+                .relayerUrl("https://").build() },
+            detail: "Relayer URL must include a host: https://")
         assertInvalidConfigDetail({ try self.connectConfig(indexerUrl: "http://indexer.example.com") },
             detail: "Indexer URL must use HTTPS (or http://localhost for development): http://indexer.example.com")
         assertInvalidConfigDetail({ try self.connectConfig(horizonUrl: .custom("http://horizon.example.com")) },
             detail: "Horizon URL must use HTTPS (or http://localhost for development): http://horizon.example.com")
         assertInvalidConfigDetail({ try self.connectConfig(horizonUrl: .custom("https://")) },
             detail: "Horizon URL must include a host: https://")
-        XCTAssertNoThrow(try connectConfig(indexerUrl: "http://localhost:3000", horizonUrl: .custom("https://horizon.example.com")))
+        XCTAssertNoThrow(try connectConfig(relayerUrl: "http://localhost:3001", indexerUrl: "http://localhost:3000",
+                                           horizonUrl: .custom("https://horizon.example.com")))
     }
 
     func test_acceptedDeployers_mustBeAccountAddresses() throws {

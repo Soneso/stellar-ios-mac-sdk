@@ -132,7 +132,8 @@ public final class OZContextRuleManager: OZContextRuleManagerProtocol, OZManager
     ///     including a Delegated signer that is the shared default deployer or the
     ///     wallet itself.
     ///   - ``SmartAccountValidationException/InvalidAddress`` when a policy address is
-    ///     malformed or a Delegated signer is not a `G…` address.
+    ///     malformed, a Delegated signer is not a `G…` address, or the contract address or
+    ///     external-reference owner of `contextType` is not a valid address.
     ///   - ``SmartAccountTransactionException`` for simulation, signing, or submission
     ///     failures.
     ///   - ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared

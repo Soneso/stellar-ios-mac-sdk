@@ -1362,6 +1362,48 @@ final class OZExternalSignerManagerTests: XCTestCase {
         }
     }
 
+    /// A digest of other than 32 bytes is refused before the adapter is asked.
+    func test_signEd25519AuthDigest_digestNot32Bytes_throwsInvalidInputBeforeAdapter() async throws {
+        let adapter = FakeEd25519SignerAdapter(canSign: true)
+        let manager = OZExternalSignerManager(networkPassphrase: testNetworkPassphrase, ed25519Adapter: adapter)
+        for length in [31, 33] {
+            do {
+                _ = try await manager.signEd25519AuthDigest(
+                    verifierAddress: ed25519VerifierAlpha,
+                    publicKey: Data(repeating: 0x01, count: 32),
+                    authDigest: Data(repeating: 0x42, count: length)
+                )
+                XCTFail("expected SmartAccountValidationException.InvalidInput for a \(length)-byte digest")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertEqual(error.code, .invalidInput)
+                XCTAssertEqual(error.message, "Invalid input for authDigest: The auth digest must be 32 bytes, got: \(length)")
+            }
+        }
+        XCTAssertEqual(adapter.canSignCallCount, 0)
+        XCTAssertEqual(adapter.signCallCount, 0)
+    }
+
+    /// An adapter signature of other than 64 bytes is a signing failure.
+    func test_signEd25519AuthDigest_adapterSignatureNot64Bytes_throwsSigningFailed() async throws {
+        for length in [63, 65] {
+            let manager = OZExternalSignerManager(
+                networkPassphrase: testNetworkPassphrase,
+                ed25519Adapter: FakeEd25519SignerAdapter(canSign: true, signatureLength: length)
+            )
+            do {
+                _ = try await manager.signEd25519AuthDigest(
+                    verifierAddress: ed25519VerifierAlpha,
+                    publicKey: Data(repeating: 0x01, count: 32),
+                    authDigest: Data(repeating: 0x42, count: 32)
+                )
+                XCTFail("expected SmartAccountTransactionException.SigningFailed for a \(length)-byte signature")
+            } catch let error as SmartAccountTransactionException.SigningFailed {
+                XCTAssertEqual(error.code, .transactionSigningFailed)
+                XCTAssertTrue(error.message.contains("Ed25519 adapter returned \(length) bytes for verifier"), error.message)
+            }
+        }
+    }
+
     // ========================================================================
     // E.13 — signEd25519AuthDigest adapter error path
     // ========================================================================
@@ -1480,19 +1522,25 @@ final class OZExternalSignerManagerTests: XCTestCase {
 private final class FakeEd25519SignerAdapter: OZExternalEd25519SignerAdapter, @unchecked Sendable {
 
     private let canSignResult: Bool
+    private let signatureLength: Int
     var onSign: (@Sendable () -> Void)?
+    private(set) var signCallCount = 0
+    private(set) var canSignCallCount = 0
 
-    init(canSign: Bool) {
+    init(canSign: Bool, signatureLength: Int = 64) {
         self.canSignResult = canSign
+        self.signatureLength = signatureLength
     }
 
     func canSignFor(verifierAddress: String, publicKey: Data) -> Bool {
+        canSignCallCount += 1
         return canSignResult
     }
 
     func signAuthDigest(authDigest: Data, publicKey: Data) async throws -> Data {
+        signCallCount += 1
         onSign?()
-        return Data(repeating: 0x00, count: 64)
+        return Data(repeating: 0x00, count: signatureLength)
     }
 }
 

@@ -75,17 +75,17 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// call.
     ///
     /// Validation order:
-    /// Steps 1-4 run inline here; steps 5-6 are enforced downstream by
-    /// ``multiSignerContractCall(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``
-    /// (via `validateContractCallArgs`), not in this method.
-    /// 1. ``OZSmartAccountKitProtocol/requireConnected()`` — throws
+    /// 1. ``OZSmartAccountKitProtocol/requireConnected()`` throws
     ///    ``SmartAccountWalletException/NotConnected`` when no wallet is connected.
     /// 2. `requireStellarAddress(_:fieldName:)` over `recipient`.
     /// 3. Self-transfer guard (recipient must differ from the connected
     ///    contract id).
-    /// 4. Amount parsing via ``OZTransactionOperations/amountToBaseUnits(_:decimals:)``.
-    /// 5. `selectedSigners.isEmpty` — throws ``SmartAccountValidationException/InvalidInput``.
-    /// 6. `tokenContract` validation.
+    /// 4. An empty `selectedSigners` throws ``SmartAccountValidationException/InvalidInput``.
+    /// 5. Without `decimals`: `tokenContract`, the amount format, the signer set and the
+    ///    deployer are checked before the decimals are read.
+    /// 6. Amount parsing via ``OZTransactionOperations/amountToBaseUnits(_:decimals:)``.
+    /// 7. With `decimals`: `tokenContract` validation in
+    ///    ``multiSignerContractCall(target:targetFn:targetArgs:selectedSigners:forceMethod:resolveContextRuleIds:)``.
     ///
     /// - Parameters:
     ///   - tokenContract: SEP-41 token contract address (`C…` strkey).
@@ -137,6 +137,10 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
                 reason: "Cannot transfer to self"
             )
         }
+
+        // Without `decimals`, the decimals are read over the RPC; an empty selection is
+        // refused before that request.
+        try requireNonEmptySelectedSigners(selectedSigners)
 
         let resolvedDecimals: Int
         if let decimals = decimals {
@@ -1034,21 +1038,14 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///   - publicKey: 32-byte Ed25519 public key used to verify the signature.
     ///   - authDigest: 32-byte message that was signed.
     ///   - verifierAddress: On-chain verifier contract address; used only in error messages.
-    /// - Throws: ``SmartAccountTransactionException/signingFailed`` when the length check, key
-    ///   construction, or signature verification fails.
+    /// - Throws: ``SmartAccountTransactionException/signingFailed`` when the key construction
+    ///   or signature verification fails.
     private func locallyVerifyEd25519(
         rawSignature: Data,
         publicKey: Data,
         authDigest: Data,
         verifierAddress: String
     ) throws {
-        guard rawSignature.count == SmartAccountConstants.ed25519SignatureSize else {
-            throw SmartAccountTransactionException.signingFailed(
-                reason: "Ed25519 signing source returned \(rawSignature.count) bytes for verifier " +
-                    "\(verifierAddress); expected \(SmartAccountConstants.ed25519SignatureSize)"
-            )
-        }
-
         let pubKeyObj: PublicKey
         do {
             pubKeyObj = try PublicKey([UInt8](publicKey))
@@ -1200,6 +1197,10 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
 
         try requireNonBlankFunctionName(targetFn)
 
+        try requireNonEmptySelectedSigners(selectedSigners)
+    }
+
+    private func requireNonEmptySelectedSigners(_ selectedSigners: [OZSelectedSigner]) throws {
         if selectedSigners.isEmpty {
             throw SmartAccountValidationException.invalidInput(
                 field: "selectedSigners",

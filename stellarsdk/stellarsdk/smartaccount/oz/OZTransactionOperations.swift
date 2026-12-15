@@ -29,17 +29,21 @@ import Security
 /// ```
 public struct OZTransactionResult: Sendable, Equatable, Hashable {
 
-    /// `true` when the transaction was accepted by the network and confirmed
-    /// successfully on-chain; `false` for every other outcome (simulation failure,
-    /// network rejection, polling timeout, on-chain `FAILED` status).
+    /// `true` when the transaction was confirmed successfully on chain. `false` when the
+    /// network or the relayer refused it, a simulation failure the relayer reports
+    /// included, when it failed on chain, and when polling did not confirm it or failed.
+    /// A simulation that fails before submission throws instead of returning a result.
     public let success: Bool
 
-    /// Stellar transaction hash assigned at submission. `nil` only when submission
-    /// failed before a hash could be assigned (for example, simulation failure).
+    /// Stellar transaction hash. Set on every result of an RPC submission, a refusal
+    /// included. Through the relayer it is set only when the relayer accepted the
+    /// transaction and named its hash, and `nil` otherwise, for example after a
+    /// simulation failure the relayer reports. For an unknown `addNewPasskeySigner`
+    /// outcome, this contains the transaction hash when available.
     public let hash: String?
 
-    /// Ledger sequence number that included the transaction. Present only after
-    /// successful confirmation polling.
+    /// Ledger sequence number that included the transaction. Set when polling found
+    /// the transaction successful or failed on chain.
     public let ledger: UInt32?
 
     /// Human-readable failure description. `nil` on success.

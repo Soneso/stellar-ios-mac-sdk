@@ -112,9 +112,9 @@ public enum OZSelectedSigner: Sendable, Hashable {
 ///     threshold: 50
 /// )
 ///
-/// // Spend at most one XLM per ledger day.
+/// // Spend at most one XLM (10,000,000 stroops at 7 decimals) per ledger day.
 /// let spending = OZPolicyInstallParams.spendingLimit(
-///     spendingLimit: "1",
+///     spendingLimit: "10000000",
 ///     periodLedgers: 17_280
 /// )
 /// ```
@@ -144,7 +144,7 @@ public enum OZPolicyInstallParams: Sendable {
     ///
     /// - Parameters:
     ///   - spendingLimit: Maximum cumulative amount in the token's base units as
-    ///     a non-negative integer string (digits only, no decimal point). This is
+    ///     a positive integer string (digits only, no decimal point). This is
     ///     the raw on-chain amount already scaled by the token's `decimals`; the
     ///     caller is responsible for that scaling.
     ///   - periodLedgers: Rolling window length in ledgers (Stellar produces a
@@ -559,8 +559,9 @@ public final class OZPolicyManager: OZManagerHelpers, @unchecked Sendable {
     /// token's base units using `decimals` (default 7).
     ///
     /// - Parameters:
-    ///   - contextRuleId: Context-rule identifier the policy is being added to
-    ///     (zero is the default rule).
+    ///   - contextRuleId: Context-rule identifier the policy is being added to. The
+    ///     rule must be a CallContract rule; the contract refuses a spending limit on
+    ///     any other rule (error 3227).
     ///   - policyAddress: Policy contract address (`C…` strkey).
     ///   - spendingLimit: Maximum cumulative amount per period as a positive
     ///     decimal string (for example `"100"` or `"0.5"`). Converted to the

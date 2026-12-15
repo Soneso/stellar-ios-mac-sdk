@@ -160,8 +160,10 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// ``addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)``
     /// and the record's key; sync then approves it.
     ///
-    /// The on-chain addition requires authorization from an existing signer on the supplied
-    /// context rule, so the user is prompted twice in single-signer mode.
+    /// The wallet authorizes the change through one of its context rules, which automatic
+    /// resolution or `resolveContextRuleIds` selects; it need not be the rule the change edits.
+    /// In single-signer mode the user is prompted twice: for the registration and for the
+    /// authorization.
     ///
     /// - Parameters:
     ///   - contextRuleId: Context-rule identifier the new signer is being
@@ -524,8 +526,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// smart-account contract. The verifier address is sourced from
     /// ``OZSmartAccountConfig/webauthnVerifierAddress``.
     ///
-    /// The on-chain transaction requires authorization from an existing
-    /// signer on the specified context rule.
+    /// The wallet authorizes the change through one of its context rules, which automatic
+    /// resolution or `resolveContextRuleIds` selects; it need not be the rule the change edits.
     ///
     /// Contract call: `smart_account.add_signer(context_rule_id, signer) -> u32`.
     /// The assigned numeric id surfaces on
@@ -604,8 +606,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// address, the wallet included, is refused, because a contract delegate
     /// can let anyone authorize the account (GHSA-jpg9-m7w4-c7wc).
     ///
-    /// The on-chain transaction requires authorization from an existing
-    /// signer on the specified context rule.
+    /// The wallet authorizes the change through one of its context rules, which automatic
+    /// resolution or `resolveContextRuleIds` selects; it need not be the rule the change edits.
     ///
     /// - Parameters:
     ///   - contextRuleId: Context-rule identifier the new signer is being
@@ -652,8 +654,8 @@ public final class OZSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// invocation against the connected smart-account contract. The public
     /// key must be the canonical 32-byte Ed25519 encoding.
     ///
-    /// The on-chain transaction requires authorization from an existing
-    /// signer on the specified context rule.
+    /// The wallet authorizes the change through one of its context rules, which automatic
+    /// resolution or `resolveContextRuleIds` selects; it need not be the rule the change edits.
     ///
     /// - Parameters:
     ///   - contextRuleId: Context-rule identifier the new signer is being

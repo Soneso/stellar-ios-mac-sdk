@@ -23,7 +23,7 @@ import AuthenticationServices
 ///
 /// The host application must declare an `Associated Domains` entitlement
 /// (`webcredentials:<rpId>`) and publish a matching AASA file.
-/// See `docs/smart-accounts/webauthn-ios.md` for setup details.
+/// See `docs/smart-accounts/webauthn-apple.md` for setup details.
 ///
 /// Example:
 /// ```swift
@@ -52,7 +52,8 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
     /// entitlement entry in the host application.
     public let rpId: String
 
-    /// Human-readable Relying Party name displayed during passkey prompts.
+    /// Human-readable Relying Party name. Apple's passkey requests take only the relying
+    /// party ID; `rpName` is not sent.
     public let rpName: String
 
     /// Operation timeout in milliseconds. Applied to both `register` and
@@ -109,8 +110,8 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
     ///
     /// - Parameters:
     ///   - rpId: WebAuthn Relying Party identifier. Must be non-blank.
-    ///   - rpName: Human-readable RP name shown during passkey prompts. Must
-    ///     be non-blank.
+    ///   - rpName: Human-readable RP name. Must be non-blank. Apple's passkey requests
+    ///     take only the relying party ID; `rpName` is not sent.
     ///   - timeout: Operation timeout in milliseconds. Must be strictly
     ///     positive. Defaults to `defaultTimeoutMs` (60000).
     /// - Throws: `SmartAccountConfigurationException.InvalidConfig` when any input fails

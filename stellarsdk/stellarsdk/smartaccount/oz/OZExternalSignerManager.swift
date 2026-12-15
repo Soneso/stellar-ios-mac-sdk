@@ -617,15 +617,19 @@ public actor OZExternalSignerManager {
     /// the in-memory keypair registry is used. Throws when neither source is available.
     ///
     /// This method does not check whether the entry changes the smart account; the signing
-    /// pipelines of the kit make that check.
+    /// pipelines of the kit make that check. It does not verify the signature; the
+    /// multi-signer submission does.
     ///
     /// - Parameters:
     ///   - verifierAddress: Contract address (`C…` strkey) of the Ed25519 verifier contract.
     ///   - publicKey: 32-byte Ed25519 public key identifying the signer slot.
     ///   - authDigest: 32-byte auth digest to sign.
     /// - Returns: 64-byte raw Ed25519 signature over `authDigest`.
-    /// - Throws: ``SmartAccountValidationException/InvalidInput`` when no signing source is registered;
-    ///   ``SmartAccountTransactionException/SigningFailed`` when the adapter or in-memory keypair fails.
+    /// - Throws: ``SmartAccountValidationException/InvalidInput`` (code 7003) when `authDigest`
+    ///   is not 32 bytes, before the adapter is called, and when no signing source is registered;
+    ///   ``SmartAccountTransactionException/SigningFailed`` (code 5002) when the adapter's
+    ///   `signAuthDigest` throws, with that error as cause, and when it returns other than 64
+    ///   bytes. A cancelled task ends with `CancellationError`.
     public func signEd25519AuthDigest(
         verifierAddress: String,
         publicKey: Data,
@@ -641,6 +645,13 @@ public actor OZExternalSignerManager {
         publicKey: Data,
         authDigest: Data
     ) async throws -> Data {
+        // The auth digest is a SHA-256 hash.
+        guard authDigest.count == 32 else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "authDigest",
+                reason: "The auth digest must be 32 bytes, got: \(authDigest.count)"
+            )
+        }
         if let adapter = ed25519Adapter, adapter.canSignFor(verifierAddress: verifierAddress, publicKey: publicKey) {
             // Exit actor isolation for the potentially long-running adapter call.
             let rawSignature: Data
@@ -650,6 +661,12 @@ public actor OZExternalSignerManager {
                 throw SmartAccountTransactionException.signingFailed(
                     reason: "Ed25519 adapter signing failed for verifier \(SecretSeedRedaction.keyPositionText(verifierAddress)): \(SmartAccountException.messageOf(error) ?? "adapter signing failed")",
                     cause: error
+                )
+            }
+            guard rawSignature.count == SmartAccountConstants.ed25519SignatureSize else {
+                throw SmartAccountTransactionException.signingFailed(
+                    reason: "Ed25519 adapter returned \(rawSignature.count) bytes for verifier " +
+                        "\(SecretSeedRedaction.keyPositionText(verifierAddress)); expected \(SmartAccountConstants.ed25519SignatureSize)"
                 )
             }
             return rawSignature

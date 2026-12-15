@@ -127,7 +127,8 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
 
     /// Optional relayer endpoint URL for fee sponsoring.
     ///
-    /// When set, the relayer pays the fees, so users with empty wallets can transact.
+    /// When set, the relayer pays the fees, so users with empty wallets can transact. The URL
+    /// must use HTTPS, or `http://localhost` for development.
     public let relayerUrl: String?
 
     /// Optional indexer endpoint URL for the creation claims of wallets.
@@ -289,8 +290,9 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     ///           empty, holds an entry that is not a 64-character hex string, lacks
     ///           `accountWasmHash`, or holds a hash without a digest scheme; for a
     ///           `deployerSigner` together with a `deployerKeypair` or with an address that is
-    ///           not an account (G...) address; for an `indexerUrl` or a custom `horizonUrl`
-    ///           that does not use HTTPS (or `http://localhost`) or has no host; for an
+    ///           not an account (G...) address; for a `relayerUrl`, an `indexerUrl` or a
+    ///           custom `horizonUrl` that does not use HTTPS (or `http://localhost`) or has no
+    ///           host; for an
     ///           `acceptedDeployers` entry that is not an account (G...) address; for an
     ///           `acceptedBirthWasmHashes` list that is empty, holds an entry that is not a
     ///           64-character hex string, or lacks `accountWasmHash`; and for
@@ -368,6 +370,9 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
             )
         }
 
+        if let relayerUrl {
+            _ = try ozValidateAndNormalizeEndpoint(relayerUrl, label: "Relayer")
+        }
         if let indexerUrl {
             _ = try ozValidateAndNormalizeEndpoint(indexerUrl, label: "Indexer")
         }

@@ -393,6 +393,31 @@ final class OZMultiSignerManagerTests: XCTestCase {
         }
     }
 
+    /// Without `decimals`, an empty selection is refused before the token decimals are read.
+    func test_multiSignerTransfer_emptySignersWithoutDecimals_throwsBeforeAnyRequest() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer {
+            MockSorobanServer.deactivate()
+            MockURLProtocol.reset()
+        }
+        let (_, manager) = try scriptedKit(script: script, deployer: try deterministicDeployer(seed: 0x31))
+        do {
+            _ = try await manager.multiSignerTransfer(
+                tokenContract: pipelineTargetContract,
+                recipient: validAccountAddress,
+                amount: "10",
+                selectedSigners: []
+            )
+            XCTFail("expected SmartAccountValidationException.InvalidInput")
+        } catch let error as SmartAccountValidationException.InvalidInput {
+            XCTAssertEqual(error.message, "Invalid input for selectedSigners: At least one signer must be provided")
+        }
+        XCTAssertEqual(script.simulateCallCount, 0)
+        XCTAssertEqual(script.getLedgerEntriesCallCount, 0)
+        XCTAssertEqual(script.getLatestLedgerCallCount, 0)
+    }
+
     // ========================================================================
     // multiSignerTransfer — forceMethod parameter acceptance (3 cases)
     // ========================================================================
