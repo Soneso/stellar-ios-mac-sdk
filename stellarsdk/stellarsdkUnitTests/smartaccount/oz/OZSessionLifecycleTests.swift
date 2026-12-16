@@ -172,6 +172,10 @@ final class OZSessionLifecycleTests: XCTestCase {
             connectedAt: 1000,
             expiresAt: 2000
         )
+        // A pending addition marker.
+        try await storage.save(credential: OZStoredCredential(
+            credentialId: "expired-cred", publicKey: testPublicKey(), contractId: testContractId,
+            deploymentStatus: .pending, contextRuleId: 1))
         try await storage.saveSession(expired)
         let recorder = SessionDisconnectEventRecorder()
         kit.events.on(.sessionExpired) { event in recorder.record(event) }

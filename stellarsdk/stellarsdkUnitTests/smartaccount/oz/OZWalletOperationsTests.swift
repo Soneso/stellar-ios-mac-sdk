@@ -899,7 +899,8 @@ final class OZWalletOperationsTests: XCTestCase {
     func test_connectWallet_cancelledByExpirationListener_afterTheSessionIsCleared() async throws {
         // The restore clears an expired session before it emits sessionExpired.
         let fixture = try OZCancellationKitFixture()
-        let session = OZStoredSession(credentialId: "Y3JlZA", contractId: OZCancellationFixture.contract, connectedAt: 0, expiresAt: 1)
+        try await fixture.saveApprovedRecord()
+        let session = OZStoredSession(credentialId: "Y3JlZA", contractId: fixture.derivedContract, connectedAt: 0, expiresAt: 1)
         fixture.storage.sessionOverride = session
         let clears = LockedBox(0)
         fixture.storage.onOperation = { if $0 == "clearSession" { clears.modify { $0 += 1 } } }
@@ -995,6 +996,8 @@ final class OZWalletOperationsTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let storage = try OZUserDefaultsStorageAdapter(suiteName: suite)
         let session = OZStoredSession(credentialId: "Y3JlZA", contractId: OZCancellationFixture.contract, connectedAt: 0, expiresAt: 1)
+        try await storage.save(credential: OZStoredCredential(credentialId: "Y3JlZA", publicKey: OZCancellationFixture.key,
+            contractId: OZCancellationFixture.contract, deploymentStatus: .deployed, birthWasmHash: OZAuthDigestWasm.defaultLegacyHex))
         try await storage.saveSession(session)
         let before = defaults.string(forKey: OZStorageKeys.sessionKey)
         XCTAssertNotNil(before)
@@ -2398,32 +2401,105 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertNotEqual(renewed?.expiresAt, .max)
     }
 
-    func test_connectWallet_sessionRestore_withoutApproval_clearsSessionBeforeAnyRead() async throws {
+    func test_connectWallet_sessionRestore_withoutApproval_keepsSessionWithoutNetworkReads() async throws {
+        for expired in [false, true] {
+            let script = activatePipelineRpc()
+            defer { deactivatePipelineRpc() }
+            let fixture = try makeDeployPipelineFixture()
+            try await savePipelineCredential(in: fixture)
+            fixture.kit.setConnectedState(credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId)
+            let session = OZStoredSession(credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId,
+                                          connectedAt: 1, expiresAt: expired ? 2 : .max)
+            try await fixture.storage.saveSession(session)
+
+            let result = try await fixture.walletOps.connectWallet()
+            let again = try await fixture.walletOps.connectWallet()
+
+            XCTAssertNil(result, "expired \(expired)")
+            XCTAssertNil(again, "expired \(expired)")
+            let stored = try await fixture.storage.getSession()
+            XCTAssertEqual(stored, session, "expired \(expired)")
+            XCTAssertFalse(fixture.kit.isConnected)
+            XCTAssertEqual(fixture.events.allEvents, [.walletDisconnected(contractId: fixture.derivedContractId)])
+            XCTAssertEqual(script.getLedgerEntriesCallCount, 0)
+            XCTAssertEqual(script.simulateCallCount, 0)
+            XCTAssertTrue(fixture.provider.authenticateCalls.isEmpty)
+        }
+    }
+
+    func test_connectWallet_keptSession_namesTheWalletAPromptCannotFind() async throws {
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
         let fixture = try makeDeployPipelineFixture()
-        try await savePipelineCredential(in: fixture)
-        fixture.kit.setConnectedState(credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId)
+        let wallet = try SmartAccountUtils.deriveContractAddress(credentialId: fixture.credentialIdBytes,
+            deployerPublicKey: try KeyPair.generateRandomKeyPair().accountId, networkPassphrase: Network.testnet.passphrase)
+        try script.setWalletInstanceResponse(contractId: wallet)
         try await fixture.storage.saveSession(OZStoredSession(
-            credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId,
-            connectedAt: 1, expiresAt: .max))
+            credentialId: pipelineCredentialIdB64Url, contractId: wallet, connectedAt: 1, expiresAt: .max))
+        fixture.provider.enqueueAuthenticate(
+            RecordingWebAuthnFixtures.authenticationResult(credentialId: fixture.credentialIdBytes))
 
-        let result = try await fixture.walletOps.connectWallet()
+        _ = await assertRefusal(SmartAccountWalletException.NotFound.self) {
+            _ = try await fixture.walletOps.connectWallet(options: OZConnectWalletOptions(prompt: true))
+        }
+        let kept = try await fixture.storage.getSession()
+        _ = try await fixture.walletOps.connectToContract(contractId: try XCTUnwrap(kept?.contractId))
 
-        XCTAssertNil(result)
-        let session = try await fixture.storage.getSession()
-        XCTAssertNil(session)
-        XCTAssertFalse(fixture.kit.isConnected)
-        XCTAssertEqual(fixture.events.allEvents, [.walletDisconnected(contractId: fixture.derivedContractId)])
-        XCTAssertEqual(script.getLedgerEntriesCallCount, 0)
-        XCTAssertEqual(script.simulateCallCount, 0)
-        XCTAssertTrue(fixture.provider.authenticateCalls.isEmpty)
+        let cleared = try await fixture.storage.getSession()
+        XCTAssertNil(cleared)
+        let connected = try fixture.kit.requireConnected()
+        XCTAssertEqual(connected.contractId, wallet)
+        XCTAssertNil(connected.credentialId)
+    }
+
+    func test_connectWallet_cancelledRecordReadOfAKeptSession_keepsSessionAndConnection() async throws {
+        let fixture = try OZCancellationKitFixture()
+        let session = OZStoredSession(credentialId: "Y3JlZA", contractId: fixture.derivedContract, connectedAt: 0, expiresAt: .max)
+        try await fixture.backing.saveSession(session)
+        fixture.kit.setConnectedState(credentialId: "Y3JlZA", contractId: fixture.derivedContract)
+        fixture.storage.onOperation = { if $0 == "get" { cancelCurrentTask() } }
+        let events = WalletEventRecorder(emitter: fixture.kit.events)
+
+        await assertThrowsCancellationError { try await fixture.kit.walletOperations.connectWallet() }
+
+        XCTAssertEqual(fixture.kit.contractId, fixture.derivedContract)
+        let stored = try await fixture.backing.getSession()
+        XCTAssertEqual(stored, session)
+        XCTAssertTrue(events.allEvents.isEmpty)
+        await fixture.kit.close()
+    }
+
+    func test_connectWallet_expiredSession_unreadableRecordOrMalformedId_throwsAndKeepsSessionAndConnection() async throws {
+        for malformed in [false, true] {
+            let fixture = try OZCancellationKitFixture()
+            let credentialId = malformed ? "not base64!" : "Y3JlZA"
+            let session = OZStoredSession(credentialId: credentialId, contractId: fixture.derivedContract, connectedAt: 0, expiresAt: 1)
+            try await fixture.backing.saveSession(session)
+            fixture.kit.setConnectedState(credentialId: credentialId, contractId: fixture.derivedContract)
+            fixture.storage.onOperation = { if $0 == "get" { throw NSError(domain: "Storage", code: 3) } }
+            let events = WalletEventRecorder(emitter: fixture.kit.events)
+
+            do {
+                _ = try await fixture.kit.walletOperations.connectWallet()
+                XCTFail("expected an error, malformed \(malformed)")
+            } catch {
+                XCTAssertTrue(malformed ? error is SmartAccountValidationException.InvalidInput
+                              : error is SmartAccountStorageException.ReadFailed, "\(error)")
+            }
+
+            XCTAssertEqual(fixture.kit.contractId, fixture.derivedContract)
+            let stored = try await fixture.backing.getSession()
+            XCTAssertEqual(stored, session)
+            XCTAssertTrue(events.allEvents.isEmpty)
+            await fixture.kit.close()
+        }
     }
 
     func test_connectWallet_sessionRestore_staleEnd_keepsANewerConnection() async throws {
         // An expired session of the connection ends it before sessionExpired is emitted.
         let expiring = try OZCancellationKitFixture()
         let wallet = expiring.derivedContract
+        try await expiring.saveApprovedRecord()
         expiring.kit.setConnectedState(credentialId: "Y3JlZA", contractId: wallet)
         try await expiring.backing.saveSession(OZStoredSession(credentialId: "Y3JlZA", contractId: wallet, connectedAt: 0, expiresAt: 1))
         let connectedAtExpiry = LockedBox<Bool?>(nil)
@@ -2439,7 +2515,7 @@ final class OZWalletOperationsTests: XCTestCase {
 
         // A refused restore keeps a connection or a stored session that is not the restored one.
         let races = ["other credential", "same credential", "same credential at the reread",
-                     "same credential during the clear", "replaced session", "connected before"]
+                     "same credential during the clear", "replaced session", "connected before", "unapproved record"]
         for race in races {
             let script = MockSorobanServerScript()
             MockSorobanServer.activate(script: script)
@@ -2448,7 +2524,8 @@ final class OZWalletOperationsTests: XCTestCase {
             let (kit, storage, contract) = (fixture.kit, fixture.storage, fixture.derivedContract)
             try script.setWalletInstanceResponse(contractId: contract,
                 executable: .wasm(WrappedData32(Data(repeating: 0x42, count: 32))))
-            try await fixture.saveApprovedRecord()
+            let unapproved = race == "unapproved record"
+            if !unapproved { try await fixture.saveApprovedRecord() }
             let session = OZStoredSession(credentialId: "Y3JlZA", contractId: contract, connectedAt: 1, expiresAt: .max)
             try await fixture.backing.saveSession(session)
             let kept = race == "other credential" || race == "connected before" ? "b3RoZXI" : "Y3JlZA"
@@ -2460,9 +2537,10 @@ final class OZWalletOperationsTests: XCTestCase {
                 switch operation {
                 case "get":
                     recordReads.modify { $0 += 1 }
-                    // The third record read is the canonical one inside the connect the restore refuses.
-                    guard recordReads.get() == 3 else { return }
-                    if race == "other credential" || race == "same credential" {
+                    // The third record read is the canonical one inside the connect the restore refuses; the
+                    // first one is the restore's own read of a record without approval.
+                    guard recordReads.get() == (unapproved ? 1 : 3) else { return }
+                    if race == "other credential" || race == "same credential" || unapproved {
                         kit.setConnectedState(credentialId: kept, contractId: contract)
                     }
                     if race == "other credential" || race == "replaced session" { storage?.sessionOverride = newer }
@@ -2482,7 +2560,7 @@ final class OZWalletOperationsTests: XCTestCase {
             let result = try await kit.walletOperations.connectWallet()
 
             XCTAssertNil(result, race)
-            XCTAssertEqual(recordReads.get(), 4, race)
+            XCTAssertEqual(recordReads.get(), unapproved ? 2 : 4, race)
             XCTAssertEqual(kit.contractId, contract, race)
             XCTAssertEqual(kit.credentialId, kept, race)
             XCTAssertTrue(events.allEvents.isEmpty, race)
@@ -2500,7 +2578,7 @@ final class OZWalletOperationsTests: XCTestCase {
     }
 
     func test_connectWallet_sessionRestore_failedClearOfAStaleSession_isThrownAndKeepsTheConnection() async throws {
-        for branch in ["refused code", "expired", "unapproved", "not found"] {
+        for branch in ["refused code", "expired", "not found"] {
             let script = MockSorobanServerScript()
             MockSorobanServer.activate(script: script)
             defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
@@ -2512,9 +2590,7 @@ final class OZWalletOperationsTests: XCTestCase {
             } else if branch == "not found" {
                 script.setEmptyGetLedgerEntriesResponse()
             }
-            if branch != "unapproved" {
-                try await fixture.saveApprovedRecord()
-            }
+            try await fixture.saveApprovedRecord()
             let session = OZStoredSession(credentialId: "Y3JlZA", contractId: contract, connectedAt: 1,
                                           expiresAt: branch == "expired" ? 2 : .max)
             try await fixture.backing.saveSession(session)
@@ -2698,6 +2774,9 @@ final class OZWalletOperationsTests: XCTestCase {
             RecordingWebAuthnFixtures.authenticationResult(credentialId: fixture.credentialIdBytes))
         try scriptWalletReads(script, fixture: fixture)
         script.enqueueVerifierAnswer(true)
+        // A session without this device's approval stays until the prompted connect replaces it.
+        try await fixture.storage.saveSession(OZStoredSession(
+            credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId, connectedAt: 1, expiresAt: 2))
         let lookup = indexerLookup(fixture: fixture, creationHash: creationHash)
         MockURLProtocol.requestHandler = { request in
             if request.url?.host == "indexer.example.com" {
@@ -2714,6 +2793,9 @@ final class OZWalletOperationsTests: XCTestCase {
         XCTAssertEqual(script.getTransactionCalls, [creationHash])
         try await assertApprovedPipelineCredential(storage: fixture.storage, contractId: fixture.derivedContractId,
                                                    transactionHash: nil)
+        let stored = try await fixture.storage.getSession()
+        let replaced = try XCTUnwrap(stored)
+        XCTAssertEqual(replaced.expiresAt - replaced.connectedAt, fixture.kit.config.sessionExpiryMs)
     }
 
     func test_connectWallet_promptTrue_webauthnDerivationHit_unacceptedCode_throwsAndKeepsCleanState() async throws {

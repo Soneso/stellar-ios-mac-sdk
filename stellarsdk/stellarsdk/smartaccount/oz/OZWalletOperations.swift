@@ -696,14 +696,17 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// stores the approval. A connect by credential ID prompts the passkey only then, or with
     /// `fresh`.
     ///
-    /// An expired session, a session without the approval or the marker (before any network
-    /// read), and a restore that ends with `ProvenanceUnverified`, `OwnershipUnverified`,
-    /// `CodeNotAccepted` or `NotFound` end the session: it is cleared, a connection with its
-    /// credential and contract ends, then `sessionExpired` is emitted for an expired session
-    /// and `walletDisconnected` when the connection ended; without `prompt` the call then
-    /// returns `nil`. A connection that replaced the restored one while the restore ran
-    /// stays, as does a stored session replaced before the restore reads it a second time; a
-    /// session saved after that read can be cleared. Other errors propagate without this
+    /// A session without the approval or the marker stays stored, expired or not, and the
+    /// restore makes no network read: a connection with its credential and contract ends, then
+    /// `walletDisconnected` is emitted; without `prompt` the call then returns `nil`. An
+    /// expired session with the approval or the marker, and a restore that ends with
+    /// `ProvenanceUnverified`, `OwnershipUnverified`, `CodeNotAccepted` or `NotFound` end the
+    /// session: it is cleared, a connection with its credential and contract ends, then
+    /// `sessionExpired` is emitted for an expired session and `walletDisconnected` when the
+    /// connection ended; without `prompt` the call then returns `nil`. A connection that
+    /// replaced the restored one while the restore ran stays, as does a stored session
+    /// replaced before the restore reads it a second time; a session saved after that read
+    /// can be cleared. Other errors propagate without this
     /// cleanup, and a failed storage call leaves the stored session as the adapter left it.
     /// A connect by prompt or by IDs refused for a wallet ends the connection to that wallet
     /// and removes its session.
@@ -761,12 +764,13 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         return OZAssertionVerification(kit: kit)
     }
 
-    /// Restores the stored session. An expired session ends. A session whose credential has
-    /// neither this device's approval of the wallet nor an addition marker ends before any
-    /// network read, since its restore would need a passkey prompt. A restore refused for its
-    /// wallet or ending with `NotFound` ends the session too, as
-    /// ``endStaleSession(_:generation:expired:)`` describes. Other errors propagate and keep
-    /// the session and the connection.
+    /// Restores the stored session. A session whose credential has neither this device's
+    /// approval of the wallet nor an addition marker stays stored, expired or not, since its
+    /// restore would need a passkey prompt; a connection with its credential and contract that
+    /// has not changed since the restore began ends with `walletDisconnected`. An expired
+    /// session with either, and a restore refused for its wallet or ending with `NotFound`, end
+    /// the session as ``endStaleSession(_:generation:expired:)`` describes. Other errors
+    /// propagate and keep the session and the connection.
     ///
     /// - Returns: The restored connection, or `nil` when no session restores.
     private func restoreSession() async throws -> OZConnectWalletResult? {
@@ -774,14 +778,18 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         guard let session = try await readSession() else {
             return nil
         }
-        if session.isExpired {
-            try await endStaleSession(session, generation: generation, expired: true)
-            return nil
-        }
         let record = try await credentialManager.getCredential(credentialId: session.credentialId)
         guard let record, record.contractOrNil == session.contractId,
               record.isApproved(for: session.contractId) || record.isAdditionMarker else {
-            try await endStaleSession(session, generation: generation, expired: false)
+            // The session stays: it may be the only stored copy of the wallet's address.
+            try Task.checkCancellation()
+            if kit.endConnection(atGeneration: generation, credentialId: session.credentialId, contractId: session.contractId) {
+                kit.events.emit(.walletDisconnected(contractId: session.contractId))
+            }
+            return nil
+        }
+        if session.isExpired {
+            try await endStaleSession(session, generation: generation, expired: true)
             return nil
         }
         do {

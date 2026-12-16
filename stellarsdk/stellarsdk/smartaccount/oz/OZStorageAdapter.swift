@@ -410,12 +410,17 @@ public protocol OZStorageAdapter: AnyObject, Sendable {
 
     /// Retrieves the stored session, an expired one included.
     ///
-    /// A session restore clears an expired session, ends a connection made with it, and emits
+    /// A session restore clears an expired session whose credential has this device's approval
+    /// or addition marker for the session's contract, ends a connection made with it, and emits
     /// ``OZSmartAccountEvent/sessionExpired(contractId:credentialId:)``, then
     /// ``OZSmartAccountEvent/walletDisconnected(contractId:)`` when it ended a connection. An
     /// adapter therefore returns the stored session, an expired one included, and never clears
     /// it on read. Returning `nil` for an expired session hides the expiry: a connection made
     /// with that session stays and the kit emits no event.
+    ///
+    /// A returned session is no proof of a connection. A session whose credential has neither
+    /// this device's approval nor an addition marker stays stored, expired or not, until a
+    /// successful connect replaces it or it is cleared.
     ///
     /// - Returns: The session, or `nil` if no session exists.
     /// - Throws: `SmartAccountStorageException.ReadFailed` if reading fails.

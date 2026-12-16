@@ -431,7 +431,9 @@ final class OZConnectToContractTests: XCTestCase {
 
         // 3) Refused session restore of A removes A's session.
         let storage3 = _ClearSessionControlStorage(throwOnClear: false)
-        try await storage3.saveSession(nonExpiredSession(credentialId: "cred-a", contractId: contractA))
+        try await storage3.save(credential: OZStoredCredential(credentialId: "Y3JlZA", publicKey: Data(repeating: 0x09, count: 65),
+            contractId: contractA, deploymentStatus: .deployed, contextRuleId: 1, birthWasmHash: OZAuthDigestWasm.defaultLegacyHex))
+        try await storage3.saveSession(nonExpiredSession(credentialId: "Y3JlZA", contractId: contractA))
         let kit3 = try makeRealKit(storage: storage3)
         try script.setWalletInstanceResponse(contractId: contractA, executable: unacceptedExecutable)
         let restored = try await kit3.walletOperations.connectWallet()
