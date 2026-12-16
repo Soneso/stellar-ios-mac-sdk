@@ -566,7 +566,7 @@ let kit = OZSmartAccountKit.create(config: config)
 
 switch try await kit.walletOperations.connectWallet() {
 case nil:
-    // No saved session — show a Connect button.
+    // Nothing restored: show a Connect button.
     break
 case .connected(_, let contractId, _):
     print("Reconnected to \(contractId)")
@@ -636,7 +636,7 @@ Otherwise the SDK reads the passkey's derived addresses, one for the configured 
 
 When this device neither approved the target nor added the passkey to it, the connect verifies the wallet's creation by the stored transaction hash, otherwise by the transaction the indexer names. It reads that transaction from the RPC, then from Horizon. The indexer supplies only that transaction; a connect never takes the wallet from its lookups. A verified connect stores the credential as approved. A network, HTTP, or RPC failure during contract lookup throws `SmartAccountTransactionException.SubmissionFailed` and keeps the stored session for a retry.
 
-Every connect checks the code of the contract before its creation, from the instance entry it reads, with no extra RPC request. Code outside `acceptedWasmHashes`, or no WASM code, throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects. A connect through the passkey prompt or with a credential ID that is refused with `CodeNotAccepted`, `ProvenanceUnverified` or `OwnershipUnverified` ends the connection to that contract. A session restore ends its session when the session has expired, and when no stored credential records that this device approved the session's wallet or added the passkey to it. It also ends it when the restore is refused with one of these errors or finds no wallet (`NotFound`). It clears the session and ends a connection made with that session only while that connection is unchanged since the restore began. It emits `sessionExpired` for an expired session, then `walletDisconnected` when it ended a connection, and returns `nil`, or prompts with `prompt: true`. The refusal removes the stored session when it names that contract. It disconnects the kit and emits `walletDisconnected` only when the kit is connected to that contract; another wallet's connection and session stay.
+Every connect checks the code of the contract before its creation, from the instance entry it reads, with no extra RPC request. Code outside `acceptedWasmHashes`, or no WASM code, throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects. A connect through the passkey prompt or with a credential ID that is refused with `CodeNotAccepted`, `ProvenanceUnverified` or `OwnershipUnverified` ends the connection to that contract. A session restore keeps its session, even when it has expired, when no stored credential records that this device approved the session's wallet or added the passkey to it. Otherwise it ends the session when the session has expired, and when the restore is refused with one of these errors or finds no wallet (`NotFound`). It clears an ended session and ends a connection made with that session only while that connection is unchanged since the restore began. It emits `sessionExpired` for an expired session it clears, then `walletDisconnected` when it ended a connection, and returns `nil`, or prompts with `prompt: true`. The refusal removes the stored session when it names that contract. It disconnects the kit and emits `walletDisconnected` only when the kit is connected to that contract; another wallet's connection and session stay.
 
 ### Headless connect (no passkey)
 

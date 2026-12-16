@@ -377,7 +377,7 @@ The wallet is the contract that the options or the passkey's stored credential n
 
 Before it connects, the kit checks the wallet's code and the passkey's context rule. The verifier contract verifies every passkey signature the call obtained. `fresh: true` skips none of these checks. A record that approves the wallet, or marks a passkey this device added to it, needs no creation check. The kit then uses the creation build stored in the record, which `acceptedBirthWasmHashes` must still list. For any other record, the kit verifies the wallet's creation and stores the approval. The creation check also connects a wallet whose deployment you submitted yourself, and one whose credential is `failed` while the wallet exists.
 
-A session restore runs without a prompt only when the session's credential approved the session's wallet or records a passkey this device added to it. It ends the session when the session has expired, when the credential records neither, and when the restore fails with `ProvenanceUnverified`, `OwnershipUnverified`, `CodeNotAccepted`, or `NotFound`. Ending clears the stored session, ends a connection with the session's passkey and wallet, and emits `sessionExpired` for an expired session, then `walletDisconnected` when a connection ended. When the session cannot be cleared, the connection stays, no event is emitted, and the call throws the storage adapter's error. Otherwise the call returns `nil`, or prompts with `prompt: true`. A transport error keeps the session and throws.
+A session restore runs without a prompt only when the session's credential approved the session's wallet or records a passkey this device added to it. When the credential records neither, the session stays stored, even when it has expired, and the restore makes no network request. An expired session of an approved wallet is cleared, with the event `sessionExpired`, and so is a session whose restore fails with `ProvenanceUnverified`, `OwnershipUnverified`, `CodeNotAccepted`, or `NotFound`. In all these cases the restore ends a connection with the session's passkey and wallet and emits `walletDisconnected`, and the call returns `nil`, or prompts with `prompt: true`. When the session cannot be cleared, the connection stays, no event is emitted, and the call throws the storage adapter's error. A transport error keeps the session and throws.
 
 A prompted or `credentialId` connect refused with `CodeNotAccepted`, `ProvenanceUnverified`, or `OwnershipUnverified` disconnects the kit from that wallet and removes its session. A failed removal does not stop the disconnect or the `walletDisconnected` event.
 
@@ -1753,7 +1753,7 @@ public enum OZSmartAccountEvent: Sendable, Equatable, Hashable {
 | `walletDisconnected` | `disconnect()` or `clearAll()` ends a connection, a session restore ends one, or the kit refuses the connected wallet: a connect refused with `ProvenanceUnverified`, `OwnershipUnverified`, or `CodeNotAccepted`, or a funded deployment or `connectToContract` whose code is not accepted. |
 | `credentialCreated` | A passkey is registered by `createWallet` or `addNewPasskeySigner`. Its wallet may not exist yet. |
 | `credentialDeleted` | `deleteCredential` deletes a record. |
-| `sessionExpired` | A session restore finds the session expired, before `walletDisconnected`. A storage adapter that returns no expired session prevents it. |
+| `sessionExpired` | A session restore ends the expired session of an approved wallet, before `walletDisconnected`. A storage adapter that returns no expired session prevents it. |
 | `transactionSigned` | A method that signs with the connected passkey (empty `selectedSigners`) has signed the authorization entries, before the submission. `credentialId` names the connected passkey, also when only source-account entries passed through, and is `nil` when the simulation returned no entries. The multi-signer path does not emit it. |
 | `transactionSubmitted` | The RPC queues a wallet transaction (`success` is `true`), or the relayer returns a hash for one (`success` is the relayer's). `success` reports the send, not the ledger result. Deployments, funding, and a send the RPC refuses emit none. |
 | `credentialSyncFailed` | A check of `sync` fails; `sync` then throws the same error. |
@@ -2181,7 +2181,7 @@ Stores the passkey records and the session. The kit reads its [device approvals]
 - be safe for concurrent calls;
 - throw on a failed read or on data it cannot decode, because `nil` means "no record";
 - throw `SmartAccountCredentialException.NotFound` from `update` for an unknown ID;
-- return an expired session from `getSession` and never clear it on read; the kit ends it and emits the events;
+- return an expired session from `getSession` and never clear it on read; the kit handles it as [connectWallet](#connectwallet) describes;
 - remove undecodable data in `clear()`, which removes the records and the session.
 
 `save` and `saveSession` overwrite. `delete` of an unknown ID does nothing.

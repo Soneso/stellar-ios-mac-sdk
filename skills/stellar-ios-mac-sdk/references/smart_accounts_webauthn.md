@@ -218,7 +218,7 @@ Contract notes:
 - `save` uses **upsert** semantics — a credential with the same ID is overwritten.
 - `update` applies a partial `OZStoredCredentialUpdate`: non-nil fields overwrite, nil fields are left unchanged. There is no way to set a previously non-nil field back to nil via `update` — call `save` with a full replacement, or construct a fresh `OZStoredCredential`. `update` throws `SmartAccountCredentialException.NotFound` for an unknown ID.
 - `clear` removes **all** credentials AND the stored session (hard reset).
-- `getSession()` returns the stored session, an expired one included, and `nil` only when no session exists; it never clears a session on read. A session restore through `connectWallet()` clears an expired session and emits `sessionExpired`, then `walletDisconnected` when it ended a connection made with that session ([connectWallet](./smart_accounts.md#connecting-to-a-wallet)). Code that calls `getSession()` itself checks `isExpired`.
+- `getSession()` returns the stored session, an expired one included, and `nil` only when no session exists; it never clears a session on read. A session restore through `connectWallet()` clears an expired session of a verified wallet and emits `sessionExpired`, then `walletDisconnected` when it ended a connection made with that session ([connectWallet](./smart_accounts.md#connecting-to-a-wallet)). Code that calls `getSession()` itself checks `isExpired`.
 - Errors surface as `SmartAccountStorageException.ReadFailed` / `SmartAccountStorageException.WriteFailed`.
 
 ### `OZStoredCredential`, `OZStoredSession`, `OZStoredCredentialUpdate`
@@ -726,7 +726,7 @@ actor MyStorageAdapter: OZStorageAdapter {
     }
 
     func getSession() async throws -> OZStoredSession? {
-        try backend.loadSession()          // expired included; the kit clears an expired session
+        try backend.loadSession()          // expired included; the restore decides what to clear
     }
 
     func clearSession() async throws {

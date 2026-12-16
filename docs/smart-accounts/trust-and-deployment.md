@@ -18,7 +18,7 @@ When the checks pass, the kit stores an *approval* in the passkey's record in th
 
 With an approval, a connect skips the creation check and the prompt:
 
-- `connectWallet()` restores a saved session silently, without a passkey prompt. Without an approval, it clears the session and returns `nil`.
+- `connectWallet()` restores a saved session silently, without a passkey prompt. Without an approval, it keeps the session and returns `nil`.
 - `connectWallet(options: OZConnectWalletOptions(credentialId:))` connects without a prompt, unless you set `fresh: true`.
 
 Every connect, with or without an approval, still reads the wallet's code and the passkey's context rule from the network.
