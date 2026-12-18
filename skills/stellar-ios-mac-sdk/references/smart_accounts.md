@@ -485,7 +485,7 @@ The credential must already exist in storage with a valid `publicKey` (created b
 
 `createWallet` and `deployPendingCredential` throw from `WebAuthnException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `SmartAccountCredentialException`, or `SmartAccountStorageException`, and throw Swift's `CancellationError` when the app cancels the task that runs them. See [Error Handling](#error-handling).
 
-A canceled call does not mark the stored credential `failed` and does not delete it, though a credential update that has already started may complete. A `createWallet` call canceled before it starts shows no passkey prompt and stores no credential. If passkey registration completes, the call saves the credential as `pending` before reporting cancellation. A transaction the call has already submitted stays submitted, so the wallet can be on chain. The credential stays in storage in every case: a submitted creation leaves it `pending` with the hash. A creation confirmed with `autoSubmit` and a verified connect store the credential as approved; `sync` returns `true` for such a wallet and keeps the credential `pending` (see [Credential lifecycle](#credential-lifecycle)).
+A canceled call does not mark the stored credential `failed` and does not delete it, though a credential update that has already started may complete. A `createWallet` call canceled before it starts shows no passkey prompt and stores no credential. If passkey registration completes, the call saves the credential as `pending` before reporting cancellation. A transaction the call has already submitted stays submitted, so the wallet can be on chain. The credential stays in storage in every case: a submitted creation leaves it `pending` with the hash. A creation confirmed with `autoSubmit` and a verified connect store the credential as approved. `sync` leaves an approved credential unchanged and returns `true` only when context rule 0 is unexpired and holds the passkey exactly once. For the `pending` credential of a submitted creation, `sync` verifies the creation and reads context rule 0 without approving the credential (see [Credential lifecycle](#credential-lifecycle)).
 
 With `autoSubmit: true`, both wait for the transaction under the hash that the relayer or the RPC returned. They check that the confirmed transaction contains the wallet creation the call built, exactly once. They throw `SmartAccountTransactionException.SubmissionFailed` (5003) at once when that hash is missing or empty. After the confirmation they throw it when the confirmed transaction is unavailable, carries a different hash, or fails that check. When the network confirms no transaction under the hash while they poll, they throw `SmartAccountTransactionException.Timeout` (5004). Before they throw, they try to update the stored credential (see [Credential lifecycle](#credential-lifecycle)). It becomes `pending` after a timeout or a failed check of the confirmed transaction, because the network may still create the wallet, otherwise `failed`. With the shared default deployer, `deployPendingCredential` refuses a missing relayer before it builds the transaction and leaves the credential unchanged.
 
@@ -1120,8 +1120,8 @@ pending          --[confirmed creation, verified connect]--> deployed (birthWasm
 pending          --[addition's signer on chain]------------> deployed (contextRuleId set)
 pending          --[deploy failure]------------------------> failed (deploymentError set)
 pending          --[sync finds a contradicting wallet]-----> occupied (deploymentError set)
-occupied/failed  --[sync verifies the wallet]--------------> pending
-any              --[deleteCredential, wallet without the passkey]--> deleted from storage
+occupied/failed  --[sync verifies the wallet, rule 0 read]-> pending
+any              --[deleteCredential, sync returns false]----------> deleted from storage
 ```
 
 A confirmed creation and a verified connect store the credential as approved (`deployed` with `birthWasmHash`). Updating a credential after a failed or unconfirmed deployment is best effort. A failed storage write there does not fail the call, but a cancellation ends `createWallet` or `deployPendingCredential` with `CancellationError` (see [Failures](#failures)). Storing the credential as approved after a confirmed creation throws when the write fails. A credential can stay `pending` after a failed or canceled deployment. Connect or retry it as in [Contract lookup](#contract-lookup), or check it with `cm.sync(credentialId:)` once its wallet is on-chain (see [Syncing with on-chain state](#syncing-with-on-chain-state)). Reconnection uses the session and the approved credential; the indexer only names creation transactions. The public key stays on-chain as part of the context-rule signers.
@@ -1159,7 +1159,7 @@ try await cm.deleteCredential(credentialId: "x3Kq9VbZp1Lr0TnW8YcF2g")
 try await cm.clearAll()
 ```
 
-`deleteCredential` first runs `sync`. While `sync` returns `true` it throws `SmartAccountCredentialException.Invalid`. A `sync` that throws refuses the deletion with its error, except `ProvenanceUnverified` whose `reason.isPermanent` is `true`; then the credential is deleted. A record the storage cannot read throws `SmartAccountStorageException.ReadFailed` with a message that names `clearAll()`.
+`deleteCredential` first runs `sync`. While `sync` returns `true` it throws `SmartAccountCredentialException.Invalid`. A `sync` that throws refuses the deletion with its error, except `ProvenanceUnverified` whose `reason.isPermanent` is `true`; then the credential is deleted. A `false` result permits deletion; it does not prove that the passkey has no authority over the wallet. A record the storage cannot read throws `SmartAccountStorageException.ReadFailed` with a message that names `clearAll()`.
 
 ### Syncing with on-chain state
 
@@ -1168,7 +1168,8 @@ try await cm.clearAll()
 ```swift
 let deployed: Bool = try await cm.sync(credentialId: "x3Kq9VbZp1Lr0TnW8YcF2g")
 // true  -> the wallet holds the passkey (a credential of a passkey added on this device becomes approved)
-// false -> it does not, or no wallet exists yet; the credential stays (it may become .occupied or .failed)
+// false -> deleteCredential may delete it, which does not prove the passkey has no authority over the wallet;
+//          sync keeps the credential (it may become .occupied or .failed)
 
 let summary: OZSyncResult = try await cm.syncAll()
 print("Deployed: \(summary.deployed), pending: \(summary.pending), failed: \(summary.failed), occupied: \(summary.occupied)")
@@ -1178,12 +1179,14 @@ public struct OZSyncResult {
     public let pending: Int
     public let failed: Int
     public let occupied: Int
-    public let signerAbsent: Int                            // approved, but the rule does not hold the passkey
+    public let signerAbsent: Int                            // status deployed, but the rule does not hold the passkey
     public let notApplicable: Int                           // credential of neither kind
     public let outcomes: [String: OZCredentialSyncOutcome]  // keyed by credential ID
     public let errors: [String: Error]                      // each sync that threw
 }
 ```
+
+For an unapproved record of the wallet's creating passkey, when the wallet exists and its creation verifies, `sync` reads context rule 0. When that read does not throw, an `.occupied` or `.failed` credential returns to `.pending`, also when `sync` returns `false`.
 
 `syncAll` continues after a sync that throws. When the creation cannot be checked or a request fails, `sync` emits `credentialSyncFailed` and throws `ProvenanceUnverified`, `IndexerBehind`, `SmartAccountIndexerException` or `SmartAccountTransactionException`; the record stays unchanged.
 

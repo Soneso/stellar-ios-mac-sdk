@@ -810,12 +810,12 @@ Throws:
 public func sync(credentialId: String) async throws -> Bool
 ```
 
-Checks a record against its wallet on chain and returns `true` when the check of the table passes. For a creating passkey that this device has not approved, that check verifies the creation and does not read the wallet's current signers. It approves the record of a passkey added on this device, but not the record of a creating passkey; a verified connect does that.
+Checks a record against its wallet on chain and returns `true` when the check of the table passes. For a creating passkey that this device has not approved, that check verifies the creation and then reads context rule 0 without approving the record. It approves the record of a passkey added on this device, but not the record of a creating passkey; a verified connect does that.
 
 | Record | Check | Effect on the record |
 |---|---|---|
 | The wallet's creating passkey, approved | The passkey is in context rule 0. | None |
-| The wallet's creating passkey, not approved | The creation verifies as on a passkey connect. | `failed` or `occupied` becomes `pending`; a contradicting creation makes it `occupied`. |
+| The wallet's creating passkey, not approved | The creation verifies as on a passkey connect, and the passkey is in context rule 0. | A contradicting creation makes it `occupied` without reading the rule. After a verified creation and a rule read that does not throw, `failed` or `occupied` becomes `pending`, also when `sync` returns `false`. |
 | A passkey added to the wallet | The stored context rule holds the passkey. | Added on this device: approved. Addition failed on chain: `failed`. |
 | Neither | None; returns `false`. | None |
 
@@ -842,7 +842,7 @@ Throws:
 public func deleteCredential(credentialId: String) async throws
 ```
 
-Runs `sync` first, then deletes the record and emits `credentialDeleted`. A record whose wallet holds the passkey cannot be deleted.
+Runs `sync` first, then deletes the record and emits `credentialDeleted`. Deletion is refused when `sync` returns `true` or throws, unless the wallet's creation can permanently not be checked. A `false` result permits deletion; it does not prove that the passkey has no authority over the wallet.
 
 Throws:
 
@@ -999,7 +999,7 @@ public enum OZCredentialSyncOutcome: String, Sendable, Equatable, Hashable {
 |---|---|
 | `deployed` | `sync` returned `true`. |
 | `pending`, `failed`, `occupied` | The record has this status after the sync. |
-| `signerAbsent` | The record approves its wallet, but the wallet's context rule does not hold the passkey. |
+| `signerAbsent` | The record has status `deployed`, but the wallet's context rule does not hold the passkey. |
 | `notApplicable` | The record names a wallet outside the passkey's derived addresses and no context rule. |
 | `error` | The sync threw; `errors` holds the error. |
 
