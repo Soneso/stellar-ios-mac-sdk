@@ -24,7 +24,7 @@ public enum OZCredentialSyncOutcome: String, Sendable, Equatable, Hashable {
     /// accepted birth profile.
     case occupied
 
-    /// The record approves its wallet, whose context rule no longer holds the passkey.
+    /// The record has status `.deployed`, but the wallet's context rule does not hold the passkey.
     case signerAbsent
 
     /// The record names a wallet off the passkey's derived addresses without a context rule.
@@ -52,7 +52,7 @@ public struct OZSyncResult: Sendable, Equatable, Hashable {
     /// Number of credentials whose wallet contradicts the accepted birth profile.
     public let occupied: Int
 
-    /// Number of approving credentials whose signer the wallet's context rule no longer holds.
+    /// Number of credentials with status `.deployed` whose signer the wallet's context rule does not hold.
     public let signerAbsent: Int
 
     /// Number of credentials of neither kind, which sync does not check.
@@ -126,8 +126,8 @@ public struct OZSyncResult: Sendable, Equatable, Hashable {
 /// pending --[deploy failure]------------------> failed (deploymentError set)
 /// pending --[addition finds its signer on chain]-> deployed (context rule ID set)
 /// pending --[sync finds a contradicting wallet]-> occupied (deploymentError set)
-/// occupied/failed --[sync verifies the wallet]--> pending
-/// any     --[deleteCredential, wallet without the passkey]--> credential DELETED from storage
+/// occupied/failed --[sync verifies the wallet and reads rule 0]--> pending
+/// any     --[deleteCredential, sync returns false]--> credential DELETED from storage
 /// ```
 ///
 /// A `.deployed` record is this device's approval of its wallet: later connects with
@@ -353,10 +353,12 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///   deployer's derived address. Without a wallet there the result is `false`. A record that
     ///   holds this device's approval of the wallet reads context rule 0, which must be
     ///   unexpired and hold the passkey exactly once. Any other record verifies the wallet's
-    ///   creation, as a connect does: a verified creation gives `true` and returns an
-    ///   `.occupied` or `.failed` record to `.pending`; a creation that contradicts the accepted
-    ///   deployers, builds, policy sets or the record's passkey makes the record `.occupied` with
-    ///   the reason in `deploymentError` and gives `false`.
+    ///   creation, as a connect does. A creation that contradicts the accepted deployers,
+    ///   builds, policy sets or the record's passkey makes the record `.occupied` with the
+    ///   reason in `deploymentError` and gives `false`. After a verified creation the record
+    ///   reads context rule 0 in the same way, without becoming an approval: the result is
+    ///   `true` when the rule holds the passkey. Once that read succeeds, an `.occupied` or
+    ///   `.failed` record returns to `.pending`, also when the rule does not hold the passkey.
     /// - A record with a context rule ID: the wallet's stored rule must be unexpired and hold the
     ///   passkey exactly once. Then a record of a passkey added on this device becomes this
     ///   device's approval of the wallet. Otherwise such a record becomes `.failed` when its
@@ -431,10 +433,13 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
             try await saveSynced(record.withStatus(.occupied, error: error.message))
             return .occupied
         }
+        let holds = try await walletHoldsSigner(of: record, credentialId: credentialId, contractId: target, ruleId: 0)
+        var synced = record
         if record.deploymentStatus == .occupied || record.deploymentStatus == .failed {
-            try await saveSynced(record.withStatus(.pending, error: nil))
+            synced = record.withStatus(.pending, error: nil)
+            try await saveSynced(synced)
         }
-        return .deployed
+        return holds ? .deployed : OZCredentialManager.outcome(of: synced)
     }
 
     /// The outcome of a record that the sync leaves as it is and whose wallet does not hold
@@ -549,13 +554,14 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
 
     // MARK: - Public API: Delete
 
-    /// Deletes a credential from storage when its wallet does not hold the passkey.
+    /// Deletes a credential from storage when its sync returns `false`.
     ///
     /// Before deletion the manager runs ``sync(credentialId:)``. A sync that returns `true`
     /// refuses the deletion, and so does a sync that throws, unless the wallet's creation can
     /// never be verified: the creation history is unavailable, the indexer does not list the
     /// wallet, no creation hash is known without an indexer, or the creation transaction holds
-    /// no top-level creation of the wallet.
+    /// no top-level creation of the wallet. A `false` result permits deletion; it does not
+    /// prove that the passkey has no authority over the wallet.
     ///
     /// On successful deletion the manager emits a
     /// ``OZSmartAccountEvent/credentialDeleted(credentialId:)`` event.
@@ -567,7 +573,7 @@ public final class OZCredentialManager: OZCredentialManagerProtocol, @unchecked 
     ///     not base64url.
     ///   - ``SmartAccountCredentialException/NotFound`` when no credential with the supplied
     ///     identifier exists in storage.
-    ///   - ``SmartAccountCredentialException/Invalid`` when the wallet holds the passkey.
+    ///   - ``SmartAccountCredentialException/Invalid`` when the sync returns `true`.
     ///   - The error of the sync that refuses the deletion.
     ///   - ``SmartAccountStorageException/ReadFailed`` when reading the credential fails; for a
     ///     record the adapter cannot read, ``clearAll()`` removes it.

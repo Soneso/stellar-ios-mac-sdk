@@ -1445,19 +1445,129 @@ final class OZCredentialManagerTests: XCTestCase {
         }
     }
 
-    func test_sync_unapprovedBirthSigner_verifiesTheCreation() async throws {
-        // A verified creation returns an occupied or failed record to pending without approving it.
-        for (status, contract) in [(OZCredentialDeploymentStatus.occupied, ""), (.failed, nil)] as [(OZCredentialDeploymentStatus, String?)] {
+    /// Reads of rule 0 after a verified creation: the case, the scripted read, and whether the
+    /// rule holds the passkey (`nil` when the read throws).
+    private func ruleZeroReads() -> [(String, (SyncWorld) throws -> Void, Bool?)] {
+        let otherKey = P256.Signing.PrivateKey().publicKey.x963Representation
+        return [
+            ("live among other signers", { world in
+                let other = try OZExternalSigner(verifierAddress: world.verifier, keyData: otherKey + world.credentialIdBytes)
+                try world.script.enqueueContextRule(signers: [other, try self.passkey(world)])
+            }, true),
+            ("signer absent", { try $0.script.enqueueContextRule(signers: []) }, false),
+            ("expired", { try $0.script.enqueueContextRule(signers: [try self.passkey($0)], validUntil: .u32(999)) }, false),
+            ("#3000", { $0.script.enqueueSimulateError("HostError: Error(Contract, #3000)") }, false),
+            ("undecodable", { $0.script.enqueueSimulate(resultXdr: SCValXDR.u32(7).xdrEncoded) }, false),
+            ("signer twice", { try $0.script.enqueueContextRule(signers: [try self.passkey($0), try self.passkey($0)]) }, false),
+            ("read fails", { $0.script.enqueueSimulateError("HostError: Error(Contract, #3001)") }, nil)
+        ]
+    }
+
+    func test_sync_unapprovedBirthSigner_readsRuleZeroAfterTheVerifiedCreation() async throws {
+        // Without writing an approval: a read that does not throw returns an occupied or failed
+        // record to pending, also when the rule does not hold the passkey; a read that throws
+        // changes nothing. A deployed record without birthWasmHash is not an approval.
+        let starts: [(OZCredentialDeploymentStatus, String?, String?)] = [
+            (.pending, nil, ""), (.failed, "earlier", nil), (.occupied, "earlier", ""), (.deployed, nil, "")
+        ]
+        for (status, error, contract) in starts {
+            for (name, read, holds) in ruleZeroReads() {
+                for viaSyncAll in [false, true] {
+                    try await withSyncWorld { world in
+                        let label = "\(status) \(name) \(viaSyncAll ? "syncAll" : "sync")"
+                        let hash = try scriptCreation(world)
+                        let start = record(world, status: status, error: error, hash: hash, contract: contract)
+                        try await world.storage.save(credential: start)
+                        try world.script.setWalletInstanceResponse(contractId: world.wallet)
+                        try read(world)
+                        let events = WalletEventRecorder(emitter: world.kit.events)
+
+                        if viaSyncAll {
+                            let result = try await world.manager.syncAll()
+                            let outcome: OZCredentialSyncOutcome = holds == nil ? .error
+                                : holds == true ? .deployed : status == .deployed ? .signerAbsent : .pending
+                            XCTAssertEqual(result, OZSyncResult(
+                                deployed: outcome == .deployed ? 1 : 0, pending: outcome == .pending ? 1 : 0, failed: 0,
+                                occupied: 0, signerAbsent: outcome == .signerAbsent ? 1 : 0,
+                                outcomes: ["Y3JlZA": outcome], errors: holds == nil ? result.errors : [:]), label)
+                            XCTAssertEqual(result.errors.keys.sorted(), holds == nil ? ["Y3JlZA"] : [], label)
+                            XCTAssertEqual(result.errors["Y3JlZA"] is SmartAccountTransactionException.SimulationFailed, holds == nil, label)
+                        } else if let holds {
+                            let result = try await world.manager.sync(credentialId: "Y3JlZA")
+                            XCTAssertEqual(result, holds, label)
+                        } else {
+                            do {
+                                _ = try await world.manager.sync(credentialId: "Y3JlZA")
+                                XCTFail("expected SimulationFailed: \(label)")
+                            } catch is SmartAccountTransactionException.SimulationFailed {}
+                        }
+                        XCTAssertEqual(events.allEvents.map(\.eventTypeTag),
+                                       holds == nil ? [OZSmartAccountEventType.credentialSyncFailed.tag] : [], label)
+                        XCTAssertEqual(world.script.simulateCallCount, 1, label)
+                        let synced = try await world.storage.get(credentialId: "Y3JlZA")
+                        let recovers = holds != nil && (status == .failed || status == .occupied)
+                        XCTAssertEqual(synced, recovers ? record(world, hash: hash, contract: contract) : start, label)
+                    }
+                }
+            }
+        }
+    }
+
+    func test_syncAll_unapprovedBirthSignerWhoseRuleReadThrows_continues() async throws {
+        // Both rule reads throw, so whichever record comes first, the other is synced after a throw.
+        try await withSyncWorld { world in
+            let hash = try scriptCreation(world)
+            let unapproved = record(world, status: .occupied, error: "earlier", hash: hash)
+            try await world.storage.save(credential: unapproved)
+            try world.script.setWalletInstanceResponse(contractId: world.wallet)
+            let secondWallet = try SmartAccountUtils.deriveContractAddress(
+                credentialId: Data("cred2".utf8), deployerPublicKey: world.deployer.accountId,
+                networkPassphrase: Network.testnet.passphrase)
+            let approved = OZStoredCredential(
+                credentialId: "Y3JlZDI", publicKey: testPublicKey(), contractId: secondWallet,
+                deploymentStatus: .deployed, birthWasmHash: wasmHash, createdAt: 1)
+            try await world.storage.save(credential: approved)
+            try world.script.setWalletInstanceResponse(contractId: secondWallet)
+            world.script.enqueueSimulateError("HostError: Error(Contract, #3001)")
+            world.script.enqueueSimulateError("HostError: Error(Contract, #3001)")
+
+            let result = try await world.manager.syncAll()
+
+            XCTAssertEqual(result, OZSyncResult(
+                deployed: 0, pending: 0, failed: 0, outcomes: ["Y3JlZA": .error, "Y3JlZDI": .error], errors: result.errors))
+            XCTAssertEqual(result.errors.keys.sorted(), ["Y3JlZA", "Y3JlZDI"])
+            XCTAssertTrue(result.errors["Y3JlZA"] is SmartAccountTransactionException.SimulationFailed)
+            XCTAssertTrue(result.errors["Y3JlZDI"] is SmartAccountTransactionException.SimulationFailed)
+            let kept = try await world.storage.getAll()
+            XCTAssertEqual(Set(kept), [unapproved, approved])
+        }
+    }
+
+    func test_deleteCredential_unapprovedBirthSigner_followsTheRuleZeroRead() async throws {
+        // Rule 0 without the passkey allows the deletion; a live rule or a failing read refuses it.
+        for (name, read, holds) in ruleZeroReads() where ["signer absent", "live among other signers", "read fails"].contains(name) {
             try await withSyncWorld { world in
                 let hash = try scriptCreation(world)
-                try await world.storage.save(credential: record(world, status: status, error: "earlier", hash: hash, contract: contract))
+                let start = record(world, status: .failed, error: "earlier", hash: hash)
+                try await world.storage.save(credential: start)
                 try world.script.setWalletInstanceResponse(contractId: world.wallet)
+                // The sync and the delete's own sync each read rule 0.
+                try read(world)
+                try read(world)
+                let synced = try? await world.manager.sync(credentialId: "Y3JlZA")
+                XCTAssertEqual(synced, holds, name)
 
-                let result = try await world.manager.sync(credentialId: "Y3JlZA")
-
-                XCTAssertTrue(result)
-                let synced = try await world.storage.get(credentialId: "Y3JlZA")
-                XCTAssertEqual(synced, record(world, hash: hash, contract: contract))
+                do {
+                    try await world.manager.deleteCredential(credentialId: "Y3JlZA")
+                    XCTAssertEqual(holds, false, "deleted: \(name)")
+                } catch is SmartAccountCredentialException.Invalid {
+                    XCTAssertEqual(holds, true, name)
+                } catch is SmartAccountTransactionException.SimulationFailed {
+                    XCTAssertNil(holds, name)
+                }
+                XCTAssertEqual(world.script.simulateCallCount, 2, name)
+                let kept = try await world.storage.get(credentialId: "Y3JlZA")
+                XCTAssertEqual(kept, holds == false ? nil : holds == true ? record(world, hash: hash) : start, name)
             }
         }
     }
@@ -1478,6 +1588,7 @@ final class OZCredentialManagerTests: XCTestCase {
                 let result = try await world.manager.sync(credentialId: "Y3JlZA")
 
                 XCTAssertFalse(result, name)
+                XCTAssertEqual(world.script.simulateCallCount, 0, "\(name): rule 0 is not read")
                 let synced = try await world.storage.get(credentialId: "Y3JlZA")
                 XCTAssertEqual(synced?.deploymentStatus, .occupied, name)
                 XCTAssertTrue(synced?.deploymentError?.contains(reason) == true, "\(name): \(synced?.deploymentError ?? "")")
