@@ -132,15 +132,15 @@ Every deployment and wallet transaction goes to the network through a relayer or
 
 | Deployer | `relayerUrl` set | `relayerUrl` not set |
 |---|---|---|
-| Shared default | Relayer | Refused: `SmartAccountTransactionException.SubmissionFailed` before any prompt; `createWallet(autoSubmit: false)` returns the signed `relayerPayload` |
+| Shared default, also set as `deployerKeypair` | Relayer | Refused: `SmartAccountTransactionException.SubmissionFailed` before any prompt; `createWallet(autoSubmit: false)` returns the signed `relayerPayload` |
 | `deployerSigner` | Relayer | Refused; `createWallet(autoSubmit: false)` returns the signed `relayerPayload` |
-| Funded `deployerKeypair` | Relayer, or the RPC with `forceMethod: .rpc` | RPC |
+| Your own funded `deployerKeypair` | Relayer, or the RPC with `forceMethod: .rpc` | RPC |
 
 A relayer must return the hash of the transaction it submits for a deployment ([sendXdr](api-reference.md#sendxdr)). A relayer that filters submissions must allow your deployer address and your account WASM hash. The demo app's relayer works only on testnet. On mainnet, your app needs its own route:
 
 - Your own proxy in front of `https://channels.openzeppelin.com`, the mainnet endpoint of OpenZeppelin's managed [Channels service](https://docs.openzeppelin.com/relayer/1.10.x/guides/stellar-channels-guide), which pays the fees. The proxy keeps the Channels API key on your server and applies your allowlists and rate limits; the kit's [reference proxy](https://github.com/stellar/smart-account-kit/tree/main/relayer-proxy) shows this pattern on testnet.
 - A self-hosted OpenZeppelin Relayer with the [Channels plugin](https://docs.openzeppelin.com/relayer/plugins/channels), where a funded account of yours pays the fees.
-- A funded `deployerKeypair` without a relayer, which sources and pays every wallet transaction.
+- Your own funded `deployerKeypair` without a relayer, which sources and pays every wallet transaction.
 
 ## Deployer signer
 
@@ -257,7 +257,7 @@ func signDeployerEntry(
 }
 ```
 
-An app released with the deployer's secret key as `deployerKeypair` moves to a `deployerSigner` without new wallet addresses, because addresses derive from the deployer's address. Add a signer whose weight reaches the account's medium threshold, and keep its key on your backend. Release an update with a `deployerSigner` for the same address. Once your users have updated, set the account's `masterKeyWeight` to 0. Before that, the remaining signers' weights must also reach the high threshold, or nobody can change the account's signers or thresholds again. From then on, app versions with the old key can no longer create wallets or pay transaction fees with it; they still connect to their wallets.
+An app released with the secret key of your own deployer account as `deployerKeypair` moves to a `deployerSigner` without new wallet addresses, because addresses derive from the deployer's address. Add a signer whose weight reaches the account's medium threshold, and keep its key on your backend. Release an update with a `deployerSigner` for the same address. Once your users have updated, set the account's `masterKeyWeight` to 0. Before that, the remaining signers' weights must also reach the high threshold, or nobody can change the account's signers or thresholds again. From then on, app versions with the old key can no longer create wallets or pay transaction fees with it; they still connect to their wallets.
 
 ## Connect by contract address
 
