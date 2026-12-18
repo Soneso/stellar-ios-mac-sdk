@@ -141,7 +141,7 @@ case nil:
 }
 ```
 
-`.connected` carries the passkey's credential ID, the wallet's address, and `restoredFromSession`, which is `true` when the saved session restored the connection. The silent restore succeeds only on a device that approved the wallet: the device created it, added the passkey to it, or verified it in an earlier connect. [Device approval](trust-and-deployment.md#device-approval) explains what the kit checks and when it prompts.
+`.connected` carries the passkey's credential ID, the wallet's address, and `restoredFromSession`, which is `true` when the saved session restored the connection. The silent restore succeeds only on a device that approved the wallet: the device created it, added the passkey to it, or verified it in an earlier connect. The session expiry does not limit a connect with `credentialId`: to a wallet this device approved, it prompts only with `fresh: true`. [Device approval](trust-and-deployment.md#device-approval) explains what the kit checks and when it prompts.
 
 Other ways to connect:
 
@@ -433,7 +433,7 @@ do {
 | `storage` | `OZInMemoryStorageAdapter()` | Passkey records and the session. Use `OZKeychainStorageAdapter` in production; see [Choose storage](webauthn-apple.md#choose-storage). |
 | `deployerKeypair` | `nil` | Your own deployer account with its secret key. Without it and without `deployerSigner`, the kit uses the shared default deployer. |
 | `deployerSigner` | `nil` | Your own deployer account, signed on your backend; see [Deployer signer](trust-and-deployment.md#deployer-signer). Excludes `deployerKeypair`. |
-| `sessionExpiryMs` | 604,800,000 (7 days) | How long a saved session restores without a prompt. |
+| `sessionExpiryMs` | 604,800,000 (7 days) | How long a `connectWallet()` without `credentialId` can restore the saved session, counted from the connect or restore that saved it. |
 | `signatureExpirationLedgers` | 720 (about 1 hour) | How many ledgers a signature stays valid. At least 1; the network's `maxEntryTTL` limits it at submission. |
 | `timeoutInSeconds` | 30 | How long a signed transaction stays valid for submission; 0 means no limit. |
 | `indexerUrl` | `nil` | Indexer endpoint, HTTPS or `http://localhost`. `nil` uses the default indexer on testnet and mainnet. |

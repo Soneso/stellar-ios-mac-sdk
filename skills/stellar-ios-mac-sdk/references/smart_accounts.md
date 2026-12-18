@@ -106,7 +106,7 @@ Public types live under two source areas: a protocol-agnostic `core` layer (sign
 |-------|------|---------|-------|
 | `deployerKeypair` | `KeyPair?` | `nil` | `nil` together with a `nil` `deployerSigner` means use the default deterministic deployer |
 | `deployerSigner` | `OZDeployerSigner?` | `nil` | Signs the deployment authorization of your own deployer account whose secret key stays on your backend. Excludes `deployerKeypair`. See [Deployer signer](#deployer-signer) |
-| `sessionExpiryMs` | `Int64` | `604_800_000` (7 days) | Session duration for silent reconnect |
+| `sessionExpiryMs` | `Int64` | `604_800_000` (7 days) | How long `connectWallet()` without `credentialId` can restore the session, counted from the connect or restore that saved it |
 | `signatureExpirationLedgers` | `Int` | `StellarProtocolConstants.ledgersPerHour` (~1 h) | Auth-entry expiration in ledgers. Replay-protection window — consider shortening for high-value transfers. Must be `>= 1`. No client-side upper bound; the host enforces the network `maxEntryTTL` (CAP-0046-11) at submission. |
 | `timeoutInSeconds` | `Int` | `30` | Transaction TimeBounds window in seconds (`max_time = now + N`; `0` = no expiry). Must be `>= 0` |
 | `relayerUrl` | `String?` | `nil` | Enables a fee-sponsoring relayer. Required to submit with the default deployer or a `deployerSigner` |
