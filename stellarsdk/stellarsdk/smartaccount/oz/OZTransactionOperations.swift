@@ -1680,7 +1680,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         // RPC submission and Mode 2 both require a signed envelope.
         if !useRelayer || hasSourceAuth {
             if let name = try await kit.config.signOnlyDeployerName(signer) {
-                throw signOnlyDeployerSourceRefusal(name: name)
+                throw signOnlyDeployerSourceRefusal(name: name, sourceAccountAuth: hasSourceAuth)
             }
             do {
                 try transaction.sign(

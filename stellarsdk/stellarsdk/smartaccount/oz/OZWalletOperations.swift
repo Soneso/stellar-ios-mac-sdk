@@ -1594,13 +1594,12 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
                 throw SmartAccountTransactionException.submissionFailed(
                     reason: "Sign-only deploy simulation did not return one create-contract authorization entry")
             }
-            var credentials = SorobanAddressCredentialsXDR(
+            let credentials = SorobanAddressCredentialsXDR(
                 address: deployerSCAddress, nonce: try OZTransactionOperations.generateNonce(),
                 signatureExpirationLedger: expiration, signature: .void)
             var entry = SorobanAuthorizationEntryXDR(credentials: .address(credentials), rootInvocation: root)
             if let deployerSigner = kit.config.deployerSigner {
-                credentials.signature = try await deployerSignerSignature(deployerSigner, entry: entry, deployer: deployer)
-                entry.credentials = .address(credentials)
+                entry = try await deployerSignedEntry(deployerSigner, entry: entry)
             } else {
                 try entry.sign(signer: deployer, network: .custom(passphrase: kit.config.networkPassphrase))
             }
@@ -1870,7 +1869,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             deployer, method: resolveSubmissionMethod(forceMethod: forceMethod),
             relayerConfigured: kit.relayerClient != nil) {
             throw SmartAccountTransactionException.submissionFailed(
-                reason: "Refusing to source a smart-account deployment from \(name). It is sign-only: it may sign the deploy authorization entry, but must never provide the transaction sequence or fees. Configure a `relayerUrl`, or set a dedicated `deployerKeypair` you control.")
+                reason: "Refusing to source a smart-account deployment from \(name). It is sign-only: it may sign the deploy authorization entry, but must never provide the transaction sequence or fees. Configure a `relayerUrl` and submit through the relayer.")
         }
     }
 
@@ -1878,53 +1877,32 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     private func requireDeployerCanSign(_ deployer: KeyPair) throws {
         if deployer.privateKey == nil && kit.config.deployerSigner == nil {
             throw SmartAccountTransactionException.submissionFailed(
-                reason: "The deployer \(deployer.accountId) holds no secret key, so it cannot sign its deployment authorization entry. Set a `deployerSigner` that signs for it, or a `deployerKeypair` with its secret key.")
+                reason: "The deployer \(deployer.accountId) holds no secret key, so it cannot sign its deployment authorization entry. Set a `deployerSigner` for this account instead of the `deployerKeypair`.")
         }
     }
 
-    /// The account signature of `signer` for `entry`; a signer error is a `SigningFailed`.
-    private func deployerSignerSignature(
+    /// `entry` as `signer` returns it signed; a thrown error or an answer that does not decode
+    /// as an authorization entry is a `SigningFailed`.
+    private func deployerSignedEntry(
         _ signer: OZDeployerSigner,
-        entry: SorobanAuthorizationEntryXDR,
-        deployer: KeyPair
-    ) async throws -> SCValXDR {
-        let preimage = Data(try XDREncoder.encode(entry.buildPreimage(network: .custom(passphrase: kit.config.networkPassphrase))))
-        let result: OZSignAuthEntryResult
+        entry: SorobanAuthorizationEntryXDR
+    ) async throws -> SorobanAuthorizationEntryXDR {
+        let entryXdr = Data(try XDREncoder.encode(entry)).base64EncodedString()
+        let signedXdr: String
         do {
-            result = try await signer.signAuthEntry(
-                preimageXdr: preimage.base64EncodedString(),
-                options: OZSignAuthEntryOptions(networkPassphrase: kit.config.networkPassphrase, address: deployer.accountId))
+            signedXdr = try await signer.signAuthEntry(entryXdr: entryXdr)
         } catch {
             throw SmartAccountTransactionException.signingFailed(
-                reason: "deployerSigner failed to sign the deployment authorization entry of \(deployer.accountId): \(SmartAccountException.messageOf(error) ?? "unknown")",
+                reason: "deployerSigner failed to sign the deployment authorization entry of \(signer.address): \(SmartAccountException.messageOf(error) ?? "unknown")",
                 cause: error)
         }
-        let signature = try OZWalletOperations.verifiedDeployerSignature(result, preimage: preimage, deployer: deployer)
-        return OZTransactionOperations.classicalEd25519SignatureScVal(
-            publicKey: Data(deployer.publicKey.bytes), signature: signature)
-    }
-
-    /// The raw signature of `result`, checked here because with `autoSubmit: false` the signed
-    /// entry leaves the kit without a further simulation; a failed check is a `SigningFailed`.
-    private static func verifiedDeployerSignature(
-        _ result: OZSignAuthEntryResult,
-        preimage: Data,
-        deployer: KeyPair
-    ) throws -> Data {
-        let decoded = Data(base64Encoded: result.signedAuthEntry)
-        guard let signature = decoded, signature.count == StellarProtocolConstants.ED25519_SIGNATURE_SIZE else {
+        do {
+            return try SorobanAuthorizationEntryXDR(fromBase64: signedXdr)
+        } catch {
             throw SmartAccountTransactionException.signingFailed(
-                reason: "deployerSigner must return a base64-encoded \(StellarProtocolConstants.ED25519_SIGNATURE_SIZE)-byte Ed25519 signature, got \(decoded.map { "\($0.count) bytes" } ?? "a value that is not base64")")
+                reason: "deployerSigner returned a value that is not a base64 SorobanAuthorizationEntry XDR for the deployer \(signer.address)",
+                cause: error)
         }
-        if let signerAddress = result.signerAddress, signerAddress != deployer.accountId {
-            throw SmartAccountTransactionException.signingFailed(
-                reason: "deployerSigner reported the signer \(SecretSeedRedaction.keyPositionText(signerAddress)) instead of the deployer \(deployer.accountId)")
-        }
-        guard try deployer.verify(signature: [UInt8](signature), message: [UInt8](preimage.sha256Hash)) else {
-            throw SmartAccountTransactionException.signingFailed(
-                reason: "deployerSigner returned a signature that does not verify against the deployer \(deployer.accountId)")
-        }
-        return signature
     }
 
     /// Funding cannot hide a confirmed creation; cancellation and refused code still propagate.

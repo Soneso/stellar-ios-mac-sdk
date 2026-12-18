@@ -5179,7 +5179,7 @@ extension OZMultiSignerManagerTests {
                 XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
             } catch let error as SmartAccountTransactionException.SubmissionFailed {
                 XCTAssertEqual(error.code.code, 5003, row.name)
-                XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name))
+                XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name, sourceAccountAuth: true))
             }
             XCTAssertEqual(k.adapter.digests.count, 0, row.name)
             XCTAssertEqual(script.simulateCallCount, 1, row.name)

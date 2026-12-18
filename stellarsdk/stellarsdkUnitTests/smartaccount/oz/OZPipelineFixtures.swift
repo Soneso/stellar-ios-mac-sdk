@@ -755,51 +755,53 @@ final class OZRecordingWalletAdapter: OZExternalWalletAdapter, @unchecked Sendab
 }
 
 /// A deployer signer for `address`, by default the address of `keyPair`, that records every
-/// call. Without a `respond` override it returns the signature of `keyPair` over SHA-256 of
-/// the preimage.
+/// entry it receives. Without a `respond` override it returns the entry signed by `keyPair`
+/// for testnet, the network of the pipeline fixtures.
 final class OZRecordingDeployerSigner: OZDeployerSigner, @unchecked Sendable {
 
     let keyPair: KeyPair
     let address: String
     private let lock = NSLock()
-    private var _calls: [(preimageXdr: String, options: OZSignAuthEntryOptions)] = []
-    private var _respond: (@Sendable (String) async throws -> OZSignAuthEntryResult)?
+    private var _calls: [String] = []
+    private var _respond: (@Sendable (String) async throws -> String)?
 
     init(keyPair: KeyPair, address: String? = nil) {
         self.keyPair = keyPair
         self.address = address ?? keyPair.accountId
     }
 
-    /// Every call, in call order.
-    var calls: [(preimageXdr: String, options: OZSignAuthEntryOptions)] {
+    /// The base64 entry of every call, in call order.
+    var calls: [String] {
         lock.lock(); defer { lock.unlock() }
         return _calls
     }
 
-    /// Replaces the answer to the following calls; `nil` restores the signature of `keyPair`.
-    var respond: (@Sendable (String) async throws -> OZSignAuthEntryResult)? {
+    /// Replaces the answer to the following calls; `nil` restores the entry signed by `keyPair`.
+    var respond: (@Sendable (String) async throws -> String)? {
         get { lock.lock(); defer { lock.unlock() }; return _respond }
         set { lock.lock(); defer { lock.unlock() }; _respond = newValue }
     }
 
-    /// The base64 signature of `signer` over SHA-256 of the decoded `preimageXdr`.
-    static func signature(of signer: KeyPair, preimageXdr: String) -> String {
-        let preimage = Data(base64Encoded: preimageXdr) ?? Data()
-        return Data(signer.sign([UInt8](preimage.sha256Hash))).base64EncodedString()
+    /// The base64 entry `entryXdr` with one signature of each of `signers`, in that order, and
+    /// with `expiration` as its signature expiration ledger when given.
+    static func signed(_ entryXdr: String, by signers: [KeyPair], expiration: UInt32? = nil) throws -> String {
+        var entry = try SorobanAuthorizationEntryXDR(fromBase64: entryXdr)
+        for signer in signers {
+            try entry.sign(signer: signer, network: .testnet, signatureExpirationLedger: expiration)
+        }
+        return Data(try XDREncoder.encode(entry)).base64EncodedString()
     }
 
-    func signAuthEntry(preimageXdr: String, options: OZSignAuthEntryOptions) async throws -> OZSignAuthEntryResult {
-        let respond: (@Sendable (String) async throws -> OZSignAuthEntryResult)? = {
+    func signAuthEntry(entryXdr: String) async throws -> String {
+        let respond: (@Sendable (String) async throws -> String)? = {
             lock.lock(); defer { lock.unlock() }
-            _calls.append((preimageXdr, options))
+            _calls.append(entryXdr)
             return _respond
         }()
         if let respond {
-            return try await respond(preimageXdr)
+            return try await respond(entryXdr)
         }
-        return OZSignAuthEntryResult(
-            signedAuthEntry: OZRecordingDeployerSigner.signature(of: keyPair, preimageXdr: preimageXdr),
-            signerAddress: address)
+        return try OZRecordingDeployerSigner.signed(entryXdr, by: [keyPair])
     }
 }
 
@@ -910,14 +912,17 @@ extension OZPipelineFixtures {
         "The admin authorization root does not match the transaction host function."
 
     /// The refusal of the sign-only deployer that refusal texts name `name` as a transaction
-    /// source.
-    static func signOnlyDeployerRefusal(_ name: String) -> String {
-        return "Transaction submission failed: Refusing to source a transaction from \(name). It is sign-only: it may sign authorization entries, but must never be a transaction source or fee payer. Use a relayer (the relayer or channel account sources and pays) or configure a dedicated `deployerKeypair` with a secret key you control for this path."
+    /// source; `sourceAccountAuth` when an entry has source-account credentials.
+    static func signOnlyDeployerRefusal(_ name: String, sourceAccountAuth: Bool) -> String {
+        let remedy = sourceAccountAuth
+            ? "This call needs the deployer's source-account authorization, which a relayer cannot replace: set a `deployerKeypair` with its secret key."
+            : "Configure a `relayerUrl` and submit through the relayer."
+        return "Transaction submission failed: Refusing to source a transaction from \(name). It is sign-only: it may sign authorization entries, but must never be a transaction source or fee payer. \(remedy)"
     }
 
-    /// The refusal of an envelope whose fee-paying deployer `accountId` does not exist.
+    /// The refusal of an envelope whose source account, the deployer `accountId`, does not exist.
     static func missingDeployerAccount(_ accountId: String) -> String {
-        return "Transaction submission failed: The fee-paying source account \(accountId) must exist on-chain to submit this transaction. Use a relayer (fee sponsoring) so a sponsor account sources fees, or configure a dedicated `deployerKeypair` you control and fund that account."
+        return "Transaction submission failed: The transaction's source account \(accountId) must exist on-chain. Fund this account. A call that does not need this account's authorization can go through a relayer instead."
     }
 
     /// The refusal of a single-passkey submission on a headless connection.

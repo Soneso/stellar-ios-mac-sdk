@@ -5429,7 +5429,7 @@ extension OZTransactionOperationsPipelineTests {
                     XCTFail("\(label): expected SmartAccountTransactionException.SubmissionFailed")
                 } catch let error as SmartAccountTransactionException.SubmissionFailed {
                     XCTAssertEqual(error.code.code, 5003, label)
-                    XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name), label)
+                    XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name, sourceAccountAuth: true), label)
                 }
                 XCTAssertEqual(h.provider.registerCalls.count, registers ? 1 : 0, label)
                 XCTAssertEqual(h.provider.authenticateCalls.count, 0, label)
@@ -5513,7 +5513,7 @@ extension OZTransactionOperationsPipelineTests {
                 )
                 XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
             } catch let error as SmartAccountTransactionException.SubmissionFailed {
-                XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name))
+                XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal(row.name, sourceAccountAuth: false))
             }
             XCTAssertTrue(try TransactionEnvelopeXDR(xdr: transaction.encodedEnvelope()).txSignatures.isEmpty)
             XCTAssertEqual(script.sendCallCount, 0)
@@ -5599,7 +5599,7 @@ extension OZTransactionOperationsPipelineTests {
             XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
         } catch let error as SmartAccountTransactionException.SubmissionFailed {
             XCTAssertEqual(error.code.code, 5003)
-            XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal("the shared default deployer \(shared.accountId)"))
+            XCTAssertEqual(error.message, OZPipelineFixtures.signOnlyDeployerRefusal("the shared default deployer \(shared.accountId)", sourceAccountAuth: true))
         }
         XCTAssertEqual(h.provider.authenticateCalls.count, 0)
         XCTAssertEqual(script.sendCallCount, 0)

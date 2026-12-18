@@ -710,10 +710,15 @@ public protocol OZDeployerSigner: AnyObject, Sendable {
     /// The deployer's account (`G...`) address; the account must exist on the network.
     var address: String { get }
 
-    /// Returns the base64-encoded 64-byte Ed25519 signature of ``address`` over SHA-256 of the
-    /// decoded `preimageXdr`, the base64 `HashIDPreimage` XDR of the deployer's authorization
-    /// entry; `signerAddress` is `nil` or ``address``. The SDK verifies the signature against
-    /// ``address``; a thrown error or a failed check fails the deployment with
-    /// ``SmartAccountTransactionException/SigningFailed``.
-    func signAuthEntry(preimageXdr: String, options: OZSignAuthEntryOptions) async throws -> OZSignAuthEntryResult
+    /// Returns `entryXdr` signed for ``address``, as base64 `SorobanAuthorizationEntry` XDR.
+    ///
+    /// `entryXdr` is the base64 `SorobanAuthorizationEntry` XDR of the wallet creation, complete
+    /// except for its signature. The SDK deploys the returned entry as it is, so the signer may
+    /// set its own expiration ledger; the network decides whether its signatures reach the
+    /// account's thresholds. If the signer throws or does not return a valid entry, the call
+    /// throws ``SmartAccountTransactionException/SigningFailed``; `deployPendingCredential` tries
+    /// the deployment again, also after the network refused the signatures. When the caller
+    /// cancels the task, the call throws `CancellationError`; a `CancellationError` that the
+    /// signer throws while the task is not cancelled is a `SigningFailed`.
+    func signAuthEntry(entryXdr: String) async throws -> String
 }

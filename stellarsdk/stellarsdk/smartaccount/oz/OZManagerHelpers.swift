@@ -121,9 +121,9 @@ extension OZManagerHelpers {
         }
     }
 
-    /// Fetches the deployer account that sources and pays an envelope. A missing account
-    /// throws `SmartAccountTransactionException.SubmissionFailed` with the remedy; other
-    /// failures keep the ``fetchAccount(accountId:)`` text.
+    /// Fetches the deployer account that sources an envelope. A missing account throws
+    /// `SmartAccountTransactionException.SubmissionFailed` with the remedy; other failures keep
+    /// the ``fetchAccount(accountId:)`` text.
     func fetchDeployerAccount(accountId: String) async throws -> Account {
         let response = await kit.sorobanServer.getAccount(accountId: accountId)
         switch response {
@@ -131,7 +131,7 @@ extension OZManagerHelpers {
             return account
         case .failure(let error) where OZTransactionOperations.isAccountNotVisibleError(error):
             throw SmartAccountTransactionException.submissionFailed(
-                reason: "The fee-paying source account \(accountId) must exist on-chain to submit this transaction. Use a relayer (fee sponsoring) so a sponsor account sources fees, or configure a dedicated `deployerKeypair` you control and fund that account.",
+                reason: "The transaction's source account \(accountId) must exist on-chain. Fund this account. A call that does not need this account's authorization can go through a relayer instead.",
                 cause: error
             )
         case .failure(let error):
@@ -172,7 +172,7 @@ extension OZManagerHelpers {
             relayerConfigured: kit.relayerClient != nil,
             sourceAccountAuth: sourceAccountAuth
         ) {
-            throw signOnlyDeployerSourceRefusal(name: name)
+            throw signOnlyDeployerSourceRefusal(name: name, sourceAccountAuth: sourceAccountAuth)
         }
     }
 
@@ -216,10 +216,15 @@ extension OZManagerHelpers {
         }
     }
 
-    /// The refusal of the sign-only deployer `name` as a transaction source or fee payer.
-    func signOnlyDeployerSourceRefusal(name: String) -> SmartAccountTransactionException.SubmissionFailed {
+    /// The refusal of the sign-only deployer `name` as a transaction source or fee payer. With
+    /// `sourceAccountAuth`, an entry needs the deployer's source-account authorization, which a
+    /// relayer cannot give.
+    func signOnlyDeployerSourceRefusal(name: String, sourceAccountAuth: Bool) -> SmartAccountTransactionException.SubmissionFailed {
+        let remedy = sourceAccountAuth
+            ? "This call needs the deployer's source-account authorization, which a relayer cannot replace: set a `deployerKeypair` with its secret key."
+            : "Configure a `relayerUrl` and submit through the relayer."
         return SmartAccountTransactionException.submissionFailed(
-            reason: "Refusing to source a transaction from \(name). It is sign-only: it may sign authorization entries, but must never be a transaction source or fee payer. Use a relayer (the relayer or channel account sources and pays) or configure a dedicated `deployerKeypair` with a secret key you control for this path."
+            reason: "Refusing to source a transaction from \(name). It is sign-only: it may sign authorization entries, but must never be a transaction source or fee payer. \(remedy)"
         )
     }
 

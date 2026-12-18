@@ -1388,7 +1388,7 @@ final class OZManagerSelectedSignersTests: XCTestCase {
             ("forced relayer without a relayer", .relayer, false)
         ]
         for deployer in deployers {
-            let expected = OZPipelineFixtures.signOnlyDeployerRefusal(deployer.name)
+            let expected = OZPipelineFixtures.signOnlyDeployerRefusal(deployer.name, sourceAccountAuth: false)
             for route in routes {
                 let (kit, provider) = try await sharedDeployerKit(relayer: route.relayer, requests: requests,
                                                             deployerKeypair: deployer.keypair, deployerSigner: deployer.signer)

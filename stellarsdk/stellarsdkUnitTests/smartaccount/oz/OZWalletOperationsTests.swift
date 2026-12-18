@@ -411,10 +411,11 @@ final class OZWalletOperationsTests: XCTestCase {
                 XCTAssertTrue(try fixture.deployer.verify(signature: [UInt8](signature),
                     message: [UInt8](Data(try XDREncoder.encode(preimage)).sha256Hash)))
                 if let signer = mode.signer {
+                    var unsigned = credentials
+                    unsigned.signature = .void
                     XCTAssertEqual(signer.calls.count, retry ? 2 : 1, mode.name)
-                    XCTAssertEqual(signer.calls.last?.preimageXdr, Data(try XDREncoder.encode(preimage)).base64EncodedString(), mode.name)
-                    XCTAssertEqual(signer.calls.last?.options,
-                                   OZSignAuthEntryOptions(networkPassphrase: Network.testnet.passphrase, address: signer.address), mode.name)
+                    XCTAssertEqual(signer.calls.last, SorobanAuthorizationEntryXDR(
+                        credentials: .address(unsigned), rootInvocation: discovered.rootInvocation).xdrEncoded, mode.name)
                 }
             }
             XCTAssertEqual(nonces.count, 2)
@@ -513,12 +514,14 @@ final class OZWalletOperationsTests: XCTestCase {
 
     /// Answers each relayer `send` with `failure`, or else submits its `func` and `auth` from a
     /// fresh source account and confirms that transaction; every other request goes to
-    /// `script`. Returns the relayer request count and the relayed hashes.
+    /// `script`. Returns the relayer request count, the relayed hashes and the `auth` of each
+    /// accepted request.
     private func installRelayer(script: MockSorobanServerScript, failure: String? = nil) throws
-        -> (requests: LockedBox<Int>, hashes: LockedBox<[String]>) {
+        -> (requests: LockedBox<Int>, hashes: LockedBox<[String]>, auth: LockedBox<[[String]]>) {
         let source = try KeyPair.generateRandomKeyPair()
         let requests = LockedBox(0)
         let hashes = LockedBox<[String]>([])
+        let relayedAuth = LockedBox<[[String]]>([])
         MockURLProtocol.requestHandler = { request in
             guard request.url?.host == "relayer.example.com" else {
                 return MockSorobanServer.handle(request: request, script: script)
@@ -533,7 +536,9 @@ final class OZWalletOperationsTests: XCTestCase {
                 let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
                 XCTAssertNil(json["xdr"])
                 let function = try HostFunctionXDR(xdr: XCTUnwrap(json["func"] as? String))
-                let auth = try XCTUnwrap(json["auth"] as? [String]).map { try SorobanAuthorizationEntryXDR(fromBase64: $0) }
+                let authXdr = try XCTUnwrap(json["auth"] as? [String])
+                relayedAuth.modify { $0.append(authXdr) }
+                let auth = try authXdr.map { try SorobanAuthorizationEntryXDR(fromBase64: $0) }
                 XCTAssertEqual(auth.count, 1)
                 let transaction = try Transaction(sourceAccount: Account(keyPair: source, sequenceNumber: 200),
                     operations: [InvokeHostFunctionOperation(hostFunction: function, auth: auth)], memo: Memo.none)
@@ -546,7 +551,7 @@ final class OZWalletOperationsTests: XCTestCase {
                     try JSONSerialization.data(withJSONObject: ["success": true, "hash": hash])))
             } catch { return .failure(error) }
         }
-        return (requests, hashes)
+        return (requests, hashes, relayedAuth)
     }
 
     /// Runs `createWallet(autoSubmit: true)` or, with `retry`, `deployPendingCredential` for a
@@ -595,9 +600,46 @@ final class OZWalletOperationsTests: XCTestCase {
         }
     }
 
-    /// A relayer that refuses the deployment fails the call and marks the credential failed;
-    /// the deployment never falls back to the RPC.
-    func test_deployerSigner_relayerFailureNeverFallsBackToRpc() async throws {
+    /// The entry the `deployerSigner` returns, with one signature of a key other than the
+    /// deployer's or with two signatures and its own expiration ledger, reaches the build-only
+    /// payload or the relayer request unchanged, from either deployment method.
+    func test_deployerSigner_returnedEntryIsDeployedUnchanged() async throws {
+        let deployerKeyPair = try KeyPair.generateRandomKeyPair()
+        let keys = [try KeyPair.generateRandomKeyPair(), try KeyPair.generateRandomKeyPair()]
+        for retry in [false, true] {
+            for autoSubmit in [false, true] {
+                for (signers, expiration) in [([keys[0]], nil), (keys, UInt32(5000))] {
+                    let label = "\(signers.count) signatures, retry \(retry), autoSubmit \(autoSubmit)"
+                    let script = activatePipelineRpc()
+                    defer { deactivatePipelineRpc() }
+                    let relayer = try makeMockedRelayerClient()
+                    defer { relayer.close() }
+                    let signer = OZRecordingDeployerSigner(keyPair: deployerKeyPair)
+                    signer.respond = { try OZRecordingDeployerSigner.signed($0, by: signers, expiration: expiration) }
+                    let fixture = try makeDeployPipelineFixture(relayerClient: relayer, deployerSigner: signer)
+                    if retry {
+                        try await savePipelineCredential(in: fixture, deploymentStatus: .failed, deploymentError: "old error")
+                    } else {
+                        fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
+                    }
+                    script.enqueueSimulate(authEntries: [try sharedCreateEntry(fixture)])
+                    let relay = try installRelayer(script: script)
+                    let payload = retry
+                        ? try await fixture.walletOps.deployPendingCredential(
+                            credentialId: pipelineCredentialIdB64Url, autoSubmit: autoSubmit).relayerPayload
+                        : try await fixture.walletOps.createWallet(autoSubmit: autoSubmit).relayerPayload
+                    XCTAssertEqual(signer.calls.count, 1, label)
+                    let returned = try OZRecordingDeployerSigner.signed(XCTUnwrap(signer.calls.first), by: signers, expiration: expiration)
+                    XCTAssertEqual(payload?.auth, [returned], label)
+                    XCTAssertEqual(relay.auth.get(), autoSubmit ? [[returned]] : [], label)
+                }
+            }
+        }
+    }
+
+    /// A relayer that refuses the deployment fails the call and marks the credential failed,
+    /// without a fallback to the RPC; a retry of the credential then deploys.
+    func test_deployerSigner_relayerRefusalNeverFallsBackToRpc_andTheRetryDeploys() async throws {
         for retry in [false, true] {
             let script = activatePipelineRpc()
             defer { deactivatePipelineRpc() }
@@ -622,31 +664,39 @@ final class OZWalletOperationsTests: XCTestCase {
             XCTAssertEqual(relay.requests.get(), 1)
             XCTAssertEqual(script.sendCallCount, 0)
             XCTAssertFalse(fixture.kit.isConnected)
+
+            let accepting = try installRelayer(script: script)
+            script.enqueueSimulate(authEntries: [try sharedCreateEntry(fixture)])
+            let transactionHash = try await deploy(fixture, retry: true)
+            XCTAssertEqual(transactionHash, accepting.hashes.get().first)
+            XCTAssertEqual(fixture.kit.contractId, fixture.derivedContractId)
+            try await assertApprovedPipelineCredential(storage: fixture.storage, contractId: fixture.derivedContractId,
+                                                       transactionHash: transactionHash, "retry \(retry)")
+            XCTAssertEqual(signer.calls.count, 2)
+            XCTAssertEqual(script.sendCallCount, 0)
         }
     }
 
-    /// Every check of the signer's result fails either deployment method, with either `autoSubmit`
-    /// value, as a signing failure and marks the credential failed; a retry with a valid
-    /// signature deploys and connects without another registration.
+    /// A signer that throws, or answers with a value that does not decode as an authorization
+    /// entry, fails either deployment method with either `autoSubmit` value as a signing failure
+    /// and marks the credential failed; a retry with a signed entry deploys and connects without
+    /// another registration.
     func test_deployerSigner_badResultsFailSigning_andTheRetryDeploys() async throws {
         let deployerKeyPair = try KeyPair.generateRandomKeyPair()
-        let other = try KeyPair.generateRandomKeyPair()
         let address = deployerKeyPair.accountId
         let prefix = "Transaction signing failed: deployerSigner"
-        let rows: [(name: String, respond: @Sendable (String) async throws -> OZSignAuthEntryResult, reason: String)] = [
-            ("throws", { _ in throw NSError(domain: "Backend", code: 1, userInfo: [NSLocalizedDescriptionKey: "backend down"]) },
-             "\(prefix) failed to sign the deployment authorization entry of \(address): backend down"),
-            ("not base64", { _ in OZSignAuthEntryResult(signedAuthEntry: "not base64!", signerAddress: nil) },
-             "\(prefix) must return a base64-encoded 64-byte Ed25519 signature, got a value that is not base64"),
-            ("63 bytes", { _ in OZSignAuthEntryResult(signedAuthEntry: Data(count: 63).base64EncodedString(), signerAddress: nil) },
-             "\(prefix) must return a base64-encoded 64-byte Ed25519 signature, got 63 bytes"),
-            ("65 bytes", { _ in OZSignAuthEntryResult(signedAuthEntry: Data(count: 65).base64EncodedString(), signerAddress: nil) },
-             "\(prefix) must return a base64-encoded 64-byte Ed25519 signature, got 65 bytes"),
-            ("other key", { OZSignAuthEntryResult(signedAuthEntry: OZRecordingDeployerSigner.signature(of: other, preimageXdr: $0), signerAddress: nil) },
-             "\(prefix) returned a signature that does not verify against the deployer \(address)"),
-            ("foreign signerAddress", { OZSignAuthEntryResult(
-                signedAuthEntry: OZRecordingDeployerSigner.signature(of: deployerKeyPair, preimageXdr: $0), signerAddress: other.accountId) },
-             "\(prefix) reported the signer \(other.accountId) instead of the deployer \(address)")
+        let notAnEntry = "\(prefix) returned a value that is not a base64 SorobanAuthorizationEntry XDR for the deployer \(address)"
+        let backendError = NSError(domain: "Backend", code: 1, userInfo: [NSLocalizedDescriptionKey: "backend down"])
+        let isBackendError: @Sendable (Error?) -> Bool = { ($0 as NSError?) == backendError }
+        let isDecodeError: @Sendable (Error?) -> Bool = {
+            if case .prematureEndOfData? = $0 as? XDRDecoder.Error { return true }
+            return false
+        }
+        let rows: [(name: String, respond: @Sendable (String) async throws -> String, reason: String, isCause: @Sendable (Error?) -> Bool)] = [
+            ("throws", { _ in throw backendError },
+             "\(prefix) failed to sign the deployment authorization entry of \(address): backend down", isBackendError),
+            ("not base64", { _ in "not base64!" }, notAnEntry, isDecodeError),
+            ("truncated entry", { Data(try XCTUnwrap(Data(base64Encoded: $0)).dropLast()).base64EncodedString() }, notAnEntry, isDecodeError)
         ]
         for retry in [false, true] {
             for autoSubmit in [false, true] {
@@ -675,6 +725,7 @@ final class OZWalletOperationsTests: XCTestCase {
                         XCTFail("Expected SigningFailed: \(label)")
                     } catch let error as SmartAccountTransactionException.SigningFailed {
                         XCTAssertEqual(error.message, row.reason, label)
+                        XCTAssertTrue(row.isCause(error.cause), label)
                     }
                     try await assertDeploymentMarkedFailed(fixture: fixture, expectedError: row.reason)
                     XCTAssertEqual(relay.requests.get(), 0, label)
@@ -706,11 +757,10 @@ final class OZWalletOperationsTests: XCTestCase {
                 defer { relayer.close() }
                 let deployerKeyPair = try KeyPair.generateRandomKeyPair()
                 let signer = OZRecordingDeployerSigner(keyPair: deployerKeyPair)
-                signer.respond = { preimageXdr in
+                signer.respond = { entryXdr in
                     cancelCurrentTask()
                     if signerFails { throw NSError(domain: "Backend", code: 1) }
-                    return OZSignAuthEntryResult(
-                        signedAuthEntry: OZRecordingDeployerSigner.signature(of: deployerKeyPair, preimageXdr: preimageXdr), signerAddress: nil)
+                    return try OZRecordingDeployerSigner.signed(entryXdr, by: [deployerKeyPair])
                 }
                 let fixture = try makeDeployPipelineFixture(relayerClient: relayer, deployerSigner: signer)
                 if retry {
@@ -774,7 +824,7 @@ final class OZWalletOperationsTests: XCTestCase {
                         }
                         XCTFail("Expected SubmissionFailed: \(label)")
                     } catch let error as SmartAccountTransactionException.SubmissionFailed {
-                        XCTAssertEqual(error.message, "Transaction submission failed: The deployer \(publicOnly.accountId) holds no secret key, so it cannot sign its deployment authorization entry. Set a `deployerSigner` that signs for it, or a `deployerKeypair` with its secret key.", label)
+                        XCTAssertEqual(error.message, "Transaction submission failed: The deployer \(publicOnly.accountId) holds no secret key, so it cannot sign its deployment authorization entry. Set a `deployerSigner` for this account instead of the `deployerKeypair`.", label)
                     }
                     let stored = try await fixture.storage.get(credentialId: pipelineCredentialIdB64Url)
                     XCTAssertEqual(stored, retry ? credential : nil, label)
@@ -815,7 +865,7 @@ final class OZWalletOperationsTests: XCTestCase {
                     XCTFail("Expected shared deployer refusal")
                 } catch let error as SmartAccountTransactionException.SubmissionFailed {
                     XCTAssertEqual(error.code.rawValue, 5003)
-                    XCTAssertEqual(error.message, "Transaction submission failed: Refusing to source a smart-account deployment from \(mode.name). It is sign-only: it may sign the deploy authorization entry, but must never provide the transaction sequence or fees. Configure a `relayerUrl`, or set a dedicated `deployerKeypair` you control.")
+                    XCTAssertEqual(error.message, "Transaction submission failed: Refusing to source a smart-account deployment from \(mode.name). It is sign-only: it may sign the deploy authorization entry, but must never provide the transaction sequence or fees. Configure a `relayerUrl` and submit through the relayer.")
                 } catch {
                     XCTFail("Expected shared deployer refusal, got \(error)")
                 }

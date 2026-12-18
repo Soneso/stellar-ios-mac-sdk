@@ -88,15 +88,13 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
 
     // MARK: - Optional Configuration
 
-    /// The keypair used for deploying smart account contracts.
+    /// The keypair of the app's own deployer account. It signs wallet creations, sources the
+    /// transactions the SDK builds itself, and pays their fees when they do not go through a
+    /// relayer. Its secret key is in the app, where it can be extracted; ``deployerSigner`` with a
+    /// relayer is recommended instead.
     ///
-    /// When both `deployerKeypair` and `deployerSigner` are nil, the deterministic default
-    /// deployer is used, derived from `SHA-256("openzeppelin-smart-account-kit")`. Production apps typically supply a
-    /// custom deployer for attribution and traceability. A custom deployer sources and
-    /// pays every transaction submitted through the RPC or as a signed envelope. The
-    /// shared default never sources or pays a transaction, because its signing key is
-    /// public, so deployments and transactions with it need a relayer. Neither controls
-    /// user wallets.
+    /// When both `deployerKeypair` and `deployerSigner` are nil, the kit uses the shared default
+    /// deployer, derived from `SHA-256("openzeppelin-smart-account-kit")`, which needs a relayer.
     public let deployerKeypair: KeyPair?
 
     /// Signs the deployment authorization entry of the app's own deployer account, whose
@@ -125,10 +123,9 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// for "no upper bound". Must be `>= 0`. Default is `30`.
     public let timeoutInSeconds: Int
 
-    /// Optional relayer endpoint URL for fee sponsoring.
-    ///
-    /// When set, the relayer pays the fees, so users with empty wallets can transact. The URL
-    /// must use HTTPS, or `http://localhost` for development.
+    /// The relayer endpoint. The relayer submits wallet creations and wallet transactions and pays
+    /// their fees. Recommended for every app; required to submit with the shared default deployer or
+    /// a ``deployerSigner``. The URL must use HTTPS, or `http://localhost` for development.
     public let relayerUrl: String?
 
     /// Optional indexer endpoint URL for the creation claims of wallets.
@@ -441,7 +438,6 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
     /// This keypair signs only the deployment authorization entry and never sources or
     /// pays a transaction, so deployments and transactions with it need a relayer. It
     /// does not control user wallets.
-    /// Production apps typically supply a custom deployer for attribution and traceability.
     ///
     /// - Returns: A deterministic `KeyPair` for contract deployment.
     /// - Throws: `SmartAccountConfigurationException.InvalidConfig` if seed generation fails.
@@ -800,9 +796,10 @@ public struct OZSmartAccountConfig: @unchecked Sendable {
             self.webauthnVerifierAddress = webauthnVerifierAddress
         }
 
-        /// Sets the deployer keypair.
+        /// Sets the keypair of the app's own deployer account. See
+        /// ``OZSmartAccountConfig/deployerKeypair``.
         ///
-        /// - Parameter value: The deployer keypair (`nil` without a `deployerSigner` uses the default).
+        /// - Parameter value: The deployer keypair (`nil` without a `deployerSigner` uses the shared default).
         /// - Returns: `self` for chaining.
         @discardableResult
         public func deployerKeypair(_ value: KeyPair?) -> Builder {

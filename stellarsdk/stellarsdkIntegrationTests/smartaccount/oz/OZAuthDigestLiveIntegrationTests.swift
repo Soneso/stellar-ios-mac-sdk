@@ -33,7 +33,8 @@ import XCTest
 /// The 0.7 regression runs cases A to D on wallets of the stellar-accounts 0.7.0 build. The
 /// smoke test runs a deployment and a transfer through the Soneso relayer proxy and two lookups
 /// on the Mercury indexer. The deployer-signer case deploys through the relayer proxy from a
-/// fixed testnet deployer whose `deployerSigner` signs in the test process.
+/// fixed testnet deployer whose master key has weight 0 and whose two signers of weight 1 reach
+/// its thresholds of 2 only together; its `deployerSigner` signs in the test process.
 ///
 /// The passkey of case A is a CryptoKit P-256 key behind ``SoftwareP256WebAuthnProvider``; the
 /// in-memory signer registry of the kit holds the Ed25519 keys and the delegate account. Every
@@ -118,25 +119,33 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         }
     }
 
-    func testDeployerSigner_createsWalletThroughRelayer() async throws {
-        let deployer = try KeyPair(seed: Seed(bytes: [UInt8](Data("soneso-smart-account-deployer-signer-test".utf8).sha256Hash)))
-        XCTAssertEqual(deployer.accountId, "GDQPJLYUUOATPPYMSLTSTVVW4N3XV73CDY3YH4EPFC34I5EISQYWT5PS")
-        let rpc = SorobanServer(endpoint: rpcUrl)
-        if case .failure = await rpc.getAccount(accountId: deployer.accountId) {
-            try await fundTestAccountAndAwaitVisibility(accountId: deployer.accountId, rpc: rpc)
-        }
-        let signer = LocalDeployerSigner(keyPair: deployer)
+    func testDeployerSigner_refusesOneSignature_thenRetryWithTwoDeploys() async throws {
+        let (deployer, signers) = try await multiSignatureDeployer()
+        let signer = LocalDeployerSigner(address: deployer.accountId, keyPairs: [signers[0]])
         let kit = OZSmartAccountKit.create(config: try OZSmartAccountConfig(
             rpcUrl: rpcUrl, networkPassphrase: network.passphrase,
             accountWasmHash: v080.wasmHash, webauthnVerifierAddress: webauthnVerifier,
             deployerSigner: signer, relayerUrl: relayerUrl, webauthnProvider: SoftwareP256WebAuthnProvider()))
         do {
-            let created = try await kit.walletOperations.createWallet(userName: "Deployer signer", autoSubmit: true)
-            XCTAssertFalse(try XCTUnwrap(created.transactionHash).isEmpty)
-            XCTAssertNotNil(created.relayerPayload)
-            _ = try await kit.transactionOperations.waitForContractVisibleToRpc(contractId: created.contractId)
-            XCTAssertEqual(kit.contractId, created.contractId)
-            result("deployer-signer-relayer-deploy", v080, created.contractId, hash: created.transactionHash)
+            do {
+                _ = try await kit.walletOperations.createWallet(userName: "Deployer signer", autoSubmit: true)
+                XCTFail("The network accepted one signature below the medium threshold")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertEqual(error.message, "Transaction submission failed: Deployment relayer error: Submission simulation failed")
+                print("RESULT case=deployer-signer-one-signature error=\(error.message)")
+            }
+            let pending = try await kit.credentialManager.getPendingCredentials()
+            let refused = try XCTUnwrap(pending.first)
+            XCTAssertEqual(refused.deploymentStatus, .failed)
+            XCTAssertFalse(kit.isConnected)
+
+            // The network checks the signatures in ascending order of the raw public keys.
+            signer.keyPairs = signers.sorted { $0.publicKey.bytes.lexicographicallyPrecedes($1.publicKey.bytes) }
+            let deployed = try await kit.walletOperations.deployPendingCredential(credentialId: refused.credentialId)
+            XCTAssertEqual(deployed.contractId, refused.contractId)
+            XCTAssertFalse(try XCTUnwrap(deployed.transactionHash).isEmpty)
+            XCTAssertEqual(kit.contractId, deployed.contractId)
+            result("deployer-signer-two-signatures", v080, deployed.contractId, hash: deployed.transactionHash)
             await kit.close()
         } catch {
             await kit.close()
@@ -862,22 +871,76 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         }
     }
 
-    /// A deployer signer that signs with a keypair held in the test process.
+    /// A deployer signer that signs the entry with the keypairs held in the test process, in
+    /// their order.
     private final class LocalDeployerSigner: OZDeployerSigner, @unchecked Sendable {
         let address: String
-        private let keyPair: KeyPair
+        private let lock = NSLock()
+        private var _keyPairs: [KeyPair]
 
-        init(keyPair: KeyPair) {
-            self.keyPair = keyPair
-            self.address = keyPair.accountId
+        init(address: String, keyPairs: [KeyPair]) {
+            self.address = address
+            self._keyPairs = keyPairs
         }
 
-        func signAuthEntry(preimageXdr: String, options: OZSignAuthEntryOptions) async throws -> OZSignAuthEntryResult {
-            let preimage = try XCTUnwrap(Data(base64Encoded: preimageXdr))
-            return OZSignAuthEntryResult(
-                signedAuthEntry: Data(keyPair.sign([UInt8](preimage.sha256Hash))).base64EncodedString(),
-                signerAddress: address)
+        var keyPairs: [KeyPair] {
+            get { lock.lock(); defer { lock.unlock() }; return _keyPairs }
+            set { lock.lock(); defer { lock.unlock() }; _keyPairs = newValue }
         }
+
+        func signAuthEntry(entryXdr: String) async throws -> String {
+            var entry = try SorobanAuthorizationEntryXDR(fromBase64: entryXdr)
+            for keyPair in keyPairs {
+                try entry.sign(signer: keyPair, network: .testnet)
+            }
+            return try XCTUnwrap(entry.xdrEncoded)
+        }
+    }
+
+    /// The fixed testnet deployer, which the relayer proxy accepts, and its two signers. The
+    /// deployer is funded when missing and set once to master key weight 0, both signers weight 1
+    /// and all thresholds 2.
+    private func multiSignatureDeployer() async throws -> (deployer: KeyPair, signers: [KeyPair]) {
+        func seeded(_ text: String) throws -> KeyPair {
+            try KeyPair(seed: Seed(bytes: [UInt8](Data(text.utf8).sha256Hash)))
+        }
+        let deployer = try seeded("soneso-smart-account-deployer-signer-test")
+        XCTAssertEqual(deployer.accountId, "GDQPJLYUUOATPPYMSLTSTVVW4N3XV73CDY3YH4EPFC34I5EISQYWT5PS")
+        let signers = [try seeded("soneso-smart-account-deployer-signer-test-signer-1"),
+                       try seeded("soneso-smart-account-deployer-signer-test-signer-2")]
+        let horizon = StellarSDK.testNet()
+        func account() async -> AccountResponse? {
+            guard case .success(let details) = await horizon.accounts.getAccountDetails(accountId: deployer.accountId) else {
+                return nil
+            }
+            return details
+        }
+        func isMultiSignature(_ account: AccountResponse) -> Bool {
+            func weight(_ key: String) -> Int? { account.signers.first { $0.key == key }?.weight }
+            return (weight(deployer.accountId) ?? 0) == 0 && signers.allSatisfy { weight($0.accountId) == 1 }
+                && [account.thresholds.lowThreshold, account.thresholds.medThreshold, account.thresholds.highThreshold] == [2, 2, 2]
+        }
+        if await account() == nil {
+            try await fundTestAccountAndAwaitVisibility(accountId: deployer.accountId, horizon: horizon)
+        }
+        guard let current = await account() else {
+            throw LiveGateFailure("The deployer \(deployer.accountId) is not visible on Horizon")
+        }
+        if isMultiSignature(current) {
+            return (deployer, signers)
+        }
+        let transaction = try Transaction(sourceAccount: current, operations: [
+            try SetOptionsOperation(sourceAccountId: nil, signer: Signer.ed25519PublicKey(keyPair: signers[0]), signerWeight: 1),
+            try SetOptionsOperation(sourceAccountId: nil, masterKeyWeight: 0, lowThreshold: 2, mediumThreshold: 2, highThreshold: 2,
+                                    signer: Signer.ed25519PublicKey(keyPair: signers[1]), signerWeight: 1)
+        ], memo: Memo.none)
+        try transaction.sign(keyPair: deployer, network: network)
+        _ = await horizon.transactions.submitTransaction(transaction: transaction)
+        // Another run may have set the same state in the meantime.
+        guard let updated = await account(), isMultiSignature(updated) else {
+            throw LiveGateFailure("The deployer \(deployer.accountId) did not reach master key weight 0, two signers of weight 1 and thresholds 2")
+        }
+        return (deployer, signers)
     }
 
     private func fundedAccount() async throws -> KeyPair {
