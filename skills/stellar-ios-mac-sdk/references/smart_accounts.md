@@ -328,10 +328,11 @@ public struct OZCreateWalletResult {
     public let fundResult: OZFundWalletResult?             // set when autoFund ran
     public let transactionHash: String?     // nil unless autoSubmit succeeded
     public let nickname: String?
+    public let sessionSaveError: SmartAccountStorageException? // WriteFailed of the session save, else nil
 }
 ```
 
-A custom `deployerKeypair` signs the deploy transaction (`signedTransactionXdr`). The shared default deployer, or a `deployerSigner` for your deployer, signs only the authorization entry of the wallet creation: `relayerPayload` holds the host function (`func`) and that entry (`auth`) as base64 XDR. To submit yourself, pass the `forceMethod` of your route to the call (a custom deployer's fee depends on it). Wrap `signedTransactionXdr` in `Transaction(envelopeXdr:)` for `SorobanServer.sendTransaction`, or decode it to `TransactionEnvelopeXDR` for `sendXdr`. For `send(hostFunction:authEntries:)`, decode `func` and each `auth` value to `HostFunctionXDR` and `SorobanAuthorizationEntryXDR`. `fundResult` (`OZFundWalletResult`) holds `success`, the funded `amount`, the funding `transactionHash`, and the `error`.
+A custom `deployerKeypair` signs the deploy transaction (`signedTransactionXdr`). The shared default deployer, or a `deployerSigner` for your deployer, signs only the authorization entry of the wallet creation: `relayerPayload` holds the host function (`func`) and that entry (`auth`) as base64 XDR. To submit yourself, pass the `forceMethod` of your route to the call (a custom deployer's fee depends on it). Wrap `signedTransactionXdr` in `Transaction(envelopeXdr:)` for `SorobanServer.sendTransaction`, or decode it to `TransactionEnvelopeXDR` for `sendXdr`. For `send(hostFunction:authEntries:)`, decode `func` and each `auth` value to `HostFunctionXDR` and `SorobanAuthorizationEntryXDR`. `fundResult` (`OZFundWalletResult`) holds `success`, the funded `amount`, the funding `transactionHash`, and the `error`. When the session save after the confirmed creation throws `SmartAccountStorageException.WriteFailed`, the call still funds with `autoFund` and returns, and `sessionSaveError` holds that error; an adapter error that is not a `SmartAccountStorageException` arrives there as `WriteFailed` with the adapter error as `cause`. A failed approval write, a `ReadFailed` of the save and a cancellation still throw. A non-nil `sessionSaveError` means the session was not confirmed as saved: the wallet stays usable in this process, but the next app start may not restore it by itself.
 
 ```swift
 // WRONG: wallet.transactionHash is always set — it is nil when autoSubmit == false
@@ -476,6 +477,7 @@ public struct OZDeployPendingResult {
     public let relayerPayload: OZRelayerDeploymentPayload?
     public let fundResult: OZFundWalletResult?
     public let transactionHash: String?   // nil when autoSubmit == false
+    public let sessionSaveError: SmartAccountStorageException? // as in OZCreateWalletResult
 }
 ```
 

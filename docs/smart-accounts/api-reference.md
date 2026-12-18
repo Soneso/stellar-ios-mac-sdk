@@ -124,12 +124,12 @@ The async throwing methods of `OZSmartAccountKit`, its operations and managers, 
 
 | Outcome | Call | Stored credential | Kit connection |
 |---|---|---|---|
-| The network confirms a transaction that contains this wallet creation exactly once | Returns | Approved: `deployed` with `birthWasmHash` | Connected to the new wallet; session saved; `walletConnected` emitted |
+| The network confirms a transaction that contains this wallet creation exactly once | Returns | Approved: `deployed` with `birthWasmHash` | Connected to the new wallet; `walletConnected` emitted; session saved, or the save's error in `sessionSaveError` |
 | The confirmed transaction is unavailable, has another hash, or does not contain the creation exactly once | Throws `SubmissionFailed` | `pending` with the hash | Unchanged |
 | No confirmation | Throws `SmartAccountTransactionException.Timeout` (5004) | `pending` with the hash | Unchanged |
 | The relayer or the RPC refuses the deployment, returns no hash, or the transaction fails on chain | Throws `SubmissionFailed` | `failed`, unless the address already holds a contract | Unchanged |
 
-The kit updates the credential on a best-effort basis: a failed write in these cases does not replace the error. A failed write of the approval throws `SmartAccountStorageException`. A failed session save throws it too, after the kit has connected and emitted `walletConnected`. A relayer must return the hash of the transaction it submits ([sendXdr](#sendxdr)).
+The kit updates the credential on a best-effort basis: a failed write in these cases does not replace the error. A failed write of the approval throws `SmartAccountStorageException`. When the session save throws `SmartAccountStorageException.WriteFailed`, the call still funds with `autoFund` and returns that error in `sessionSaveError`; an adapter error that is not a `SmartAccountStorageException` arrives there as `WriteFailed` with the adapter error as `cause`. A `ReadFailed` of the save and a cancellation still throw. A non-nil `sessionSaveError` means the session was not confirmed as saved: the wallet stays usable in this process, but the next app start may not restore it by itself. A relayer must return the hash of the transaction it submits ([sendXdr](#sendxdr)).
 
 ## OZSmartAccountKit
 
@@ -468,10 +468,11 @@ public struct OZCreateWalletResult: Sendable, Hashable {
     public let fundResult: OZFundWalletResult?
     public let transactionHash: String?
     public let nickname: String?
+    public let sessionSaveError: SmartAccountStorageException?
     public init(credentialId: String, contractId: String, publicKey: Data,
                 signedTransactionXdr: String? = nil, relayerPayload: OZRelayerDeploymentPayload? = nil,
                 fundResult: OZFundWalletResult? = nil, transactionHash: String? = nil,
-                nickname: String? = nil)
+                nickname: String? = nil, sessionSaveError: SmartAccountStorageException? = nil)
 }
 ```
 
@@ -485,6 +486,7 @@ public struct OZCreateWalletResult: Sendable, Hashable {
 | `fundResult` | Funding outcome with `autoFund`; `nil` when no funding ran. |
 | `transactionHash` | Hash of the submitted deployment; `nil` without `autoSubmit`. |
 | `nickname` | The `userName` of the call. |
+| `sessionSaveError` | The `WriteFailed` the session save threw after the confirmed creation; `nil` when the save returned without an error or without `autoSubmit`. See [Deployment outcomes](#deployment-outcomes). Compared by code and message. |
 
 #### OZDeployPendingResult
 
@@ -495,9 +497,11 @@ public struct OZDeployPendingResult: Sendable, Equatable, Hashable {
     public let relayerPayload: OZRelayerDeploymentPayload?
     public let fundResult: OZFundWalletResult?
     public let transactionHash: String?
+    public let sessionSaveError: SmartAccountStorageException?
     public init(contractId: String, signedTransactionXdr: String? = nil,
                 relayerPayload: OZRelayerDeploymentPayload? = nil,
-                fundResult: OZFundWalletResult? = nil, transactionHash: String? = nil)
+                fundResult: OZFundWalletResult? = nil, transactionHash: String? = nil,
+                sessionSaveError: SmartAccountStorageException? = nil)
 }
 ```
 
