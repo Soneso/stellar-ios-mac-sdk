@@ -139,6 +139,28 @@ final class OZWalletOperationsTests: XCTestCase {
         }
     }
 
+    func test_deploymentResults_compareSessionSaveErrorByCodeAndMessage() {
+        let error = SmartAccountStorageException.writeFailed(key: "session")
+        let sameError = SmartAccountStorageException.writeFailed(key: "session", cause: CancellationError())
+        let contractId = validContractAddress
+        let create = { (saveError: SmartAccountStorageException?) in
+            OZCreateWalletResult(credentialId: "id", contractId: contractId,
+                                 publicKey: generatorPointPublicKey(), sessionSaveError: saveError)
+        }
+        let retry = { (saveError: SmartAccountStorageException?) in
+            OZDeployPendingResult(contractId: contractId, sessionSaveError: saveError)
+        }
+        XCTAssertEqual(create(error), create(sameError))
+        XCTAssertEqual(create(error).hashValue, create(sameError).hashValue)
+        XCTAssertEqual(retry(error), retry(sameError))
+        XCTAssertEqual(retry(error).hashValue, retry(sameError).hashValue)
+        for other in [nil, SmartAccountStorageException.writeFailed(key: "other"),
+                      SmartAccountStorageException.ReadFailed(message: error.message)] {
+            XCTAssertNotEqual(create(error), create(other))
+            XCTAssertNotEqual(retry(error), retry(other))
+        }
+    }
+
     func test_deploymentFunding_returnsOutcomeWithHashAndKeepsApprovedCredential() async throws {
         for retry in [false, true] {
             for succeeds in [false, true] {
@@ -188,6 +210,7 @@ final class OZWalletOperationsTests: XCTestCase {
                     XCTAssertNotNil(result.signedTransactionXdr)
                     XCTAssertNil(result.relayerPayload)
                     XCTAssertNotNil(result.transactionHash)
+                    XCTAssertNil(result.sessionSaveError)
                 } else {
                     let result = try await fixture.walletOps.createWallet(autoSubmit: true, autoFund: true,
                         nativeTokenContract: validContractAddress2)
@@ -196,6 +219,7 @@ final class OZWalletOperationsTests: XCTestCase {
                     XCTAssertNotNil(result.signedTransactionXdr)
                     XCTAssertNil(result.relayerPayload)
                     XCTAssertNotNil(result.transactionHash)
+                    XCTAssertNil(result.sessionSaveError)
                 }
                 let result = try XCTUnwrap(fund)
                 XCTAssertEqual(result.success, succeeds)
@@ -375,12 +399,14 @@ final class OZWalletOperationsTests: XCTestCase {
                     XCTAssertNil(result.signedTransactionXdr)
                     XCTAssertNil(result.transactionHash)
                     XCTAssertNil(result.fundResult)
+                    XCTAssertNil(result.sessionSaveError)
                     payload = try XCTUnwrap(result.relayerPayload)
                 } else {
                     let result = try await fixture.walletOps.createWallet(autoSubmit: false)
                     XCTAssertNil(result.signedTransactionXdr)
                     XCTAssertNil(result.transactionHash)
                     XCTAssertNil(result.fundResult)
+                    XCTAssertNil(result.sessionSaveError)
                     payload = try XCTUnwrap(result.relayerPayload)
                 }
                 let request = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(script.simulateCalls.last)) as? [String: Any])
@@ -4598,66 +4624,188 @@ final class OZWalletOperationsTests: XCTestCase {
         try await assertNoConnection(fixture: fixture)
     }
 
-    func test_createWallet_confirmed_saveSessionFails_throwsStorageErrorAfterConnectAndSkipsFunding() async throws {
+    /// A failed session save after the confirmed creation returns the result with the storage
+    /// error; the kit stays connected and funding runs. A non-storage error of the adapter
+    /// arrives as the SDK's write error.
+    func test_deployment_confirmedSessionSaveFails_returnsSaveErrorConnectedAndFunded() async throws {
+        let (credentialId, token) = (pipelineCredentialIdB64Url, validContractAddress2)
+        let writeFailed = SmartAccountStorageException.writeFailed(key: "session store full")
+        let adapterError = NSError(domain: "Storage", code: 3)
+        for retry in [false, true] {
+            for saveError in [writeFailed, adapterError] as [Error] {
+                let label = "\(retry ? "deployPendingCredential" : "createWallet"), \(saveError)"
+                let script = activatePipelineRpc()
+                defer { deactivatePipelineRpc() }
+                let connectedAtSave = LockedBox<Int?>(nil)
+                let fixture = try await makeAutoFundDeployment(script: script, retry: retry, saveSessionError: saveError)
+                let events = fixture.events
+                (fixture.kit.storageOverride as? ObservingSessionStorageAdapter)?.onOperation = {
+                    if $0 == "saveSession" { connectedAtSave.set(events.walletConnectedEvents.count) }
+                }
+
+                let result = try await Self.autoFundDeployment(fixture, retry: retry, credentialId: credentialId, nativeTokenContract: token)
+
+                let error = try XCTUnwrap(result.sessionSaveError as? SmartAccountStorageException.WriteFailed, label)
+                if saveError is SmartAccountStorageException {
+                    XCTAssertTrue(error === writeFailed, label)
+                } else {
+                    XCTAssertEqual(error.message, "Storage write failed for key: session:\(pipelineCredentialIdB64Url)", label)
+                    XCTAssertTrue((error.cause as? NSError) === adapterError, label)
+                }
+                XCTAssertEqual(fixture.kit.currentConnectedState,
+                    ConnectedState(credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId), label)
+                XCTAssertEqual(fixture.events.walletConnectedEvents.count, 1, label)
+                XCTAssertEqual(connectedAtSave.get(), 1, label)
+                try await assertApprovedPipelineCredential(storage: fixture.storage, contractId: fixture.derivedContractId,
+                                                           transactionHash: result.transactionHash, label)
+                XCTAssertEqual(result.transactionHash, script.lastSubmittedHash, label)
+                let session = try await fixture.storage.getSession()
+                XCTAssertNil(session, label)
+                let funding = try XCTUnwrap(result.fundResult, label)
+                XCTAssertFalse(funding.success, label)
+                XCTAssertEqual(funding.error?.message, "Transaction submission failed: fundWallet only works on testnet", label)
+            }
+        }
+    }
+
+    /// An adapter that writes the session and then throws: the error is reported and the
+    /// written session stays.
+    func test_createWallet_sessionWrittenThenSaveThrows_reportsErrorAndKeepsSession() async throws {
+        let (credentialId, token) = (pipelineCredentialIdB64Url, validContractAddress2)
         let script = activatePipelineRpc()
         defer { deactivatePipelineRpc() }
+        let saveError = SmartAccountStorageException.writeFailed(key: "session sync")
+        let fixture = try await makeAutoFundDeployment(script: script, retry: false, saveSessionError: nil)
+        fixture.kit.storageOverride = ObservingSessionStorageAdapter(
+            backing: fixture.storage, saveSessionError: saveError, writesBeforeError: true)
 
-        let fixture = try makeDeployPipelineFixture()
-        let events = fixture.events
-        let walletConnectedCountAtSaveSession = LockedBox<Int?>(nil)
-        let failingStorage = ObservingSessionStorageAdapter(
-            backing: fixture.storage,
-            saveSessionError: SmartAccountStorageException.writeFailed(
-                key: "session:\(pipelineCredentialIdB64Url)"
-            ),
-            onSaveSession: {
-                walletConnectedCountAtSaveSession.set(events.walletConnectedEvents.count)
+        let result = try await Self.autoFundDeployment(fixture, retry: false, credentialId: credentialId, nativeTokenContract: token)
+
+        XCTAssertTrue(result.sessionSaveError === saveError)
+        let session = try await fixture.storage.getSession()
+        XCTAssertEqual(session?.credentialId, pipelineCredentialIdB64Url)
+        XCTAssertEqual(session?.contractId, fixture.derivedContractId)
+    }
+
+    /// A save that fails for a cancellation or with a read error ends the call with that
+    /// error, as for a caller that is not cancelled, without a result or funding.
+    func test_deployment_sessionSaveCancelledOrReadError_throwsWithoutFunding() async throws {
+        let (credentialId, token) = (pipelineCredentialIdB64Url, validContractAddress2)
+        let cancelledWrite = SmartAccountStorageException.writeFailed(key: "session", cause: CancellationError())
+        let readFailed = SmartAccountStorageException.readFailed(key: "session")
+        for retry in [false, true] {
+            for saveError in [CancellationError(), cancelledWrite, readFailed] as [Error] {
+                let label = "\(retry ? "deployPendingCredential" : "createWallet"), \(saveError)"
+                let script = activatePipelineRpc()
+                defer { deactivatePipelineRpc() }
+                let fixture = try await makeAutoFundDeployment(script: script, retry: retry, saveSessionError: saveError)
+
+                do {
+                    _ = try await Self.autoFundDeployment(fixture, retry: retry, credentialId: credentialId, nativeTokenContract: token)
+                    XCTFail("\(label): expected the save error")
+                } catch let error as SmartAccountStorageException {
+                    switch saveError {
+                    case is CancellationError: XCTAssertTrue(error is SmartAccountStorageException.WriteFailed && error.cause is CancellationError, label)
+                    default: XCTAssertTrue(error === (saveError as? SmartAccountStorageException), label)
+                    }
+                }
+
+                let instanceKey = try contractInstanceKeyBase64(contractId: fixture.derivedContractId)
+                XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: instanceKey), 0, label)
+                XCTAssertEqual(fixture.kit.currentConnectedState,
+                    ConnectedState(credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId), label)
+                XCTAssertEqual(fixture.events.walletConnectedEvents.count, 1, label)
+                let session = try await fixture.storage.getSession()
+                XCTAssertNil(session, label)
             }
-        )
-        fixture.kit.storageOverride = failingStorage
+        }
+    }
+
+    /// A caller cancelled during the session save gets `CancellationError` whether the save
+    /// succeeds, fails or throws the cancellation, and no funding runs.
+    func test_deployment_cancelledDuringSessionSave_throwsCancellationWithoutFunding() async throws {
+        let (credentialId, token) = (pipelineCredentialIdB64Url, validContractAddress2)
+        let writeFailed = SmartAccountStorageException.writeFailed(key: "session")
+        for retry in [false, true] {
+            for saveError in [nil, writeFailed, CancellationError()] as [Error?] {
+                let label = "\(retry ? "deployPendingCredential" : "createWallet"), \(String(describing: saveError))"
+                let script = activatePipelineRpc()
+                defer { deactivatePipelineRpc() }
+                let fixture = try await makeAutoFundDeployment(script: script, retry: retry, saveSessionError: saveError,
+                                                               onSaveSession: { cancelCurrentTask() })
+
+                await assertThrowsCancellationError(message: "\(label): ") {
+                    try await Self.autoFundDeployment(fixture, retry: retry, credentialId: credentialId, nativeTokenContract: token)
+                }
+
+                let instanceKey = try contractInstanceKeyBase64(contractId: fixture.derivedContractId)
+                XCTAssertEqual(script.getLedgerEntriesCallCount(forKey: instanceKey), 0, label)
+                XCTAssertEqual(fixture.kit.currentConnectedState,
+                    ConnectedState(credentialId: pipelineCredentialIdB64Url, contractId: fixture.derivedContractId), label)
+                XCTAssertEqual(fixture.events.walletConnectedEvents.count, 1, label)
+            }
+        }
+    }
+
+    func test_deployment_approvalWriteFails_throwsWithoutConnecting() async throws {
+        let (credentialId, token) = (pipelineCredentialIdB64Url, validContractAddress2)
+        let approvalError = SmartAccountStorageException.writeFailed(key: "approval")
+        for retry in [false, true] {
+            let label = retry ? "deployPendingCredential" : "createWallet"
+            let script = activatePipelineRpc()
+            defer { deactivatePipelineRpc() }
+            let fixture = try await makeAutoFundDeployment(script: script, retry: retry, saveSessionError: nil)
+            fixture.credentialManager.throwOnSaveRecord = approvalError
+
+            do {
+                _ = try await Self.autoFundDeployment(fixture, retry: retry, credentialId: credentialId, nativeTokenContract: token)
+                XCTFail("\(label): expected the approval write error")
+            } catch let error as SmartAccountStorageException.WriteFailed {
+                XCTAssertTrue(error === approvalError, label)
+            }
+
+            XCTAssertEqual(fixture.credentialManager.savedRecords.count, 1, label)
+            try await assertNoConnection(fixture: fixture)
+        }
+    }
+
+    /// Prepares an auto-submitted deployment off testnet, where funding returns its testnet-only
+    /// error without a Friendbot request. The session adapter wraps the fixture's storage and
+    /// throws `saveSessionError` from `saveSession` before it writes.
+    private func makeAutoFundDeployment(
+        script: MockSorobanServerScript,
+        retry: Bool,
+        saveSessionError: Error?,
+        onSaveSession: (@Sendable () -> Void)? = nil
+    ) async throws -> DeployPipelineFixture {
+        let fixture = try makeDeployPipelineFixture(deployerOverride: KeyPair.generateRandomKeyPair(), network: .public)
+        fixture.kit.storageOverride = ObservingSessionStorageAdapter(
+            backing: fixture.storage, saveSessionError: saveSessionError, onSaveSession: onSaveSession)
         fixture.provider.enqueueRegister(registrationResult(credentialId: fixture.credentialIdBytes))
-
+        if retry { try await savePipelineCredential(in: fixture) }
         enqueueDeployerAccount(script, deployer: fixture.deployer)
-        script.enqueueSimulate(authEntries: [], minResourceFee: 100_000)
-        script.enableConfirmingSubmission(ledger: 4242)
+        try script.setWalletInstanceResponse(contractId: fixture.derivedContractId)
+        script.enqueueSimulate(authEntries: [])
+        script.enableConfirmingSubmission(ledger: 4242, network: .public)
+        return fixture
+    }
 
-        let friendbotCalled = LockedBox(false)
-        MockURLProtocol.requestHandler = { request in
-            if request.url?.host == "friendbot.stellar.org" {
-                friendbotCalled.set(true)
-                return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("ok".utf8)))
-            }
-            return MockSorobanServer.handle(request: request, script: script)
+    /// Runs `createWallet`, or `deployPendingCredential` for `retry`, with `autoSubmit` and
+    /// `autoFund`, and returns the fields both results carry.
+    private static func autoFundDeployment(
+        _ fixture: DeployPipelineFixture,
+        retry: Bool,
+        credentialId: String,
+        nativeTokenContract: String
+    ) async throws -> (fundResult: OZFundWalletResult?, transactionHash: String?, sessionSaveError: SmartAccountStorageException?) {
+        if retry {
+            let result = try await fixture.walletOps.deployPendingCredential(
+                credentialId: credentialId, autoFund: true, nativeTokenContract: nativeTokenContract)
+            return (result.fundResult, result.transactionHash, result.sessionSaveError)
         }
-
-        do {
-            _ = try await fixture.walletOps.createWallet(
-                autoSubmit: true,
-                autoFund: true,
-                nativeTokenContract: validContractAddress2
-            )
-            XCTFail("expected SmartAccountStorageException.WriteFailed")
-        } catch let error as SmartAccountStorageException.WriteFailed {
-            XCTAssertEqual(error.code, .storageWriteFailed)
-            XCTAssertEqual(error.code.code, 8002)
-            XCTAssertEqual(
-                error.message,
-                "Storage write failed for key: session:\(pipelineCredentialIdB64Url)"
-            )
-        }
-
-        XCTAssertEqual(script.sendCallCount, 1)
-        XCTAssertEqual(script.getTransactionCalls.count, 1)
-        XCTAssertEqual(fixture.kit.currentConnectedState?.contractId, fixture.derivedContractId)
-        XCTAssertEqual(fixture.kit.currentConnectedState?.credentialId, pipelineCredentialIdB64Url)
-        XCTAssertEqual(fixture.events.walletConnectedEvents.count, 1)
-        XCTAssertEqual(fixture.events.walletConnectedEvents.first?.contractId, fixture.derivedContractId)
-        XCTAssertEqual(fixture.events.walletConnectedEvents.first?.credentialId, pipelineCredentialIdB64Url)
-        XCTAssertEqual(walletConnectedCountAtSaveSession.get(), 1)
-        try await assertApprovedPipelineCredential(storage: fixture.storage, contractId: fixture.derivedContractId,
-                                                   transactionHash: script.lastSubmittedHash)
-        XCTAssertFalse(friendbotCalled.get())
-        XCTAssertEqual(script.getLedgerEntriesCallCount, 1)
+        let result = try await fixture.walletOps.createWallet(
+            autoSubmit: true, autoFund: true, nativeTokenContract: nativeTokenContract)
+        return (result.fundResult, result.transactionHash, result.sessionSaveError)
     }
 
     func test_createWallet_canceledDuringPollWait_throwsCancellationErrorKeepsPendingAndDoesNotConnect() async throws {

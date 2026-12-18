@@ -62,7 +62,7 @@ public struct OZFundWalletResult: Sendable, Hashable {
 ///
 /// Carries the credential identifier, the derived contract address, the
 /// uncompressed secp256r1 public key, exactly one deployment carrier,
-/// and the transaction hash when auto-submitted.
+/// and, when auto-submitted, the transaction hash and the write error of the session save.
 public struct OZCreateWalletResult: Sendable, Hashable {
 
     /// Base64URL-encoded WebAuthn credential identifier.
@@ -90,6 +90,14 @@ public struct OZCreateWalletResult: Sendable, Hashable {
     /// User display name supplied during wallet creation.
     public let nickname: String?
 
+    /// The ``SmartAccountStorageException/WriteFailed`` that the session save threw after the
+    /// confirmed creation, compared by code and message; nil when the save returned without an
+    /// error or no save was due (`autoSubmit` false). After a confirmed creation with
+    /// `autoSubmit`, the kit stays connected to the new wallet whether the save succeeds or
+    /// fails. A non-nil error means the session was not confirmed as saved: the wallet stays
+    /// usable in this process, but the next app start may not restore it by itself.
+    public let sessionSaveError: SmartAccountStorageException?
+
     public init(
         credentialId: String,
         contractId: String,
@@ -98,7 +106,8 @@ public struct OZCreateWalletResult: Sendable, Hashable {
         relayerPayload: OZRelayerDeploymentPayload? = nil,
         fundResult: OZFundWalletResult? = nil,
         transactionHash: String? = nil,
-        nickname: String? = nil
+        nickname: String? = nil,
+        sessionSaveError: SmartAccountStorageException? = nil
     ) {
         self.credentialId = credentialId
         self.contractId = contractId
@@ -108,6 +117,7 @@ public struct OZCreateWalletResult: Sendable, Hashable {
         self.fundResult = fundResult
         self.transactionHash = transactionHash
         self.nickname = nickname
+        self.sessionSaveError = sessionSaveError
     }
 
     /// Equality compares every field. The `publicKey` field is compared in
@@ -122,6 +132,8 @@ public struct OZCreateWalletResult: Sendable, Hashable {
         guard lhs.fundResult == rhs.fundResult else { return false }
         guard lhs.transactionHash == rhs.transactionHash else { return false }
         guard lhs.nickname == rhs.nickname else { return false }
+        guard lhs.sessionSaveError?.code == rhs.sessionSaveError?.code,
+              lhs.sessionSaveError?.message == rhs.sessionSaveError?.message else { return false }
         return true
     }
 
@@ -137,10 +149,15 @@ public struct OZCreateWalletResult: Sendable, Hashable {
         hasher.combine(fundResult)
         hasher.combine(transactionHash)
         hasher.combine(nickname)
+        hasher.combine(sessionSaveError?.code)
+        hasher.combine(sessionSaveError?.message)
     }
 }
 
 /// Result of deploying a pending credential when retrying a failed or deferred wallet deployment.
+///
+/// When auto-submitted, it also carries the transaction hash and the write error of the
+/// session save.
 public struct OZDeployPendingResult: Sendable, Equatable, Hashable {
 
     /// Smart account contract address (`C…` strkey).
@@ -159,18 +176,48 @@ public struct OZDeployPendingResult: Sendable, Equatable, Hashable {
     /// was `false`.
     public let transactionHash: String?
 
+    /// The ``SmartAccountStorageException/WriteFailed`` that the session save threw after the
+    /// confirmed creation, compared by code and message; nil when the save returned without an
+    /// error or no save was due (`autoSubmit` false). After a confirmed creation with
+    /// `autoSubmit`, the kit stays connected to the new wallet whether the save succeeds or
+    /// fails. A non-nil error means the session was not confirmed as saved: the wallet stays
+    /// usable in this process, but the next app start may not restore it by itself.
+    public let sessionSaveError: SmartAccountStorageException?
+
     public init(
         contractId: String,
         signedTransactionXdr: String? = nil,
         relayerPayload: OZRelayerDeploymentPayload? = nil,
         fundResult: OZFundWalletResult? = nil,
-        transactionHash: String? = nil
+        transactionHash: String? = nil,
+        sessionSaveError: SmartAccountStorageException? = nil
     ) {
         self.contractId = contractId
         self.signedTransactionXdr = signedTransactionXdr
         self.relayerPayload = relayerPayload
         self.fundResult = fundResult
         self.transactionHash = transactionHash
+        self.sessionSaveError = sessionSaveError
+    }
+
+    /// Compares every field, the session save error by code and message.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.contractId == rhs.contractId && lhs.signedTransactionXdr == rhs.signedTransactionXdr
+            && lhs.relayerPayload == rhs.relayerPayload && lhs.fundResult == rhs.fundResult
+            && lhs.transactionHash == rhs.transactionHash
+            && lhs.sessionSaveError?.code == rhs.sessionSaveError?.code
+            && lhs.sessionSaveError?.message == rhs.sessionSaveError?.message
+    }
+
+    /// Hashes every field, the session save error by code and message.
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(contractId)
+        hasher.combine(signedTransactionXdr)
+        hasher.combine(relayerPayload)
+        hasher.combine(fundResult)
+        hasher.combine(transactionHash)
+        hasher.combine(sessionSaveError?.code)
+        hasher.combine(sessionSaveError?.message)
     }
 }
 
@@ -356,8 +403,14 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// becomes this device's approval of the wallet (`.deployed` with `birthWasmHash`);
     /// only then does the kit connect, emit
     /// ``OZSmartAccountEvent/walletConnected(contractId:credentialId:)``, save a session and
-    /// fund. With `autoSubmit: false` the kit does not connect, and the record holds the
-    /// hash of a returned signed envelope.
+    /// fund. When the session save throws ``SmartAccountStorageException/WriteFailed``, the call
+    /// still funds and returns, and `sessionSaveError` holds that error; an adapter error that is
+    /// not a storage exception arrives there as `WriteFailed` with the adapter error as `cause`. A
+    /// failed approval write, a ``SmartAccountStorageException/ReadFailed`` of the save and a
+    /// cancellation still throw. A non-nil `sessionSaveError` means the session was not confirmed
+    /// as saved: the wallet stays usable in this process, but the next app start may not restore
+    /// it by itself. With `autoSubmit: false` the kit does not connect,
+    /// and the record holds the hash of a returned signed envelope.
     ///
     /// - Parameters:
     ///   - userName: Display name persisted with the credential.
@@ -538,7 +591,8 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             relayerPayload: try built.relayerPayload,
             fundResult: submission?.fundResult,
             transactionHash: submission?.hash,
-            nickname: userName
+            nickname: userName,
+            sessionSaveError: submission?.sessionSaveError
         )
     }
 
@@ -632,11 +686,11 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     }
 
     /// With `autoSubmit`, submits the built deployment; once the network confirms it, the
-    /// credential holds the approval, then the kit connects and optionally funds the wallet.
-    /// Without, stores the hash of a returned envelope on the credential.
+    /// credential holds the approval, then the kit connects, saves the session and optionally
+    /// funds the wallet. Without, stores the hash of a returned envelope on the credential.
     ///
-    /// - Returns: Deployment transaction hash and optional funding outcome; `nil` without
-    ///   `autoSubmit`.
+    /// - Returns: Deployment transaction hash, optional funding outcome and the write error of
+    ///   the session save; `nil` without `autoSubmit`.
     /// - Throws: ``SmartAccountTransactionException``, ``SmartAccountValidationException``,
     ///   ``SmartAccountStorageException``, ``WebAuthnException``, `CancellationError`.
     private func submitOrRecordDeploy(
@@ -647,7 +701,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         autoFund: Bool,
         nativeTokenContract: String?,
         forceMethod: OZSubmissionMethod?
-    ) async throws -> (hash: String, fundResult: OZFundWalletResult?)? {
+    ) async throws -> (hash: String, fundResult: OZFundWalletResult?, sessionSaveError: SmartAccountStorageException?)? {
         guard autoSubmit else {
             if built.authorization == nil {
                 try await recordDeployment(credentialId: credentialIdBase64url, updates: OZStoredCredentialUpdate(
@@ -662,7 +716,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             forceMethod: forceMethod
         )
 
-        try await connectAndSaveSession(
+        let sessionSaveError = try await connectAndSaveSession(
             credentialId: credentialIdBase64url,
             contractId: contractId
         )
@@ -672,7 +726,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
             fundResult = try await fundDeployedWallet(
                 contractId: contractId, nativeTokenContract: nativeTokenContract, forceMethod: forceMethod)
         }
-        return (transactionHash, fundResult)
+        return (transactionHash, fundResult, sessionSaveError)
     }
 
     /// Connects to an existing smart-account wallet.
@@ -1202,6 +1256,14 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     /// network confirms the wallet creation, which approves the record; with
     /// `autoSubmit: false` it does not connect.
     ///
+    /// After the connection the kit saves a session. When the save throws
+    /// ``SmartAccountStorageException/WriteFailed``, the call still funds and returns, and
+    /// `sessionSaveError` holds that error; an adapter error that is not a storage exception
+    /// arrives there as `WriteFailed` with the adapter error as `cause`. A failed approval write,
+    /// a ``SmartAccountStorageException/ReadFailed`` of the save and a cancellation still throw.
+    /// A non-nil `sessionSaveError` means the session was not confirmed as saved: the
+    /// wallet stays usable in this process, but the next app start may not restore it by itself.
+    ///
     /// - Parameters:
     ///   - credentialId: Base64URL-encoded credential identifier of the
     ///     credential to deploy.
@@ -1324,7 +1386,7 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
         return OZDeployPendingResult(
             contractId: contractId, signedTransactionXdr: built.envelopeXdr,
             relayerPayload: try built.relayerPayload, fundResult: submission?.fundResult,
-            transactionHash: submission?.hash
+            transactionHash: submission?.hash, sessionSaveError: submission?.sessionSaveError
         )
     }
 
@@ -1388,17 +1450,27 @@ public final class OZWalletOperations: OZManagerHelpers, @unchecked Sendable {
     }
 
     /// Sets the kit's connected state, emits `walletConnected`, and persists the session.
+    ///
+    /// - Returns: The ``SmartAccountStorageException/WriteFailed`` the save threw, unless a
+    ///   cancellation caused it; nil when the session was saved.
+    /// - Throws: A ``SmartAccountStorageException/ReadFailed`` of the save, and the `WriteFailed`
+    ///   a cancellation caused.
     private func connectAndSaveSession(
         credentialId: String,
         contractId: String
-    ) async throws {
+    ) async throws -> SmartAccountStorageException? {
         try connect(credentialId: credentialId, contractId: contractId)
         // A connection listener can cancel before session persistence.
         try Task.checkCancellation()
-        try await saveSession(
-            credentialId: credentialId,
-            contractId: contractId
-        )
+        do {
+            try await saveSession(
+                credentialId: credentialId,
+                contractId: contractId
+            )
+            return nil
+        } catch let error as SmartAccountStorageException.WriteFailed where !(error.cause is CancellationError) {
+            return error
+        }
     }
 
     /// Sets the kit's connected state and emits `walletConnected`.

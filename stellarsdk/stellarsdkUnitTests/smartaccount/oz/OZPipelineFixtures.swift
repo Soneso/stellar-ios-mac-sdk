@@ -1149,15 +1149,19 @@ final class ObservingSessionStorageAdapter: OZStorageAdapter, @unchecked Sendabl
     private let backing: OZInMemoryStorageAdapter
     private let saveSessionError: Error?
     private let onSaveSession: (@Sendable () -> Void)?
+    /// Writes the session before it throws `saveSessionError`.
+    private let writesBeforeError: Bool
 
     init(
         backing: OZInMemoryStorageAdapter,
         saveSessionError: Error? = nil,
-        onSaveSession: (@Sendable () -> Void)? = nil
+        onSaveSession: (@Sendable () -> Void)? = nil,
+        writesBeforeError: Bool = false
     ) {
         self.backing = backing
         self.saveSessionError = saveSessionError
         self.onSaveSession = onSaveSession
+        self.writesBeforeError = writesBeforeError
     }
 
     func save(credential: OZStoredCredential) async throws {
@@ -1200,6 +1204,7 @@ final class ObservingSessionStorageAdapter: OZStorageAdapter, @unchecked Sendabl
         try onOperation?("saveSession")
         onSaveSession?()
         if let saveSessionError {
+            if writesBeforeError { try await backing.saveSession(session) }
             throw saveSessionError
         }
         try await backing.saveSession(session)

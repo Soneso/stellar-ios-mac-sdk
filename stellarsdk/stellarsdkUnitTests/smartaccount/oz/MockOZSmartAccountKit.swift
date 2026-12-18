@@ -319,6 +319,7 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
 
     // Hooks
     var throwOnCreatePending: Error?
+    var throwOnSaveRecord: Error?
     var throwOnGetCredential: SmartAccountException?
     /// Returns the error an update throws, nil to apply it.
     var updateError: ((OZStoredCredentialUpdate) -> Error?)?
@@ -412,7 +413,11 @@ final class MockCredentialManager: OZCredentialManagerProtocol, @unchecked Senda
     }
 
     func saveRecord(_ record: OZStoredCredential) async throws {
-        stateQueue.sync { _savedRecords.append(record) }
+        let hook: Error? = stateQueue.sync {
+            _savedRecords.append(record)
+            return throwOnSaveRecord
+        }
+        if let hook = hook { throw hook }
         try await storage.save(credential: record)
     }
 
