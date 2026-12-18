@@ -135,6 +135,8 @@ final class OZBirthVerificationTests: XCTestCase {
         script.enqueueGetTransaction(status: GetTransactionResponse.STATUS_NOT_FOUND)
     }
 
+    private let reducerErrors = #""incompleteReasons": ["reducer_errors"],"#
+
     /// An indexer answer with `candidates`, by default complete and current.
     private func indexerAnswers(_ candidates: [String], complete: Bool = true, indexedThrough: Int = 1000,
                                 extra: String = "") {
@@ -353,6 +355,13 @@ final class OZBirthVerificationTests: XCTestCase {
 
         try rpcHolds(created, ledger: 901)
         await assertProvenance(.claimMismatch, try makeVerification())
+
+        // Reducer errors leave a complete target to the check against its claimed transaction.
+        indexerAnswers([candidate(hash: hash)], complete: false, extra: reducerErrors)
+        try rpcHolds(created, ledger: 901)
+        let callsBefore = script.getTransactionCalls.count
+        await assertProvenance(.claimMismatch, try makeVerification())
+        XCTAssertEqual(Array(script.getTransactionCalls.dropFirst(callsBefore)), [hash])
     }
 
     func test_localHashOfTransaction_needsALedgerOfAtLeastOne() async throws {
@@ -488,10 +497,19 @@ final class OZBirthVerificationTests: XCTestCase {
         let good = candidate(hash: hash)
         let otherIncomplete = candidate(OZCancellationFixture.contract, hash: hash,
                                         incomplete: #", "incomplete": true, "incompleteReasons": ["missing_birth"]"#)
+        let reducer = reducerErrors
         let cases: [(String, () -> Void, SmartAccountWalletProvenanceReason)] = [
-            ("reducer errors", { self.indexerAnswers([good], complete: false,
-                                                     extra: #""incompleteReasons": ["reducer_errors"],"#) }, .indexerReducerErrors),
+            ("reducer errors", { self.indexerAnswers([], complete: false, extra: reducer) }, .indexerReducerErrors),
             ("duplicate", { self.indexerAnswers([good, good]) }, .indexerTargetDuplicate),
+            ("duplicate, reducer errors", { self.indexerAnswers([good, good], complete: false, extra: reducer) },
+             .indexerTargetDuplicate),
+            ("incomplete target, reducer errors", { self.indexerAnswers([self.candidate(hash: hash,
+                incomplete: #", "incomplete": true, "incompleteReasons": ["missing_birth"]"#)], complete: false, extra: reducer) },
+             .indexerTargetIncomplete),
+            ("created after the index, reducer errors", { self.indexerAnswers([self.candidate(hash: hash, ledger: 1001)],
+                complete: false, extra: reducer) }, .indexerTargetIncomplete),
+            ("malformed creation hash, reducer errors", { self.indexerAnswers([self.candidate(hash: "not-a-hash")],
+                complete: false, extra: reducer) }, .indexerTargetIncomplete),
             ("missing", { self.indexerAnswers([]) }, .indexerTargetMissing),
             ("incomplete target", { self.indexerAnswers([self.candidate(hash: hash,
                 incomplete: #", "incomplete": true, "incompleteReasons": ["missing_birth"]"#)], complete: false) },
@@ -510,9 +528,13 @@ final class OZBirthVerificationTests: XCTestCase {
         }
         XCTAssertTrue(script.getTransactionCalls.isEmpty)
 
-        // An incomplete candidate of another wallet and a lagging index do not block.
+        // An incomplete candidate of another wallet, a lagging index and reducer errors do not block.
         for (name, answer) in [("other incomplete", { self.indexerAnswers([good, otherIncomplete], complete: false) }),
-                               ("behind", { self.indexerAnswers([good], complete: false, indexedThrough: 950) })] {
+                               ("behind", { self.indexerAnswers([good], complete: false, indexedThrough: 950) }),
+                               ("reducer errors", { self.indexerAnswers([good], complete: false, extra: reducer) }),
+                               ("reducer errors and behind", { self.indexerAnswers(
+                                   [good], complete: false,
+                                   extra: #""incompleteReasons": ["index_behind", "reducer_errors"],"#) })] {
             answer()
             try rpcHolds(created)
             do {
@@ -535,14 +557,19 @@ final class OZBirthVerificationTests: XCTestCase {
     }
 
     func test_targetMissingFromLaggingIndex_indexerBehind() async throws {
-        indexerAnswers([], indexedThrough: 950)
-        do {
-            _ = try await verify(try makeVerification(), latestLedger: 1000)
-            XCTFail("expected IndexerBehind")
-        } catch let error as SmartAccountWalletException.IndexerBehind {
-            XCTAssertEqual(error.contractId, target)
-            XCTAssertEqual(error.indexedThroughLedger, 950)
-            XCTAssertEqual(error.latestLedger, 1000)
+        for (indexedThrough, complete, extra) in [
+            (950, true, ""), (950, false, reducerErrors),
+            (1000, false, #""incompleteReasons": ["index_behind", "reducer_errors"],"#)
+        ] {
+            indexerAnswers([], complete: complete, indexedThrough: indexedThrough, extra: extra)
+            do {
+                _ = try await verify(try makeVerification(), latestLedger: 1000)
+                XCTFail("expected IndexerBehind")
+            } catch let error as SmartAccountWalletException.IndexerBehind {
+                XCTAssertEqual(error.contractId, target)
+                XCTAssertEqual(error.indexedThroughLedger, indexedThrough)
+                XCTAssertEqual(error.latestLedger, 1000)
+            }
         }
     }
 

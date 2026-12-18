@@ -93,8 +93,8 @@ internal struct OZBirthVerification {
     }
 
     /// The indexer's creation claim for `contractId`; the answer is read as smart-account-kit
-    /// reads each candidate, but only the wallet's own candidate must be complete and an
-    /// index behind the latest ledger blocks only a missing wallet.
+    /// reads each candidate, but only the wallet's own candidate must be complete, and reducer
+    /// errors and an index behind the latest ledger block only a missing wallet.
     private func indexerClaim(
         indexer: OZIndexerClient, credentialId: Data, contractId: String, latestLedger: Int
     ) async throws -> CreationClaim {
@@ -104,12 +104,10 @@ internal struct OZBirthVerification {
         } catch let malformed as OZMalformedIndexerAnswer {
             throw provenance(contractId, .indexerMalformed, malformed.message)
         }
-        if answer.hasReducerErrors {
-            throw provenance(contractId, .indexerReducerErrors, "the indexer reports reducer errors")
-        }
         let behind = answer.isBehind(latestLedger: latestLedger)
-        // An incomplete answer must be explained by the lag or by an incomplete candidate.
-        if !answer.complete && !behind && !answer.contracts.contains(where: { $0.incomplete == true }) {
+        // An incomplete answer must be explained by the lag, reducer errors or an incomplete candidate.
+        if !answer.complete && !behind && !answer.hasReducerErrors
+            && !answer.contracts.contains(where: { $0.incomplete == true }) {
             throw provenance(contractId, .indexerMalformed, "the indexer answer is incomplete without a reason")
         }
         let candidates = answer.contracts.filter { $0.contractId == contractId }
@@ -120,6 +118,10 @@ internal struct OZBirthVerification {
             if behind {
                 throw SmartAccountWalletException.indexerBehind(
                     contractId: contractId, indexedThroughLedger: answer.indexedThroughLedger, latestLedger: latestLedger)
+            }
+            if answer.hasReducerErrors {
+                throw provenance(contractId, .indexerReducerErrors,
+                                 "the indexer reports reducer errors and does not list the wallet")
             }
             throw provenance(contractId, .indexerTargetMissing, "the indexer does not list the wallet for this passkey")
         }

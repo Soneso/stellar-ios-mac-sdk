@@ -99,7 +99,7 @@ public enum SmartAccountWalletProvenanceReason: Sendable, CaseIterable {
     /// The indexer answer is not a well-formed schema-2 answer.
     case indexerMalformed
 
-    /// The indexer answer reports reducer errors.
+    /// The indexer reports reducer errors and does not list the wallet, without being behind.
     case indexerReducerErrors
 
     /// The indexer lists the wallet as incomplete.
