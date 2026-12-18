@@ -131,6 +131,14 @@ The async throwing methods of `OZSmartAccountKit`, its operations and managers, 
 
 The kit updates the credential on a best-effort basis: a failed write in these cases does not replace the error. A failed write of the approval throws `SmartAccountStorageException`. When the session save throws `SmartAccountStorageException.WriteFailed`, the call still funds with `autoFund` and returns that error in `sessionSaveError`; an adapter error that is not a `SmartAccountStorageException` arrives there as `WriteFailed` with the adapter error as `cause`. A `ReadFailed` of the save and a cancellation still throw. A non-nil `sessionSaveError` means the session was not confirmed as saved: the wallet stays usable in this process, but the next app start may not restore it by itself. A relayer must return the hash of the transaction it submits ([sendXdr](#sendxdr)).
 
+#### After a call that throws
+
+A `SmartAccountTransactionException` or a `SmartAccountStorageException` can come after the network received the creation, so the wallet may exist or still appear. Offering the creation again then gives the user a second passkey and possibly a second wallet; funds the user holds stay in the first. To finish the open creation while your app keeps running:
+
+1. Before `createWallet`, keep the credential IDs that `kit.credentialManager.getAllCredentials()` returns. After the call threw, the record with a new `credentialId` is this call's; that ID is `id`. This holds while your app writes no other credential during the call: it creates one wallet at a time and adds no passkey. Without a new record, the kit sent nothing; offer the creation again.
+2. Call `kit.walletOperations.connectWallet(options: OZConnectWalletOptions(credentialId: id))`. The kit checks an existing wallet and connects, usually after one passkey prompt; without one, the call throws `SmartAccountWalletException.NotFound` without a prompt.
+3. After `NotFound`, call `deployPendingCredential(credentialId: id)` with the `policies` of the call that threw. After a `SmartAccountTransactionException`, or a `SmartAccountCredentialException.Invalid` for a creation the network already confirmed, repeat step 2 later.
+
 ## OZSmartAccountKit
 
 ```swift
