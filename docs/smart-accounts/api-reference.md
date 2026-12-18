@@ -1974,7 +1974,7 @@ Why `ProvenanceUnverified` was thrown. `isPermanent` is `true` when a retry of t
 | `creationHashUnknown` | No creation hash is known: none in the record and no indexer configured. | Yes |
 | `creationHistoryUnavailable` | Neither the RPC nor Horizon holds the creation transaction. | Yes |
 | `indexerMalformed` | The indexer answer is not a valid schema 2 answer. | No |
-| `indexerReducerErrors` | The indexer answer reports reducer errors. | No |
+| `indexerReducerErrors` | The indexer reports reducer errors and does not list the wallet, without being behind. | No |
 | `indexerTargetIncomplete` | The indexer lists the wallet as incomplete. | No |
 | `indexerTargetDuplicate` | The indexer lists the wallet more than once. | No |
 | `indexerTargetMissing` | The current indexer answer does not list the wallet. | Yes |
