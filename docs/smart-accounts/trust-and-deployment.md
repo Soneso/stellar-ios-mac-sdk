@@ -122,7 +122,7 @@ A wallet changes its code with its own `upgrade` function, which its signers aut
 
 The deployer is the Stellar account that authorizes the creation of each wallet; [Deployer](onboarding.md#deployer) explains its role. A wallet's address derives from the deployer's address and the passkey's credential ID. A passkey connect therefore finds a wallet at the addresses derived from the configured deployer and the deployers in `acceptedDeployers`, or through the passkey's record. When you change the deployer, list the former one in `acceptedDeployers` so that the wallets it created keep connecting.
 
-Anyone can sign with the shared default deployer, whose key derives from a public string, so the kit sends its deployments and wallet transactions only through a relayer. It keeps wallet addresses the same across apps that use it. For production, use a deployer of your own, which also shows your app as the creator on chain. Every deployer must exist as an account on the network, and its key's weight must meet the account's medium threshold. The shared default deployer exists on testnet and mainnet; on testnet, fund your own deployer with Friendbot.
+Anyone can sign with the shared default deployer, whose key derives from a public string, so the kit sends its deployments and wallet transactions only through a relayer. It keeps wallet addresses the same across apps that use it. For production, use a deployer of your own, which also shows your app as the creator on chain. Every deployer must exist as an account on the network, and the signatures of its deployments must reach the account's medium threshold. The shared default deployer exists on testnet and mainnet; on testnet, fund your own deployer with Friendbot.
 
 A wallet can start with policies on its Default rule, set by `defaultPolicies` in the configuration or by the `policies` argument of `createWallet` and `deployPendingCredential`. The creation check accepts a wallet only when its creation installed `defaultPolicies` or one of the maps in `acceptedPolicySets`. A `policies` argument must equal one of these maps; otherwise the call throws `SmartAccountValidationException.InvalidInput` (code 7003) before the passkey prompt. When you change `defaultPolicies`, add the former map to `acceptedPolicySets`.
 
@@ -144,11 +144,11 @@ A relayer must return the hash of the transaction it submits for a deployment ([
 
 ## Deployer signer
 
-To deploy wallets from your own deployer account while its secret key stays on your backend, set `deployerSigner` (an `OZDeployerSigner`) instead of `deployerKeypair`. Its `address` is the deployer's account (`G...`) address. A wallet's address does not depend on how the deployer signs, so moving from a `deployerKeypair` to a `deployerSigner` of the same account keeps every wallet address.
+To deploy wallets from your own deployer account while its keys stay on your backend, set `deployerSigner` (an `OZDeployerSigner`) instead of `deployerKeypair`. Its `address` is the deployer's account (`G...`) address.
 
-The kit builds the deployment as it does for the shared default deployer and asks the signer to sign only the deployer's authorization entry; [OZDeployerSigner](api-reference.md#ozdeployersigner-protocol) defines the contract. A thrown error other than a cancellation, or a failed signature check, ends the deployment with `SmartAccountTransactionException.SigningFailed` (code 5002) and marks the stored credential failed, so `deployPendingCredential` can retry it.
+The kit builds the deployment as it does for the shared default deployer and hands the signer the deployer's authorization entry, complete except for its signature; [OZDeployerSigner](api-reference.md#ozdeployersigner-protocol) defines the contract. The kit deploys the entry the signer returns as it is, and the network accepts it when its signatures reach the account's medium threshold. If the signer throws or does not return a valid entry, the call throws `SmartAccountTransactionException.SigningFailed` (code 5002). `deployPendingCredential` tries the deployment again, also after the network refused the signatures.
 
-This signer forwards the preimage to your signing backend:
+This signer forwards the entry to your signing backend:
 
 ```swift
 import Foundation
@@ -165,22 +165,22 @@ final class BackendDeployerSigner: OZDeployerSigner {
         self.sessionToken = sessionToken
     }
 
-    func signAuthEntry(preimageXdr: String, options: OZSignAuthEntryOptions) async throws -> OZSignAuthEntryResult {
+    func signAuthEntry(entryXdr: String) async throws -> String {
         var request = URLRequest(url: signingUrl)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // The backend signs only for users it has authenticated.
         request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONEncoder().encode(["preimageXdr": preimageXdr])
+        request.httpBody = try JSONEncoder().encode(["entryXdr": entryXdr])
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }
-        // The backend answers {"signature": "<base64 64-byte Ed25519 signature>"}.
-        guard let signature = try JSONDecoder().decode([String: String].self, from: data)["signature"] else {
+        // The backend answers {"entryXdr": "<the signed entry, base64 XDR>"}.
+        guard let signed = try JSONDecoder().decode([String: String].self, from: data)["entryXdr"] else {
             throw URLError(.cannotParseResponse)
         }
-        return OZSignAuthEntryResult(signedAuthEntry: signature, signerAddress: address)
+        return signed
     }
 }
 
@@ -197,46 +197,42 @@ let config = try OZSmartAccountConfig(
 )
 ```
 
-Before it signs, the backend checks that the preimage creates one of your wallets. A signature over anything else lets a caller deploy other code, or other wallets, with your deployer. `signDeployerPreimage` signs only a Soroban authorization for your network that creates your account WASM from your deployer address, with no sub-invocations, your constructor policies, and exactly one External signer that names your WebAuthn verifier. Its key data, 256 bytes at most, holds a 65-byte P-256 public key followed by a credential ID. The salt must equal the SHA-256 of that credential ID.
+Before it signs, the backend checks that the entry creates one of your wallets. A signature on anything else lets a caller deploy other code, or other wallets, with your deployer. `signDeployerEntry` signs with `signingKey`, a signer of the deployer account. It signs only an entry of your deployer address that creates your account WASM from that address, with no sub-invocations, your constructor policies, and exactly one External signer that names your WebAuthn verifier. Its key data, 256 bytes at most, holds a 65-byte P-256 public key followed by a credential ID. The salt must equal the SHA-256 of that credential ID. The signature covers the backend's network, so an entry for another network does not verify there. When the account's keys reach its medium threshold only together, the backend calls `sign(signer:network:)` once per key. The call appends each signature, and the network requires them in ascending order of the raw public keys, which can differ from the order of their `G...` addresses.
 
 ```swift
 import Foundation
 import stellarsdk
 
-struct DeployerPreimageRefused: Error {
+struct DeployerEntryRefused: Error {
     let reason: String
 }
 
-// deployer: the deployer KeyPair with its secret key, from the backend's key store
+// deployerAddress: your deployer's G... address
+// signingKey: a signer of the deployer account with its secret key, from the backend's key store
+// network: the network your backend deploys on
 // accountWasmHash: the 64-character hex hash of your account WASM
 // webauthnVerifierAddress: the C... address of your WebAuthn verifier
 // expectedPolicies: your constructor policies as the kit sends them, .map([]) for none
-func signDeployerPreimage(
-    _ preimageXdr: String,
-    deployer: KeyPair,
+func signDeployerEntry(
+    _ entryXdr: String,
+    deployerAddress: String,
+    signingKey: KeyPair,
     network: Network,
     accountWasmHash: String,
     webauthnVerifierAddress: String,
     expectedPolicies: SCValXDR
 ) throws -> String {
-    guard let preimage = Data(base64Encoded: preimageXdr) else {
-        throw DeployerPreimageRefused(reason: "not base64")
-    }
-    let decoded = try XDRDecoder.decode(HashIDPreimageXDR.self, data: preimage)
-    // The decoder ignores bytes after the preimage; re-encoding refuses them.
-    guard try XDREncoder.encode(decoded) == [UInt8](preimage),
-          case .sorobanAuthorization(let authorization) = decoded,
-          authorization.networkID.wrapped == network.networkId else {
-        throw DeployerPreimageRefused(reason: "not a Soroban authorization for this network")
-    }
-    guard case .createContractV2HostFn(let create) = authorization.invocation.function,
-          authorization.invocation.subInvocations.isEmpty,
+    var entry = try SorobanAuthorizationEntryXDR(fromBase64: entryXdr)
+    guard case .account(let entryAddress) = entry.credentials.addressCredentials?.address,
+          entryAddress.accountId == deployerAddress,
+          case .createContractV2HostFn(let create) = entry.rootInvocation.function,
+          entry.rootInvocation.subInvocations.isEmpty,
           case .fromAddress(let contractIdPreimage) = create.contractIDPreimage,
           case .account(let deployerKey) = contractIdPreimage.address,
-          deployerKey.accountId == deployer.accountId,
+          deployerKey.accountId == deployerAddress,
           case .wasm(let wasmHash) = create.executable,
           wasmHash.wrapped == accountWasmHash.data(using: .hexadecimal) else {
-        throw DeployerPreimageRefused(reason: "not a wallet creation with this deployer and account WASM")
+        throw DeployerEntryRefused(reason: "not a wallet creation with this deployer and account WASM")
     }
     guard create.constructorArgs.count == 2,
           case .vec(let signers?) = create.constructorArgs[0], signers.count == 1,
@@ -246,19 +242,22 @@ func signDeployerPreimage(
           try XDREncoder.encode(verifier) == XDREncoder.encode(SCAddressXDR(contractId: webauthnVerifierAddress)),
           case .bytes(let keyData) = signer[2], keyData.count > 65, keyData.count <= 256,
           try XDREncoder.encode(create.constructorArgs[1]) == XDREncoder.encode(expectedPolicies) else {
-        throw DeployerPreimageRefused(reason: "unexpected constructor arguments")
+        throw DeployerEntryRefused(reason: "unexpected constructor arguments")
     }
     // Key data is the 65-byte public key followed by the credential ID.
     guard (try? SmartAccountUtils.extractPublicKeyFromRegistration(publicKey: Data(keyData.prefix(65)))) != nil else {
-        throw DeployerPreimageRefused(reason: "key data does not start with a P-256 public key")
+        throw DeployerEntryRefused(reason: "key data does not start with a P-256 public key")
     }
     let credentialId = Data(keyData.dropFirst(65))
     guard contractIdPreimage.salt.wrapped == credentialId.sha256Hash else {
-        throw DeployerPreimageRefused(reason: "salt does not match the credential ID")
+        throw DeployerEntryRefused(reason: "salt does not match the credential ID")
     }
-    return Data(deployer.sign([UInt8](preimage.sha256Hash))).base64EncodedString()
+    try entry.sign(signer: signingKey, network: network)
+    return Data(try XDREncoder.encode(entry)).base64EncodedString()
 }
 ```
+
+An app released with the deployer's secret key as `deployerKeypair` moves to a `deployerSigner` without new wallet addresses, because addresses derive from the deployer's address. Add a signer whose weight reaches the account's medium threshold, and keep its key on your backend. Release an update with a `deployerSigner` for the same address. Once your users have updated, set the account's `masterKeyWeight` to 0. Before that, the remaining signers' weights must also reach the high threshold, or nobody can change the account's signers or thresholds again. From then on, app versions with the old key can no longer create wallets or pay transaction fees with it; they still connect to their wallets.
 
 ## Connect by contract address
 

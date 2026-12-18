@@ -342,7 +342,7 @@ Throws, besides the [deployment outcomes](#deployment-outcomes):
 - `WebAuthnException.NotSupported`: no `webauthnProvider`.
 - `SmartAccountValidationException.InvalidInput` (7003), before the prompt: `autoFund` without `nativeTokenContract`; `policies` outside the accepted maps or with more than 5 entries.
 - `SmartAccountTransactionException.SubmissionFailed`, before the prompt: `autoSubmit` with the shared default deployer or a `deployerSigner`, without a relayer or with `forceMethod: .rpc`; any call with a `deployerKeypair` that has no secret key. After the prompt: the account of a custom deployer cannot be fetched.
-- `SmartAccountTransactionException.SigningFailed` (5002): the `deployerSigner` throws or returns a signature that fails the checks of [OZDeployerSigner](#ozdeployersigner-protocol); the credential becomes `failed`.
+- `SmartAccountTransactionException.SigningFailed` (5002): the `deployerSigner` throws or does not return a valid entry ([OZDeployerSigner](#ozdeployersigner-protocol)).
 - `SmartAccountWalletException.CodeNotAccepted`: with `autoSubmit` and `autoFund`, the new wallet runs code outside `acceptedWasmHashes`. The kit then disconnects from it and removes its session.
 - `SmartAccountCredentialException`, `SmartAccountStorageException`: the credential cannot be stored.
 
@@ -2251,13 +2251,13 @@ public struct OZSignAuthEntryResult: Sendable, Equatable, Hashable {
 ```swift
 public protocol OZDeployerSigner: AnyObject, Sendable {
     var address: String { get }
-    func signAuthEntry(preimageXdr: String, options: OZSignAuthEntryOptions) async throws -> OZSignAuthEntryResult
+    func signAuthEntry(entryXdr: String) async throws -> String
 }
 ```
 
-Signs the deployment authorization of your own deployer account while its secret key stays on your backend; set it as `config.deployerSigner`. `address` is the deployer's account (`G...`), which must exist. `signAuthEntry` receives the base64 `HashIDPreimage` XDR and options with the network passphrase and `address`. It returns the base64 64-byte Ed25519 signature of `address` over the SHA-256 of the decoded preimage, with `signerAddress` `nil` or `address`.
+Signs the deployment authorization of your own deployer account while its keys stay on your backend; set it as `config.deployerSigner`. `address` is the deployer's account (`G...`), which must exist. `signAuthEntry` receives the deployer's authorization entry as base64 `SorobanAuthorizationEntry` XDR, complete except for its signature, and returns the signed entry in the same encoding. The kit deploys the returned entry as it is, so the signer may set its own expiration ledger; the network accepts the entry when its signatures reach the account's medium threshold.
 
-The kit checks the encoding, the length, `signerAddress`, and the signature. A thrown error or a failed check throws `SmartAccountTransactionException.SigningFailed` (5002) and marks the credential `failed`. [Deployer signer](trust-and-deployment.md#deployer-signer) shows an implementation and the check your backend runs before it signs.
+If the signer throws or does not return a valid entry, the call throws `SmartAccountTransactionException.SigningFailed` (5002). `deployPendingCredential` tries the deployment again, also after the network refused the signatures. When the caller cancels the task, the call throws `CancellationError`; a `CancellationError` that the signer throws while the task is not cancelled is a `SigningFailed`. [Deployer signer](trust-and-deployment.md#deployer-signer) shows an implementation and the checks your backend runs before it signs.
 
 ## Indexer client
 
