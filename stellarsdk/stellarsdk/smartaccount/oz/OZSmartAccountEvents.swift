@@ -448,10 +448,11 @@ public final class OZSmartAccountEventEmitter: @unchecked Sendable {
 
     /// Subscribes to an event of a specific type, but only triggers once.
     ///
-    /// The listener is automatically unsubscribed before its body runs, so even
-    /// if the listener throws, the once-subscription is still removed. The
-    /// returned closure unsubscribes the listener before it ever fires; calling
-    /// it after the event has already fired is a no-op.
+    /// The listener runs for one event only, also when two events of the type
+    /// are emitted at the same time, and is removed before its body runs, so a
+    /// throwing listener is removed too. The returned closure unsubscribes the
+    /// listener: called before an event reaches the listener, it keeps the
+    /// listener from running; called after the event fired, it is a no-op.
     ///
     /// - Parameters:
     ///   - eventType: The ``OZSmartAccountEventType`` tag identifying which event
@@ -464,21 +465,21 @@ public final class OZSmartAccountEventEmitter: @unchecked Sendable {
         _ eventType: OZSmartAccountEventType,
         listener: @escaping OZSmartAccountEventListener
     ) -> OZSmartAccountEventUnsubscribe {
-        // why: the wrapper invokes the unsubscribe closure BEFORE the user
-        // listener body so that a throwing listener still gets removed exactly
-        // once. Calling unsubscribe afterwards would leak the listener whenever
-        // the body raised on its first invocation.
+        // why: `emit` calls a copy of the listener list outside its lock, so
+        // the wrapper can run more than once. Only the event that claims the
+        // box first runs the listener, and the returned closure claims the box
+        // too. The claim unsubscribes, so a throwing listener is removed as well.
         let unsubscribeBox = UnsubscribeBox()
         let unsub = self.on(eventType) { event in
-            unsubscribeBox.callOnce()
+            guard unsubscribeBox.callOnce() else { return }
             try listener(event)
         }
         unsubscribeBox.set(unsub)
-        return { unsubscribeBox.callOnce() }
+        return { _ = unsubscribeBox.callOnce() }
     }
 
-    /// Holds a single unsubscribe closure and ensures it is invoked at most
-    /// once, regardless of how many times callers fire it.
+    /// Holds a single unsubscribe closure and invokes it at most once. The
+    /// first call claims the subscription and returns `true`.
     private final class UnsubscribeBox: @unchecked Sendable {
         private let lock = NSLock()
         private var unsubscribe: OZSmartAccountEventUnsubscribe? = nil
@@ -495,17 +496,18 @@ public final class OZSmartAccountEventEmitter: @unchecked Sendable {
             lock.unlock()
         }
 
-        func callOnce() {
+        func callOnce() -> Bool {
             lock.lock()
             if fired {
                 lock.unlock()
-                return
+                return false
             }
             fired = true
             let captured = unsubscribe
             unsubscribe = nil
             lock.unlock()
             captured?()
+            return true
         }
     }
 

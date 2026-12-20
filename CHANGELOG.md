@@ -99,6 +99,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Automatic context rule resolution compares the tag of a deployment from an executable reference by its bytes, as the contract does. A tag that is not valid UTF-8 matches no `CreateContractExternalRef` rule: a Default rule takes the deployment, and without one the resolution throws `SmartAccountValidationException.InvalidInput` (code 7003) that shows the tag bytes in hex. In 3.18.0, such bytes read as U+FFFD, so a rule whose tag holds that character matched the deployment.
 - `OZSmartAccountBuilders.signerMatchesCredentialId` also matches the standard base64 spelling of the signer's credential ID, as the methods of `OZCredentialManager` do. In 3.18.0, it matched only the base64url spelling, padded or unpadded.
 - `OZIndexerClient.lookupByCredentialId` throws `SmartAccountValidationException.InvalidInput` (code 7003) before any request for an empty credential ID or one of padding alone. In 3.18.0, it looked up an empty ID, or one zero byte for padding alone.
+- A listener registered with `OZSmartAccountEventEmitter.once` runs for one event only, and not at all when the closure that `once` returns is called before an event reaches the listener. In 3.18.0, it could run once for each event of its type emitted at the same time, for example by two calls running in parallel or by another listener of that type that emits again.
 
 ## [3.18.0] - 2026-12-10
 
