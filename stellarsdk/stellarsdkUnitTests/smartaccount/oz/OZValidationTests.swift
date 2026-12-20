@@ -204,6 +204,22 @@ final class OZValidationTests: XCTestCase {
         }
     }
 
+    // MARK: - requireNonBlankFunctionNameWithinSymbolLimit
+
+    func test_requireNonBlankFunctionNameWithinSymbolLimit_over32Utf8Bytes_throws() {
+        // 32 ASCII characters == 32 UTF-8 bytes: at the symbol limit, accepted.
+        XCTAssertNoThrow(try requireNonBlankFunctionNameWithinSymbolLimit(String(repeating: "a", count: 32)))
+        // 33 ASCII characters, and 11 characters of 3 UTF-8 bytes each ("€").
+        for name in [String(repeating: "a", count: 33), String(repeating: "€", count: 11)] {
+            XCTAssertThrowsError(try requireNonBlankFunctionNameWithinSymbolLimit(name)) { error in
+                XCTAssertEqual(
+                    (error as? SmartAccountValidationException.InvalidInput)?.message,
+                    "Invalid input for targetFn: Function name cannot exceed 32 UTF-8 bytes, got: 33"
+                )
+            }
+        }
+    }
+
     // MARK: - requireValidSigners
 
     func test_requireValidSigners_externalAt256Bytes_noThrow() async throws {

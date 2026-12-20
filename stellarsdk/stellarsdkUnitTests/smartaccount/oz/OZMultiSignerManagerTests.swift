@@ -233,6 +233,43 @@ final class OZMultiSignerManagerTests: XCTestCase {
         }
     }
 
+    func test_multiSignerContractCall_targetFnOver32Bytes_throwsBeforeAnyRequest() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        let deployer = try KeyPair.generateRandomKeyPair()
+        let wallet = try KeyPair.generateRandomKeyPair()
+        let kit = MockOZSmartAccountKit(config: try buildConfig(), sorobanServer: MockSorobanServer.makeMockedSorobanServer())
+        kit.configuredDeployer = deployer
+        kit.setConnectedState(credentialId: "test-cred", contractId: validContractId)
+        let externalSigners = OZExternalSignerManager(networkPassphrase: Network.testnet.passphrase)
+        kit.externalSignersOverride = externalSigners
+        _ = try await externalSigners.addFromSecret(secretKey: try XCTUnwrap(wallet.secretSeed))
+        script.setGetAccountResponse(accountId: deployer.accountId, sequence: 1)
+        let manager = OZMultiSignerManager(kit: kit)
+        let call: (String) async throws -> Void = { [validTargetContract] targetFn in
+            _ = try await manager.multiSignerContractCall(
+                target: validTargetContract, targetFn: targetFn, selectedSigners: [.wallet(accountId: wallet.accountId)])
+        }
+        let requests = LockedBox(0)
+        MockURLProtocol.requestInspector = { _ in requests.modify { $0 += 1 } }
+        do {
+            try await call(String(repeating: "a", count: 33))
+            XCTFail("expected SmartAccountValidationException.InvalidInput")
+        } catch let error as SmartAccountValidationException.InvalidInput {
+            XCTAssertEqual(error.message, "Invalid input for targetFn: Function name cannot exceed 32 UTF-8 bytes, got: 33")
+        }
+        XCTAssertEqual(requests.get(), 0)
+        // A 32-byte name passes the check and reaches the simulation.
+        script.enqueueSimulateError("simulation reached")
+        do {
+            try await call(String(repeating: "a", count: 32))
+            XCTFail("expected SmartAccountTransactionException.SimulationFailed")
+        } catch let error as SmartAccountTransactionException.SimulationFailed {
+            XCTAssertTrue(error.message.contains("simulation reached"), error.message)
+        }
+    }
+
     // ========================================================================
     // multiSignerExecuteAndSubmit — selectedSigners validation (1 case)
     // ========================================================================

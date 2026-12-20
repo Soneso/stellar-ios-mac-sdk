@@ -127,15 +127,24 @@ internal enum OZCredentialId {
 
 // MARK: - Function name validation
 
-/// Validates that `targetFn` is non-blank after trimming whitespace.
+/// Validates that `targetFn` is non-blank after trimming whitespace and fits a contract
+/// symbol, which holds at most ``SCSYMBOL_LIMIT`` UTF-8 bytes.
 ///
 /// - Parameter targetFn: The function name to validate.
-/// - Throws: `SmartAccountValidationException.invalidInput` when `targetFn` is empty or whitespace-only.
-internal func requireNonBlankFunctionName(_ targetFn: String) throws {
+/// - Throws: `SmartAccountValidationException.invalidInput` when `targetFn` is empty or
+///   whitespace-only, or longer than ``SCSYMBOL_LIMIT`` UTF-8 bytes.
+internal func requireNonBlankFunctionNameWithinSymbolLimit(_ targetFn: String) throws {
     if targetFn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         throw SmartAccountValidationException.invalidInput(
             field: "targetFn",
             reason: "Function name cannot be empty"
+        )
+    }
+    let byteLength = targetFn.utf8.count
+    if byteLength > Int(SCSYMBOL_LIMIT) {
+        throw SmartAccountValidationException.invalidInput(
+            field: "targetFn",
+            reason: "Function name cannot exceed \(SCSYMBOL_LIMIT) UTF-8 bytes, got: \(byteLength)"
         )
     }
 }

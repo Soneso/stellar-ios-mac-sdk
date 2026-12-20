@@ -261,6 +261,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountValidationException/InvalidInput`` (code 7003) when `targetFn` is blank or longer than 32 UTF-8 bytes.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
     ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func contractCall(
@@ -306,6 +307,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     ///   entry carries a nested or repeated wallet call, a root wallet call that differs from
     ///   this call, or an `upgrade` call with a refused hash or operator, and when the
     ///   simulation returns an `Address` or `AddressV2` entry for another address.
+    ///   ``SmartAccountValidationException/InvalidInput`` (code 7003) when `targetFn` is blank or longer than 32 UTF-8 bytes.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
     ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func adminContractCall(
@@ -337,7 +339,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         _ = try kit.requireConnected()
 
         try requireContractAddress(target, fieldName: "target")
-        try requireNonBlankFunctionName(targetFn)
+        try requireNonBlankFunctionNameWithinSymbolLimit(targetFn)
 
         let invokeArgs = InvokeContractArgsXDR(
             contractAddress: try SCAddressXDR(contractId: target),
@@ -371,6 +373,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// - Returns: ``OZTransactionResult`` describing the on-chain outcome.
     /// - Throws: ``SmartAccountWalletException/NotConnected``, ``SmartAccountValidationException``,
     ///   ``SmartAccountTransactionException``, ``WebAuthnException``, ``SmartAccountCredentialException``.
+    ///   ``SmartAccountValidationException/InvalidInput`` (code 7003) when `targetFn` is blank or longer than 32 UTF-8 bytes.
     ///   ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
     ///   default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func executeAndSubmit(
@@ -384,7 +387,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         let connected = try kit.requireConnected()
 
         try requireContractAddress(target, fieldName: "target")
-        try requireNonBlankFunctionName(targetFn)
+        try requireNonBlankFunctionNameWithinSymbolLimit(targetFn)
 
         let targetSCAddress = try SCAddressXDR(contractId: target)
         let functionArgs: [SCValXDR] = [

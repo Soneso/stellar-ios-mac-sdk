@@ -428,6 +428,41 @@ final class OZTransactionOperationsTests: XCTestCase {
         }
     }
 
+    func test_contractCallAndExecuteAndSubmit_functionNameOver32Bytes_throwsBeforeAnyRequest() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        let fixture = try OZCancellationKitFixture()
+        fixture.kit.setConnectedState(credentialId: "Y3JlZA", contractId: OZCancellationFixture.contract)
+        script.setGetAccountResponse(accountId: fixture.deployer.accountId, sequence: 1)
+        let operations = fixture.kit.transactionOperations
+        let target = OZCancellationFixture.target
+        let calls: [(String, (String) async throws -> Void)] = [
+            ("contractCall", { _ = try await operations.contractCall(target: target, targetFn: $0) }),
+            ("executeAndSubmit", { _ = try await operations.executeAndSubmit(target: target, targetFn: $0) })
+        ]
+        for (name, call) in calls {
+            let requests = LockedBox(0)
+            MockURLProtocol.requestInspector = { _ in requests.modify { $0 += 1 } }
+            do {
+                try await call(String(repeating: "a", count: 33))
+                XCTFail("\(name): expected SmartAccountValidationException.InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertEqual(error.message, "Invalid input for targetFn: Function name cannot exceed 32 UTF-8 bytes, got: 33", name)
+            }
+            XCTAssertEqual(requests.get(), 0, name)
+            // A 32-byte name passes the check and reaches the simulation.
+            script.enqueueSimulateError("simulation reached")
+            do {
+                try await call(String(repeating: "a", count: 32))
+                XCTFail("\(name): expected SmartAccountTransactionException.SimulationFailed")
+            } catch let error as SmartAccountTransactionException.SimulationFailed {
+                XCTAssertTrue(error.message.contains("simulation reached"), "\(name): \(error.message)")
+            }
+        }
+        await fixture.kit.close()
+    }
+
     func test_contractCall_validInputs_passesValidation() async throws {
         let (_, txOps) = try connectedKit()
         do {

@@ -208,6 +208,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
+    ///           ``SmartAccountValidationException/InvalidInput`` (code 7003) when `targetFn` is blank or longer than 32 UTF-8 bytes.
     ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
     ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerContractCall(
@@ -258,6 +259,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///           account's entry carries a nested or repeated wallet call, a root wallet call
     ///           that differs from this call, or an `upgrade` call with a refused hash or
     ///           operator.
+    ///           ``SmartAccountValidationException/InvalidInput`` (code 7003) when `targetFn` is blank or longer than 32 UTF-8 bytes.
     ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
     ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerAdminContractCall(
@@ -338,6 +340,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     /// - Throws: ``SmartAccountWalletException``, ``SmartAccountValidationException``,
     ///           ``SmartAccountTransactionException``, ``WebAuthnException``,
     ///           ``SmartAccountConfigurationException``.
+    ///           ``SmartAccountValidationException/InvalidInput`` (code 7003) when `targetFn` is blank or longer than 32 UTF-8 bytes.
     ///           ``SmartAccountTransactionException/SubmissionFailed`` before any prompt when the shared
     ///           default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
     public func multiSignerExecuteAndSubmit(
@@ -1170,11 +1173,11 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ///
     /// - Parameters:
     ///   - target: Target contract address.
-    ///   - targetFn: Function name. Must be non-blank.
+    ///   - targetFn: Function name. Must be non-blank and at most 32 UTF-8 bytes.
     ///   - selectedSigners: Signer set. Must be non-empty.
     /// - Throws: ``SmartAccountValidationException/InvalidAddress`` for malformed
-    ///   `target`; ``SmartAccountValidationException/InvalidInput`` for blank `targetFn`
-    ///   or empty `selectedSigners`.
+    ///   `target`; ``SmartAccountValidationException/InvalidInput`` for a blank `targetFn`,
+    ///   a `targetFn` longer than 32 UTF-8 bytes, or empty `selectedSigners`.
     private func validateContractCallArgs(
         target: String,
         targetFn: String,
@@ -1182,7 +1185,7 @@ public class OZMultiSignerManager: OZManagerHelpers, @unchecked Sendable {
     ) throws {
         try requireContractAddress(target, fieldName: "target")
 
-        try requireNonBlankFunctionName(targetFn)
+        try requireNonBlankFunctionNameWithinSymbolLimit(targetFn)
 
         try requireNonEmptySelectedSigners(selectedSigners)
     }
