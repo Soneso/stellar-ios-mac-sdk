@@ -67,22 +67,36 @@ internal struct OZBirthVerification {
         contractId: String, credentialId: Data, localHash: String?, latestLedger: Int
     ) async throws -> OZVerifiedBirth {
         let deployers = try await kit.config.acceptedDeployerAccounts()
-        if let localHash, let transaction = try await history(hash: localHash, contractId: contractId),
-           transaction.successful, createsTarget(transaction, contractId: contractId) {
-            return try decide(transaction, claim: CreationClaim(hash: localHash, ledger: nil, wasmHash: nil),
-                              contractId: contractId, deployers: deployers)
+        var localTransaction: OZHistoryTransaction?
+        if let localHash {
+            localTransaction = try await history(hash: localHash, contractId: contractId)
+            if let transaction = localTransaction, transaction.successful, createsTarget(transaction, contractId: contractId) {
+                return try decide(transaction, claim: CreationClaim(hash: localHash, ledger: nil, wasmHash: nil),
+                                  contractId: contractId, deployers: deployers)
+            }
         }
         guard let indexer = kit.indexerClient else {
+            guard let localHash else {
+                throw provenance(contractId, .creationHashUnknown, "no creation hash is stored and no indexer is configured")
+            }
+            guard localTransaction != nil else {
+                throw historyUnavailable(contractId, hash: localHash)
+            }
             throw provenance(contractId, .creationHashUnknown,
-                             "no creation hash is known: the stored record holds no creation of the wallet and no indexer is configured")
+                             "no usable creation hash is known on this device: the stored transaction \(localHash) failed or creates no wallet at this address, and no indexer is configured")
         }
         let claim = try await indexerClaim(
             indexer: indexer, credentialId: credentialId, contractId: contractId, latestLedger: latestLedger)
         guard let transaction = try await history(hash: claim.hash, contractId: contractId) else {
-            throw provenance(contractId, .creationHistoryUnavailable,
-                             "neither the RPC nor the configured Horizon source holds the creation transaction \(claim.hash); configure horizonUrl with a full-history Horizon source")
+            throw historyUnavailable(contractId, hash: claim.hash)
         }
         return try decide(transaction, claim: claim, contractId: contractId, deployers: deployers)
+    }
+
+    /// The refusal for a creation transaction that neither the RPC nor Horizon holds.
+    private func historyUnavailable(_ contractId: String, hash: String) -> Error {
+        return provenance(contractId, .creationHistoryUnavailable,
+                          "neither the RPC nor the configured Horizon source holds the creation transaction \(hash); configure horizonUrl with a full-history Horizon source")
     }
 
     private func history(hash: String, contractId: String) async throws -> OZHistoryTransaction? {

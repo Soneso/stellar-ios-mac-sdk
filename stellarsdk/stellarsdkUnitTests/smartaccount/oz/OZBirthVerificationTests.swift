@@ -192,6 +192,7 @@ final class OZBirthVerificationTests: XCTestCase {
             localHash: localHash, latestLedger: latestLedger)
     }
 
+    @discardableResult
     private func assertProvenance(
         _ reason: SmartAccountWalletProvenanceReason,
         _ verification: OZBirthVerification,
@@ -200,16 +201,18 @@ final class OZBirthVerificationTests: XCTestCase {
         latestLedger: Int = 1000,
         file: StaticString = #filePath,
         line: UInt = #line
-    ) async {
+    ) async -> String {
         do {
             _ = try await verify(verification, localHash: localHash, latestLedger: latestLedger)
             XCTFail("\(name): expected ProvenanceUnverified \(reason)", file: file, line: line)
         } catch let error as SmartAccountWalletException.ProvenanceUnverified {
             XCTAssertEqual(error.reason, reason, "\(name): \(error.message)", file: file, line: line)
             XCTAssertEqual(error.contractId, target, file: file, line: line)
+            return error.message
         } catch {
             XCTFail("\(name): expected ProvenanceUnverified \(reason), got \(error)", file: file, line: line)
         }
+        return ""
     }
 
     private var profileBirth: OZVerifiedBirth {
@@ -265,6 +268,32 @@ final class OZBirthVerificationTests: XCTestCase {
     func test_noLocalHashAndNoIndexer_creationHashUnknown() async throws {
         await assertProvenance(.creationHashUnknown, try makeVerification(indexer: false))
         XCTAssertTrue(script.getTransactionCalls.isEmpty)
+    }
+
+    func test_localHashInNoHistoryAndNoIndexer_creationHistoryUnavailableNamesHorizon() async throws {
+        let localHash = String(repeating: "5", count: 64)
+        rpcMisses()
+        horizonAnswers(404)
+
+        let message = await assertProvenance(.creationHistoryUnavailable, try makeVerification(indexer: false),
+                                             localHash: localHash)
+
+        for part in [localHash, "full-history Horizon", "horizonUrl"] {
+            XCTAssertTrue(message.contains(part), "\(part): \(message)")
+        }
+    }
+
+    func test_localHashOfFailedTransactionOrOtherCreationAndNoIndexer_creationHashUnknown() async throws {
+        let created = try transaction([try creation()])
+        let otherWallet = try transaction([try creation(salt: Data(repeating: 0x09, count: 32))])
+        for (name, local, successful) in [("failed", created, false), ("other creation", otherWallet, true)] {
+            try rpcHolds(local, successful: successful)
+
+            let message = await assertProvenance(.creationHashUnknown, try makeVerification(indexer: false), name,
+                                                 localHash: try local.getTransactionHash(network: .testnet))
+
+            XCTAssertTrue(message.contains("no usable"), "\(name): \(message)")
+        }
     }
 
     func test_claimedTransactionInNoHistory_creationHistoryUnavailableNamesHorizon() async throws {

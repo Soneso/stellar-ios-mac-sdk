@@ -381,7 +381,8 @@ public protocol OZStorageAdapter: AnyObject, Sendable {
     /// Deletes a credential by its ID. Does nothing if the credential does not exist.
     ///
     /// - Parameter credentialId: The credential ID to delete.
-    /// - Throws: `SmartAccountStorageException.WriteFailed` if deletion fails.
+    /// - Throws: `SmartAccountStorageException.ReadFailed` if the storage access to the
+    ///   credential index fails; `SmartAccountStorageException.WriteFailed` if deletion fails.
     func delete(credentialId: String) async throws
 
     /// Updates a credential with partial changes. Only non-nil fields in the update
