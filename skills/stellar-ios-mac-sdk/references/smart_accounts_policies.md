@@ -60,7 +60,7 @@ When a transaction runs, the contract checks one rule per authorization context,
 
 Typical use cases:
 
-- **Passkey rotation / backup** — add a second passkey, a backup Ed25519 key, or a delegated wallet as additional signers on the Default rule.
+- **Passkey rotation / backup** — add a second passkey, a backup Ed25519 key, or a delegated wallet as additional signers on the Default rule after a threshold of 1 on it (`kit.policyManager.addSimpleThreshold`), so that each signs alone, or on a rule of their own.
 - **Spending limits** — scope a spending-limit policy to one token contract via a `callContract` rule.
 - **Multi-party approval** — install a simple- or weighted-threshold policy on a rule that protects a governance contract.
 - **Per-contract permissions** — allow a dApp helper passkey to authorize only calls to one specific contract.
@@ -390,12 +390,6 @@ createContract  ->  vec([Symbol("CreateContract"), Bytes(wasmHash)])
 createContractExternalRef  ->  vec([Symbol("CreateContractExternalRef"), Address(owner), String(tag)])
 ```
 
-Automatic rule resolution matches a create-contract invocation whose executable
-is a CAP-85 external reference to a `createContractExternalRef` rule with the
-same owner and tag, or to a Default rule. For a Stellar Asset Contract
-executable, which carries neither a wasm hash nor a reference, it throws
-`SmartAccountValidationException.InvalidInput` during signing.
-
 ```swift
 // WRONG: OZContextRuleType.callContract("CBCD...")
 //   — the case has a labeled associated value
@@ -465,7 +459,7 @@ if result.success { print("Rule added, tx \(result.hash ?? "n/a")") }
 // WRONG: addContextRule(signers: [], policies: [:])
 //   -> SmartAccountValidationException: a rule must have >= 1 signer OR >= 1 policy
 // CORRECT: supply at least one signer or one policy
-// WRONG: name longer than 20 UTF-8 bytes  -> contract error 3015 NameTooLong
+// WRONG: name longer than 20 UTF-8 bytes  -> SmartAccountValidationException.InvalidInput before submission
 // CORRECT: name <= 20 UTF-8 bytes
 // WRONG: validUntil set to an already-past ledger  -> contract error 3005 PastValidUntil
 // CORRECT: validUntil is a future ledger, or nil
@@ -555,7 +549,7 @@ _ = try await kit.contextRuleManager.updateValidUntil(id: 1, validUntil: inAWeek
 _ = try await kit.contextRuleManager.updateValidUntil(id: 1, validUntil: nil)
 ```
 
-`validUntil` is the last ledger at which the rule applies. Automatic resolution leaves out a rule whose `validUntil` lies before the latest ledger. A call that names such a rule through `resolveContextRuleIds` fails in the contract with 3002 (`UnvalidatedContext`). Expired rules persist on-chain until `removeContextRule`, and `listContextRules()` still returns them.
+`validUntil` is the last ledger at which the rule applies. Expired rules persist on-chain until `removeContextRule`, and `listContextRules()` still returns them.
 
 ### removeContextRule
 
@@ -572,24 +566,11 @@ public func removeContextRule(
 _ = try await kit.contextRuleManager.removeContextRule(id: 3)
 ```
 
-Do not remove rule `0` (Default) unless equivalent coverage already exists — the account needs at least one rule that matches every operation it performs.
-
 ### Multi-field rule edits are not atomic — sequencing
 
 There is no batch "update rule" call. A logical edit that touches several fields (rename + add signers + remove signers + add/remove/modify policies + expiry) is N SEPARATE submissions with partial-failure semantics: if submission 3 fails, submissions 1–2 already landed on chain.
 
-**Critical: adding a signer changes the rule's authorization context — you cannot continue a mixed edit in the same pass.** Once an `add_signer` lands, the rule's signer set is different, and any FURTHER policy/expiry/name operation prepared against the pre-add snapshot is rejected by the contract (the auth context no longer matches). There is no typed SDK error for this.
-
-Two ways to stay safe: either run the signer-adds, then STOP and re-fetch the rule fresh from chain (`listContextRules()` / `getContextRule(id:)`) before applying the remaining policy/expiry/name changes as a SEPARATE follow-up pass; or keep everything in one pass and order every policy/expiry/name operation FIRST with the signer-adds LAST, so nothing follows an `add_signer`. Any operation that consumes the rule SCVal (e.g. `set_threshold`, see [Changing only a threshold](#changing-only-a-threshold--set_threshold-fast-path)) must be prepared against the post-add rule state.
-
-```swift
-// WRONG: add a signer, then in the same pass install a policy against the stale rule
-_ = try await kit.signerManager.addDelegated(contextRuleId: 1, address: g)
-_ = try await kit.policyManager.addPolicy(contextRuleId: 1, policyAddress: p, installParams: params)  // rejected: auth context changed
-// CORRECT (one pass): do the policy first, add the signer last
-_ = try await kit.policyManager.addPolicy(contextRuleId: 1, policyAddress: p, installParams: params)
-_ = try await kit.signerManager.addDelegated(contextRuleId: 1, address: g)
-```
+A signer added to a rule without policies must sign every later call that this rule authorizes. After an `add_signer` on rule 0 without policies, the connected passkey alone no longer authorizes further edits through that rule: do the other edits first and the signer-add last, or pass every signer of the rule in `selectedSigners`.
 
 For signer ROTATION specifically, the ordering is add-new THEN remove-old (never the reverse, and never drop below the minimum signer set) — see [Signer rotation](#signer-rotation-add-new-then-remove-old).
 
@@ -612,16 +593,6 @@ All state-changing methods take `selectedSigners: [OZSelectedSigner] = []`, `for
 | Install a policy on an ALREADY-EXISTING rule | `addPolicy(installParams:)` (generic) | Same hand-built `SCValXDR`. Works for any policy. The primary edit-time path. |
 | Shortcut: built-in policy on an EXISTING rule | `addSimpleThreshold` / `addWeightedThreshold` / `addSpendingLimit` | Encode the install params for you. Post-hoc on an existing rule ONLY; cannot reuse one value across create+edit. |
 
-```swift
-// WRONG: trying to create a rule with a policy via a convenience method
-//   — addSimpleThreshold/addWeightedThreshold/addSpendingLimit only attach to an
-//     existing rule; they cannot create the rule. There is no addContextRule
-//     variant that takes an OZPolicyInstallParams.
-// CORRECT: build the install-param SCVal yourself and pass it in the
-//   addContextRule(policies:) map (one submission), OR addContextRule first then
-//   a convenience method (two submissions).
-```
-
 ### Installing policies at deploy
 
 Policies can be installed on the Default rule when the wallet is created, via the
@@ -640,9 +611,9 @@ is unchanged.
 
 Constraints at deploy time: a spending-limit policy installs only on
 call-contract rules, so it can never be a constructor policy (the Default rule is
-not a call-contract rule; on-chain error 3227). A threshold must not exceed the
+not a call-contract rule; on-chain error 3227). A simple threshold must not exceed the
 rule's signer count, and the freshly created rule has exactly one signer (the
-creating passkey), so only threshold 1 is valid (error 3201 otherwise).
+creating passkey), so only a simple threshold of 1 is valid (error 3201 otherwise).
 Threshold 1 stays meaningful as signers are added later: the rule remains 1-of-N
 (the backup-passkey pattern) instead of the no-policy default of N-of-N.
 
@@ -651,7 +622,7 @@ The `addContextRule(policies:)` value and `addPolicy(installParams:)` argument a
 ```
 SimpleThreshold     ->  map{ Symbol("threshold"): U32 }
 WeightedThreshold   ->  map{ Symbol("signer_weights"): map{ <signerScVal>: U32, ... },
-                             Symbol("threshold"): U32 }          // inner map XDR-key sorted
+                             Symbol("threshold"): U32 }          // inner map sorted with OZPolicyManager.sortMapByKeyXdr
 SpendingLimit       ->  map{ Symbol("period_ledgers"): U32,
                              Symbol("spending_limit"): I128 }    // i128 in BASE UNITS
 ```
@@ -662,14 +633,14 @@ Build a SimpleThreshold install-param map and use it on either path:
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
 // One SCVal, two uses.
 let simpleThresholdParams = SCValXDR.map([
-    SCMapEntryXDR(key: .symbol("threshold"), val: .u32(2))   // 2-of-N
+    SCMapEntryXDR(key: .symbol("threshold"), val: .u32(1))   // 1-of-N
 ])
 
 // (a) create a rule WITH the policy in one submission:
 let signer = try OZDelegatedSigner(address: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ")
 _ = try await kit.contextRuleManager.addContextRule(
     contextType: .callContract(contractAddress: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"),
-    name: "Governance2of3",
+    name: "Governance1ofN",
     signers: [signer],
     policies: ["CDKR4A7VTCLGCBXK6T2B5HPYQKZXOWURVIL7GZGPY7PZJMYEFOCJPQXY": simpleThresholdParams]
 )
@@ -694,16 +665,6 @@ A deployed policy contract is required before installation. Sources, in order of
 2. **Deploy your own** — build the relevant policy package and deploy it with the Stellar CLI to obtain a fresh `C-address`. Required for custom policies.
 
 Cross-reference the address against the network you target: using a testnet address on mainnet (or vice versa) fails with contract-not-found during simulation.
-
-```swift
-// WRONG: hand-editing a real C-address to "look fake" by swapping in digits
-//   "C...0..." / "C...1..." / "C...8..." / "C...9..."
-//   — contract addresses use base32 alphabet A-Z + 2-7 only; 0/1/8/9 are NOT
-//     in the alphabet, so the strkey fails to decode and the call throws
-//     SmartAccountValidationException.InvalidAddress (or a silent contract-not-found).
-// CORRECT: use a real deployed policy C-address, or synthesise placeholders
-//   from the legal alphabet A-Z and 2-7 only.
-```
 
 ### addSimpleThreshold — M-of-N
 
@@ -754,7 +715,7 @@ public func addWeightedThreshold(
 
 public struct OZSignerWeightEntry: Sendable {
     public let signer: any OZSmartAccountSigner
-    public let weight: UInt32               // > 0
+    public let weight: UInt32
     public init(signer: any OZSmartAccountSigner, weight: UInt32)
 }
 ```
@@ -783,15 +744,13 @@ let result = try await kit.policyManager.addWeightedThreshold(
 //     cannot pass. Add the signer to the rule first (addDelegated / addPasskey),
 //     or include it in the rule's signers at creation time.
 // CORRECT: every weighted signer is also on the rule
-// WRONG: weight = 0   — a zero-weight signer is rejected by the contract
-// CORRECT: weight > 0
 // WRONG: threshold > sum of weights   — rule is unsatisfiable
 // CORRECT: threshold <= sum of all weights (usually strictly less)
 ```
 
 ### addSpendingLimit — rolling rate limit
 
-Caps the cumulative amount transferred under the rule's context within a rolling window measured in ledgers. The policy intercepts any invocation of a function named `transfer` (the third argument is read as the `i128` amount), so it applies to any SEP-41 token contract.
+Caps the cumulative amount transferred under the rule's context within a rolling window measured in ledgers. The policy accepts only a call to a function named `transfer` (the third argument is read as the `i128` amount), so it applies to any SEP-41 token contract. It refuses every other function of the rule's contract, and a call that no signer of the rule signed, with 3223 `NotAllowed`, so the rule needs no threshold policy beside it.
 
 ```swift
 public func addSpendingLimit(
@@ -816,7 +775,7 @@ StellarProtocolConstants.ledgersPerDay    // 17_280
 let weekLedgers = UInt32(7 * StellarProtocolConstants.ledgersPerDay)
 ```
 
-Example — limit the account to 1000 XLM per day when calling the native XLM SAC:
+Example — limit transfers authorized through this rule to 1000 XLM per day on the native XLM SAC:
 
 ```swift
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
@@ -852,8 +811,6 @@ _ = try await kit.policyManager.addSpendingLimit(
 //   -> rejects non-callContract contexts: error 3227 OnlyCallContractAllowed
 // CORRECT: install on a callContract(target-token-SAC) rule
 ```
-
-`addSpendingLimit` converts the decimal amount to an integer base-units string using `decimals` (default 7) and encodes it via `SCValXDR.i128(stringValue:)`. To build the install params by hand instead, construct the `SCValXDR` map shown above — `period_ledgers` as a `U32` and `spending_limit` as an `I128` via `SCValXDR.i128(stringValue:)` (a base-units-denominated decimal-integer string) — and pass it to the generic `addPolicy(installParams:)`.
 
 ### addPolicy — generic
 
@@ -1056,7 +1013,7 @@ let good = OZSelectedSigner.passkey(
 
 ### Building OZSelectedSigner lists from on-chain rules
 
-Read `OZParsedContextRule.signers` and map each on-chain signer to the matching `OZSelectedSigner` case. Discriminate by concrete type and, for `OZExternalSigner`, by `keyData.count` against the live constants (never hard-code 65/32): `> secp256r1PublicKeySize` (65) is a passkey (keyData is `pubkey || credentialId`); `== ed25519PublicKeySize` (32) is an Ed25519 key. A passkey's `keyData` MUST be passed non-nil; recover its credential id with `OZSmartAccountBuilders.getCredentialIdStringFromSigner` / `getCredentialIdFromSigner` and its `transports` via `kit.credentialManager.getCredential(credentialId:)?.transports`.
+Read `OZParsedContextRule.signers` and map each on-chain signer to the matching `OZSelectedSigner` case. Discriminate by concrete type and, for `OZExternalSigner`, by `keyData.count` against the live constants (never hard-code 65/32): `> secp256r1PublicKeySize` (65) is a passkey (keyData is `pubkey || credentialId`); `== ed25519PublicKeySize` (32) is an Ed25519 key. Recover a passkey's credential id with `OZSmartAccountBuilders.getCredentialIdStringFromSigner` / `getCredentialIdFromSigner` and its `transports` via `kit.credentialManager.getCredential(credentialId:)?.transports`.
 
 ```swift
 let rule = try await kit.contextRuleManager
@@ -1120,7 +1077,7 @@ import stellarsdk
 import Foundation
 
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
-// passkeyKeyData: the passkey's raw public key bytes (Data)
+// passkeyKeyData: the passkey's 65-byte public key followed by its raw credential ID (Data)
 let passkey = OZSelectedSigner.passkey(
     credentialId: kit.credentialId!,
     credentialIdBytes: try Data(base64URLEncoded: kit.credentialId!), // raw bytes of the connected credential
@@ -1296,7 +1253,7 @@ Invalid input for contextRuleIds: Unable to resolve a unique context rule for <c
 
 | Signer | In-memory (runtime) | Adapter (kit construction) |
 |--------|---------------------|----------------------------|
-| Wallet (`G…`) | `await kit.externalSigners.addFromSecret(secretKey: "S...")` | `config.externalWallet: OZExternalWalletAdapter` |
+| Wallet (`G…`) | `try await kit.externalSigners.addFromSecret(secretKey: "S...")` | `config.externalWallet: OZExternalWalletAdapter` |
 | Ed25519 | `try await kit.externalSigners.addEd25519FromRawKey(secretKeyBytes:verifierAddress:)` (synchronous on the actor, call with `await`; returns the 32-byte public key) | `config.externalEd25519Adapter: OZExternalEd25519SignerAdapter` |
 
 ```swift
@@ -1317,8 +1274,6 @@ let edSigner = OZSelectedSigner.ed25519(verifierAddress: ed25519Verifier, public
 A wallet adapter (`config.externalWallet`) receives the Base64-encoded `HashIDPreimage` XDR (envelope type follows the entry's credential arm: `SorobanAuthorization` for legacy `ADDRESS`, `SorobanAuthorizationWithAddress` for protocol-27 `ADDRESS_V2`), SHA-256-hashes it, Ed25519-signs it, and returns the 64-byte signature; the SDK assembles the signed auth entry.
 
 Which arm those delegated entries carry is governed by `config.useUpgradedAuthForWalletSigners` (default `true`, producing `ADDRESS_V2` entries whose signed preimage carries the wallet address). Set it to `false` when the wallet software behind the adapter cannot sign the address-bound `SorobanAuthorizationWithAddress` preimage type — the entries then carry the legacy `ADDRESS` arm with its non-address-bound preimage. This flag controls only the delegated external-wallet entries; the separate `config.useUpgradedAuth` governs the kit's internal simulations and the `fundWallet` source-account conversion, and changing one never changes the other path.
-
-If a passkey signer cancels its biometric prompt, the call fails fast (`WebAuthnException.Cancelled`); remaining signers are not prompted.
 
 ---
 
@@ -1524,7 +1479,7 @@ case .failure(let error):
 
 ## Contract Error Codes
 
-When the smart-account contract rejects a call, the on-chain error code is surfaced inside `SmartAccountTransactionException.SimulationFailed` (simulation) or `SmartAccountTransactionException.SubmissionFailed` (submit/poll). Look for `Error(Contract, #<code>)` in the message.
+When the smart-account contract rejects a call, the simulation throws `SmartAccountTransactionException.SimulationFailed`; decode it as in [Debugging failed `__check_auth`](#debugging-failed-__check_auth-via-contract-error-codes). A transaction that fails on chain returns `success == false`.
 
 > These on-chain codes overlap numerically with `SmartAccountErrorCode` but are a different channel — check the exception type first (see [Debugging failed `__check_auth`](#debugging-failed-__check_auth-via-contract-error-codes)).
 

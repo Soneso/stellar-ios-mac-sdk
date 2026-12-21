@@ -4,12 +4,6 @@ Platform-injected `WebAuthnProvider` and `OZStorageAdapter` for `OZSmartAccountC
 
 All examples assume `import stellarsdk`.
 
-Everything in this file is exposed by a single module import:
-
-```swift
-import stellarsdk
-```
-
 There is no submodule. `WebAuthnProvider`, `AppleWebAuthnProvider`, `WebAuthnAllowCredential`, `OZStorageAdapter`, `OZStoredCredential`, `OZKeychainStorageAdapter`, `OZUserDefaultsStorageAdapter`, `OZInMemoryStorageAdapter`, and the result/update DTOs are all available after `import stellarsdk`.
 
 This SDK targets **iOS and macOS only**. The Apple provider is gated `@available(iOS 16.0, macOS 13.0, *)`; there is no tvOS / watchOS / visionOS provider.
@@ -59,14 +53,6 @@ The build in `accountWasmHash` needs a digest scheme from the built-in table or 
 The direct throwing initializer is the primary path; the two inject points are `webauthnProvider:` (`WebAuthnProvider? = nil`) and `storage:` (`OZStorageAdapter = OZInMemoryStorageAdapter()`). `OZSmartAccountConfig.builder(...)` is a fluent alternative with identical validation if you prefer chaining.
 
 `webauthnProvider` is **optional** in the config (`WebAuthnProvider?`). A provider is required for any flow that creates or signs with a passkey (wallet creation, transaction signing, signer changes). Read-only flows do not need one. `storage` is **non-optional** and defaults to `OZInMemoryStorageAdapter()` when not supplied — fine for tests, never for production.
-
-```swift
-// WRONG: shipping production with the default storage
-let config = try OZSmartAccountConfig(/* ... */)  // storage == OZInMemoryStorageAdapter()
-//   Credentials and session are lost on app restart.
-// CORRECT: inject a persistent adapter
-let config = try OZSmartAccountConfig(/* ... */, storage: OZKeychainStorageAdapter())
-```
 
 The relying-party identity (`rpId`, `rpName`) is set on `AppleWebAuthnProvider`, not on `OZSmartAccountConfig`. `OZSmartAccountConfig` has no `rpId` or `rpName` fields.
 
@@ -154,7 +140,7 @@ public struct WebAuthnAuthenticationResult: Equatable, Hashable, Sendable {
 }
 ```
 
-The kit normalizes the DER `signature` to the 64-byte compact low-S `r || s` form Soroban requires, via `SmartAccountUtils.normalizeSignature`. Providers return DER exactly as the platform delivers it — do **not** pre-normalize (double-normalization corrupts the signature).
+The kit normalizes the DER `signature` to the 64-byte compact low-S `r || s` form Soroban requires, via `SmartAccountUtils.normalizeSignature`. Providers return DER exactly as the platform delivers it — do **not** pre-normalize.
 
 ### `WebAuthnAllowCredential`
 
@@ -200,17 +186,6 @@ public protocol OZStorageAdapter: AnyObject, Sendable {
     func getSession() async throws -> OZStoredSession?
     func clearSession() async throws
 }
-```
-
-```swift
-// WRONG: storage.saveCredential(cred)            // method is save(credential:)
-// CORRECT: try await storage.save(credential: cred)
-// WRONG: storage.getCredential("abc")            // method is get(credentialId:)
-// CORRECT: try await storage.get(credentialId: "abc")
-// WRONG: storage.getAllCredentials()             // method is getAll()
-// CORRECT: try await storage.getAll()
-// WRONG: storage.deleteCredential("abc")         // method is delete(credentialId:)
-// CORRECT: try await storage.delete(credentialId: "abc")
 ```
 
 Contract notes:
@@ -293,7 +268,7 @@ public struct OZStoredCredentialUpdate: Sendable, Equatable, Hashable {
 }
 ```
 
-`OZStoredCredential.transports` is the persisted copy of the WebAuthn transport hints captured at registration. It feeds `WebAuthnAllowCredential` construction for later `authenticate` ceremonies, which is what enables device-aware passkey selection (including the cross-device hybrid flow).
+`OZStoredCredential.transports` is the persisted copy of the WebAuthn transport hints captured at registration. It feeds `WebAuthnAllowCredential` construction for later `authenticate` ceremonies.
 
 ```swift
 // WRONG: trying to clear a field via update with nil — nil means "no change", not "set to nil"
@@ -459,7 +434,7 @@ public final actor OZUserDefaultsStorageAdapter: OZStorageAdapter {
 }
 ```
 
-- **`OZKeychainStorageAdapter`** — production storage backed by iOS Keychain Services with `kSecAttrAccessibleAfterFirstUnlock`. Survives reinstall (unless explicitly deleted) and can sync via iCloud Keychain. Override `serviceName` to scope isolated stores. The `shim` parameter exists for tests; production callers omit it.
+- **`OZKeychainStorageAdapter`** — production storage backed by iOS Keychain Services with `kSecAttrAccessibleAfterFirstUnlock`. Survives reinstall (unless explicitly deleted). Override `serviceName` to scope isolated stores.
 - **`OZUserDefaultsStorageAdapter`** — scoped `UserDefaults(suiteName:)` storage. Suitable for non-production builds; **not encrypted at rest**. The initializer throws if `UserDefaults(suiteName:)` returns nil.
 - **`OZInMemoryStorageAdapter`** — process-memory only; not for production.
 
@@ -467,7 +442,7 @@ See [Choosing an OZStorageAdapter](#choosing-an-ozstorageadapter) for the produc
 
 ```swift
 let storage = OZKeychainStorageAdapter()                          // default service name
-let storage = OZKeychainStorageAdapter(serviceName: "com.yourapp.stellar")  // or scope it
+// or scope it: OZKeychainStorageAdapter(serviceName: "com.yourapp.stellar")
 ```
 
 ### Full kit initialization (iOS)
@@ -475,7 +450,7 @@ let storage = OZKeychainStorageAdapter(serviceName: "com.yourapp.stellar")  // o
 ```swift
 import stellarsdk
 
-@available(iOS 16.0, *)
+@available(iOS 16.0, macOS 13.0, *)
 func buildKit() throws -> OZSmartAccountKit {
     let storage = OZKeychainStorageAdapter()
     let webAuthn = try AppleWebAuthnProvider(
@@ -519,7 +494,7 @@ func buildKit() throws -> OZSmartAccountKit {
 - Xcode 16+.
 - An Apple Developer account.
 - A domain you control, served over HTTPS, hosting `apple-app-site-association`.
-- Developer ID signing, App Store signing, **or** the App Sandbox entitlement — Associated Domains is ignored without one.
+- A signed app whose provisioning profile includes Associated Domains — Associated Domains is ignored without it.
 
 ### Swift Package Manager
 
@@ -556,15 +531,6 @@ let webAuthn = try AppleWebAuthnProvider(
     rpId: "wallet.example.com",
     rpName: "Example Smart Wallet"
 )
-webAuthn.presentationContextProvider = WindowPresentationProvider()
-```
-
-```swift
-// WRONG (macOS): leaving presentationContextProvider unset
-let webAuthn = try AppleWebAuthnProvider(rpId: "wallet.example.com", rpName: "My Wallet")
-// register/authenticate fail with WebAuthnException.RegistrationFailed / AuthenticationFailed
-// wrapping "Authenticator operation failed" (ASAuthorizationError 1004).
-// CORRECT (macOS): set the anchor before any sign operation.
 webAuthn.presentationContextProvider = WindowPresentationProvider()
 ```
 
@@ -605,12 +571,6 @@ sudo swcutil developer-mode -e true
 ```
 
 Without it, every passkey ceremony from a debug build returns `ASAuthorizationError` 1004 even when entitlement, AASA file, and signing are correct. The setting persists across reboots. Launch from Xcode with the debugger attached for `?mode=developer` to take effect.
-
-```
-WRONG: relying on ?mode=developer alone on macOS without the per-machine opt-in
-  → every ceremony fails with code 1004.
-CORRECT: run `sudo swcutil developer-mode -e true` once, then launch from Xcode.
-```
 
 ### Host apple-app-site-association (macOS)
 
@@ -655,7 +615,7 @@ Identical to the [iOS kit init](#full-kit-initialization-ios) above, plus set `w
 macOS shares the [iOS troubleshooting table](#troubleshooting-ios); the macOS-only deltas:
 
 - **`ASAuthorizationError` 1004** has two extra causes beyond AASA validation, check in order: (1) **no presentation anchor** — `presentationContextProvider` is nil or `presentationAnchor(for:)` returns a hidden/detached window; set it and return a visible `NSWindow`; (2) **developer mode not enabled** — `sudo swcutil developer-mode -e true` was not run, or the app launched from Finder instead of Xcode with the debugger.
-- **Associated Domains ignored** — the system silently skips fetching AASA without Developer ID / App Store signing or App Sandbox. Enable App Sandbox (dev) or sign with Developer ID (distribution).
+- **Associated Domains ignored** — the system silently skips fetching AASA unless the app is signed with a provisioning profile that includes Associated Domains.
 - **Passkeys synced from iOS missing** — verify iCloud Keychain is enabled on both devices, both are signed into the same Apple ID, and `rpId` matches exactly.
 - **Keychain access in tests / CI** — if `OZKeychainStorageAdapter` throws unexpected `OSStatus`-derived `SmartAccountStorageException`s, the host is almost certainly an unsigned test binary / CI runner (or a Simulator run without a profile); see [Storage adapters (macOS)](#storage-adapters-macos) for the `keychain-access-groups` rule and fallback.
 
@@ -665,7 +625,7 @@ macOS shares the [iOS troubleshooting table](#troubleshooting-ios); the macOS-on
 
 | Use case | iOS | macOS |
 |----------|-----|-------|
-| Production | `OZKeychainStorageAdapter` (encrypted, optional iCloud sync) | `OZKeychainStorageAdapter`, or `OZUserDefaultsStorageAdapter` per distribution constraints |
+| Production | `OZKeychainStorageAdapter` (encrypted) | `OZKeychainStorageAdapter` |
 | Non-production / quick local builds | `OZUserDefaultsStorageAdapter` (public data only) | `OZUserDefaultsStorageAdapter` with a dedicated suite |
 | Unit tests / ephemeral use (never in production) | `OZInMemoryStorageAdapter` | `OZInMemoryStorageAdapter` |
 
@@ -813,10 +773,6 @@ final class MyCustomWebAuthnProvider: WebAuthnProvider, @unchecked Sendable {
 Wrap native errors into `WebAuthnException.registrationFailed(reason:cause:)`, `WebAuthnException.authenticationFailed(reason:cause:)`, `WebAuthnException.cancelled(cause:)`, or `WebAuthnException.notSupported(details:cause:)` so the kit's error-handling paths work. Inject via the `webauthnProvider:` argument of `OZSmartAccountConfig(...)` exactly as you would `AppleWebAuthnProvider`. A custom provider does not need to deal with macOS presentation anchors — that requirement is specific to the `AuthenticationServices`-backed `AppleWebAuthnProvider`.
 
 ```swift
-// WRONG: returning compressed secp256r1 (33 bytes) or bare X||Y (64 bytes) as publicKey.
-// CORRECT: 65 bytes starting with 0x04 or a P-256 SubjectPublicKeyInfo, or an empty publicKey with
-//   attestationObject; createWallet and addNewPasskeySigner both read these forms.
-
 // WRONG: clientDataJSON encoding the challenge with standard base64 (+ /, padding).
 // CORRECT: base64url (- _) without padding — the WebAuthn spec.
 ```
@@ -831,7 +787,7 @@ Wrap native errors into `WebAuthnException.registrationFailed(reason:cause:)`, `
 | Choose `rpId` (bare domain, no scheme) | `wallet.example.com` | `wallet.example.com` |
 | Publish `.well-known/apple-app-site-association` | required | required |
 | App identifier in AASA `apps` | `TEAM_ID.bundle.id` | `TEAM_ID.bundle.id` |
-| Xcode capability | Associated Domains `webcredentials:<rpId>` | Associated Domains `webcredentials:<rpId>` + App Sandbox / Developer ID |
+| Xcode capability | Associated Domains `webcredentials:<rpId>` | Associated Domains `webcredentials:<rpId>` + signing with a provisioning profile that includes it |
 | Development AASA fetch | `?mode=developer` on the entitlement | `?mode=developer` **and** `sudo swcutil developer-mode -e true` |
 | Provider | `try AppleWebAuthnProvider(rpId:rpName:)` | `try AppleWebAuthnProvider(rpId:rpName:)` |
 | Presentation anchor | not needed | **`presentationContextProvider` required** |

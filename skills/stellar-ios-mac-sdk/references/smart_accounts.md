@@ -4,14 +4,6 @@ Passkey-authenticated smart accounts on Stellar using OpenZeppelin Soroban contr
 
 All examples assume `import stellarsdk`.
 
-Standard import:
-
-```swift
-import stellarsdk
-```
-
-Every smart-account operation runs in an `async` context and most are `throws`. The kit, its operations modules, and several collaborators are reference types; `OZExternalSignerManager` and every `OZStorageAdapter` implementation (`OZInMemoryStorageAdapter`, `OZUserDefaultsStorageAdapter`, `OZKeychainStorageAdapter`) are Swift `actor`s, so direct calls require `await` even for synchronous-looking methods.
-
 Related references:
 
 - [Context Rules, Policies, and Multi-Signer](./smart_accounts_policies.md) — signer management on context rules, context rules, policies, multi-signer ceremonies.
@@ -63,19 +55,11 @@ Architecture. `OZSmartAccountKit.create(config:)` is the single entry point. The
 
 The config carries two platform adapters — a `WebAuthnProvider` and an `OZStorageAdapter` — plus two optional external-signer adapters: `OZExternalWalletAdapter` (`externalWallet`) for `G…` custody, and `OZExternalEd25519SignerAdapter` (`externalEd25519Adapter`) for Ed25519 custody. Internally the kit owns a `SorobanServer` (RPC), an optional `OZRelayerClient` (fee sponsoring), and an optional `OZIndexerClient` (credential lookup).
 
-The `contextRuleManager` and `credentialManager` properties return the concrete manager types directly.
-
 ---
 
 ## Installation
 
-Smart accounts ship in the main `stellarsdk` module. A single import exposes every public symbol on this page:
-
-```swift
-import stellarsdk
-```
-
-Public types live under two source areas: a protocol-agnostic `core` layer (signer types, errors, `WebAuthnProvider`, utilities) and an OpenZeppelin-specific `oz` layer (kit, managers, config, results). Both are part of the same module — no separate import is required.
+Smart accounts ship in the main `stellarsdk` module. A single `import stellarsdk` exposes every public symbol on this page.
 
 ---
 
@@ -110,12 +94,12 @@ Public types live under two source areas: a protocol-agnostic `core` layer (sign
 | `signatureExpirationLedgers` | `Int` | `StellarProtocolConstants.ledgersPerHour` (~1 h) | Auth-entry expiration in ledgers. Replay-protection window — consider shortening for high-value transfers. Must be `>= 1`. No client-side upper bound; the host enforces the network `maxEntryTTL` (CAP-0046-11) at submission. |
 | `timeoutInSeconds` | `Int` | `30` | Transaction TimeBounds window in seconds (`max_time = now + N`; `0` = no expiry). Must be `>= 0` |
 | `relayerUrl` | `String?` | `nil` | Enables a fee-sponsoring relayer. Required to submit with the default deployer or a `deployerSigner` |
-| `indexerUrl` | `String?` | `nil` | Indexer a passkey connect reads for a wallet's creation transaction only when this device neither approved the wallet nor added the passkey to it, and no creation hash stored with the credential is confirmed through the RPC or Horizon. This device approved a wallet for a passkey when that passkey's stored credential records that this device verified the wallet's creation and the passkey. Its lookups list unverified candidates. `nil` uses the testnet or mainnet default. A URL without HTTPS (or `http://localhost`) or host throws `InvalidConfig` |
+| `indexerUrl` | `String?` | `nil` | Indexer a passkey connect reads for a wallet's creation transaction only when this device neither approved the wallet nor added the passkey to it, and no creation hash stored with the credential is confirmed through the RPC or Horizon. This device approved a wallet for a passkey when that passkey's stored credential records that this device verified the wallet's creation and the passkey. `nil` uses the testnet or mainnet default. A URL without HTTPS (or `http://localhost`) or host throws `InvalidConfig` |
 | `webauthnProvider` | `WebAuthnProvider?` | `nil` | Platform passkey implementation |
 | `storage` | `OZStorageAdapter` | `OZInMemoryStorageAdapter()` | Credential/session persistence. The default is tests-only — see warning below |
 | `externalWallet` | `OZExternalWalletAdapter?` | `nil` | `G…` wallet adapter (adapter custody) injected into `externalSigners` |
 | `externalEd25519Adapter` | `OZExternalEd25519SignerAdapter?` | `nil` | Ed25519 adapter (adapter custody) injected into `externalSigners` |
-| `maxContextRuleScanId` | `UInt32` | `50` | Highest context-rule ID to scan when listing |
+| `maxContextRuleScanId` | `UInt32` | `50` | Exclusive upper bound of the context-rule IDs scanned when listing |
 | `useUpgradedAuth` | `Bool` | `true` | Credential arm for the kit's internal simulations and the `fundWallet` source-account conversion (`true` = protocol-27 `ADDRESS_V2`). `false` is the legacy opt-out for relayers that parse auth XDR with pre-protocol-27 schemas. Does NOT affect delegated wallet entries |
 | `useUpgradedAuthForWalletSigners` | `Bool` | `true` | Credential arm for delegated external-wallet auth entries (`OZSelectedSigner.wallet`). `false` is the legacy opt-out for wallet software that cannot sign the address-bound preimage. Independent of `useUpgradedAuth` |
 | `authDigestSchemes` | `[String: OZAuthDigestScheme]` | `[:]` | Account WASM hash (64 hex chars, any case) to the digest its `__check_auth` checks. An entry overrides the built-in table of three builds (see [Accepted account code](#accepted-account-code)). Every hash in `acceptedWasmHashes` needs a scheme from one of the two. With a wrong scheme the contract rejects every authorization after the signers have signed. Throws `SmartAccountConfigurationException.InvalidConfig` for a key that is not 64 hex chars, or for two case variants of one key with different schemes |
@@ -125,11 +109,11 @@ Public types live under two source areas: a protocol-agnostic `core` layer (sign
 | `acceptedPolicySets` | `[[String: SCValXDR]]` | `[]` | Policy maps a wallet may have been created with besides `defaultPolicies`, keyed by policy contract address |
 | `horizonUrl` | `OZHorizonUrl` | `.networkDefault` | Horizon a passkey connect reads a wallet's creation transaction from when the transaction is older than the RPC's history: `.networkDefault` (SDF Horizon on testnet and mainnet), `.disabled`, or `.custom` with an HTTPS or `http://localhost` URL |
 
-> **The default `OZInMemoryStorageAdapter` is tests-only.** It holds credentials in process memory; they are lost when the process exits, and the on-chain smart account becomes unreachable. Production apps pass a persistent adapter (`OZKeychainStorageAdapter` on Apple platforms). See [smart_accounts_webauthn.md](./smart_accounts_webauthn.md).
+> **The default `OZInMemoryStorageAdapter` is tests-only.** It holds credentials in process memory; the stored credential records and the session are lost when the process exits. Production apps pass a persistent adapter (`OZKeychainStorageAdapter` on Apple platforms). See [smart_accounts_webauthn.md](./smart_accounts_webauthn.md).
 
 ### Initializer construction (primary path)
 
-The direct throwing memberwise initializer is the idiomatic in-app path. It is the single place that surfaces every optional field — including `relayerUrl`, `indexerUrl`, `externalWallet`, `externalEd25519Adapter`, and `maxContextRuleScanId`. It `throws SmartAccountConfigurationException` on invalid input.
+The direct throwing memberwise initializer is the idiomatic in-app path. It `throws SmartAccountConfigurationException` on invalid input.
 
 ```swift
 import stellarsdk
@@ -148,7 +132,7 @@ let config = try OZSmartAccountConfig(
     storage: OZKeychainStorageAdapter(),                // use persistent storage in production
     externalWallet: myWalletAdapter,                  // optional: G… adapter custody
     externalEd25519Adapter: myEd25519Adapter,         // optional: Ed25519 adapter custody
-    maxContextRuleScanId: 50,                         // optional: highest context-rule ID to scan
+    maxContextRuleScanId: 50,                         // optional: exclusive upper bound of the scanned rule IDs
     useUpgradedAuth: true,                            // default: ADDRESS_V2 for simulations + fundWallet
     useUpgradedAuthForWalletSigners: true,            // default: ADDRESS_V2 for delegated wallet entries
     authDigestSchemes: ["86b49fe03f7df0ad1c2a28bd8361b923ab57096e09f397f92f0c00ae3bd06d28": .legacyConcat]
@@ -302,7 +286,7 @@ await kit.close()   // close() is not throwing; managers must not be accessed af
 
 `walletOperations.createWallet(...)` runs a WebAuthn registration ceremony, derives a deterministic contract address, and optionally deploys the smart-account contract. Policies for the Default rule can be installed at deploy via the `policies` parameter or `OZSmartAccountConfig.defaultPolicies`; see [Context Rules, Policies, and Multi-Signer](./smart_accounts_policies.md).
 
-> **Account-loss risk — add a backup signer before funding.** A freshly created wallet has exactly one signer: the passkey on the device that ran `createWallet`. If that device is lost, wiped, or the OS resets the authenticator (with iCloud passkey sync unavailable), the account and any funds it holds become permanently inaccessible. Before funding a production wallet, add at least one backup signer — see [Signer Management in smart_accounts_policies.md](./smart_accounts_policies.md).
+> **Account-loss risk — add a backup signer before funding.** A freshly created wallet has exactly one signer: the passkey on the device that ran `createWallet`. If that device is lost, wiped, or the OS resets the authenticator (with iCloud passkey sync unavailable), the account and any funds it holds become permanently inaccessible. Before funding a production wallet, add at least one backup signer. A rule without policies needs every one of its signers, so install a threshold of 1 on the rule first (`kit.policyManager.addSimpleThreshold`), then add the signer; without the threshold every call needs both signers. See [Signer Management in smart_accounts_policies.md](./smart_accounts_policies.md).
 
 ### Signature
 
@@ -312,7 +296,8 @@ public func createWallet(
     autoSubmit: Bool = false,
     autoFund: Bool = false,
     nativeTokenContract: String? = nil,
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    policies: [String: SCValXDR]? = nil
 ) async throws -> OZCreateWalletResult
 ```
 
@@ -334,43 +319,12 @@ public struct OZCreateWalletResult {
 
 A custom `deployerKeypair` signs the deploy transaction (`signedTransactionXdr`). The shared default deployer, or a `deployerSigner` for your deployer, signs only the authorization entry of the wallet creation: `relayerPayload` holds the host function (`func`) and that entry (`auth`) as base64 XDR. To submit yourself, pass the `forceMethod` of your route to the call (a custom deployer's fee depends on it). Wrap `signedTransactionXdr` in `Transaction(envelopeXdr:)` for `SorobanServer.sendTransaction`, or decode it to `TransactionEnvelopeXDR` for `sendXdr`. For `send(hostFunction:authEntries:)`, decode `func` and each `auth` value to `HostFunctionXDR` and `SorobanAuthorizationEntryXDR`. `fundResult` (`OZFundWalletResult`) holds `success`, the funded `amount`, the funding `transactionHash`, and the `error`. When the session save after the confirmed creation throws `SmartAccountStorageException.WriteFailed`, the call still funds with `autoFund` and returns, and `sessionSaveError` holds that error; an adapter error that is not a `SmartAccountStorageException` arrives there as `WriteFailed` with the adapter error as `cause`. A failed approval write, a `ReadFailed` of the save and a cancellation still throw. A non-nil `sessionSaveError` means the session was not confirmed as saved: the wallet stays usable in this process, but the next app start may not restore it by itself.
 
-```swift
-// WRONG: wallet.transactionHash is always set — it is nil when autoSubmit == false
-// CORRECT: transactionHash only after a successful autoSubmit
-// WRONG: wallet.publicKey.count == 32 — that is Ed25519, not secp256r1
-// CORRECT: wallet.publicKey.count == 65 (0x04 prefix + 32-byte X + 32-byte Y)
-```
-
 ### autoSubmit vs autoFund
 
 | Flag | Meaning |
 |------|---------|
 | `autoSubmit` | Submit the deployment immediately and connect the kit to the new wallet once the network confirms it. With the shared default deployer or a `deployerSigner` it needs a relayer: without one, or with `forceMethod: .rpc`, it throws `SubmissionFailed` (5003) before the passkey prompt. When `false`, `transactionHash` and `fundResult` are `nil`, and the kit keeps its previous connection: submit later with `deployPendingCredential(...)`, or submit the deployment yourself and connect by credential ID (see [Create-then-deploy-later](#create-then-deploy-later)). |
 | `autoFund` | After deploy, fund the new smart account via Friendbot (**testnet only**). Whenever `autoFund == true` you must pass a non-`nil` `nativeTokenContract` or the call throws `SmartAccountValidationException.InvalidInput`; once `webauthnProvider` is set this is the first validation, thrown before the WebAuthn ceremony or any network call. Funding only runs when `autoSubmit == true`; with `autoSubmit: false` the funding step is skipped (nothing is deployed yet). A funding failure does not throw: the call returns the wallet with the error in `fundResult`, connected; fund again with `fundWallet`. |
-
-Production coupling rule: drive `autoFund` from `autoSubmit` (you can only fund what you deploy), and pass `nativeTokenContract` ONLY when funding — `nil` otherwise:
-
-```swift
-let autoFund = autoSubmit
-let wallet = try await kit.walletOperations.createWallet(
-    userName: "Alice",
-    autoSubmit: autoSubmit,
-    autoFund: autoFund,
-    nativeTokenContract: autoFund ? nativeTokenContractCAddress : nil
-)
-```
-
-```swift
-// WRONG: createWallet(autoFund: true) — nativeTokenContract is required when autoFund is true
-//        Throws SmartAccountValidationException.InvalidInput before any WebAuthn or network side effect.
-// CORRECT:
-let wallet = try await kit.walletOperations.createWallet(
-    userName: "Alice",
-    autoSubmit: true,
-    autoFund: true,
-    nativeTokenContract: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
-)
-```
 
 ### Basic example
 
@@ -487,21 +441,13 @@ The credential must already exist in storage with a valid `publicKey` (created b
 
 `createWallet` and `deployPendingCredential` throw from `WebAuthnException`, `SmartAccountValidationException`, `SmartAccountTransactionException`, `SmartAccountCredentialException`, or `SmartAccountStorageException`, and throw Swift's `CancellationError` when the app cancels the task that runs them. See [Error Handling](#error-handling).
 
-A canceled call does not mark the stored credential `failed` and does not delete it, though a credential update that has already started may complete. A `createWallet` call canceled before it starts shows no passkey prompt and stores no credential. If passkey registration completes, the call saves the credential as `pending` before reporting cancellation. A transaction the call has already submitted stays submitted, so the wallet can be on chain. The credential stays in storage in every case: a submitted creation leaves it `pending` with the hash. A creation confirmed with `autoSubmit` and a verified connect store the credential as approved. `sync` leaves an approved credential unchanged and returns `true` only when context rule 0 is unexpired and holds the passkey exactly once. For the `pending` credential of a submitted creation, `sync` verifies the creation and reads context rule 0 without approving the credential (see [Credential lifecycle](#credential-lifecycle)).
-
 With `autoSubmit: true`, both wait for the transaction under the hash that the relayer or the RPC returned. They check that the confirmed transaction contains the wallet creation the call built, exactly once. They throw `SmartAccountTransactionException.SubmissionFailed` (5003) at once when that hash is missing or empty. After the confirmation they throw it when the confirmed transaction is unavailable, carries a different hash, or fails that check. When the network confirms no transaction under the hash while they poll, they throw `SmartAccountTransactionException.Timeout` (5004). Before they throw, they try to update the stored credential (see [Credential lifecycle](#credential-lifecycle)). It becomes `pending` after a timeout or a failed check of the confirmed transaction, because the network may still create the wallet, otherwise `failed`. With the shared default deployer, `deployPendingCredential` refuses a missing relayer before it builds the transaction and leaves the credential unchanged.
 
 Both connect the kit, emit `walletConnected` and save the session only after that check passes. An error or a cancellation before that point leaves the kit's previous connection and session in place. With `autoSubmit` and `autoFund` they check the code of the deployed wallet: a build outside `acceptedWasmHashes` throws `SmartAccountWalletException.CodeNotAccepted`, and the kit disconnects from the new wallet and removes its session. Unless the code check refuses the wallet, an error or a cancellation after the connect leaves the kit connected to the new wallet.
 
 ### WebAuthn provider required
 
-```swift
-// WRONG: call createWallet(...) without setting webauthnProvider in the config
-//        Throws WebAuthnException.NotSupported.
-// CORRECT: set config.webauthnProvider to a platform implementation first.
-```
-
-`webauthnProvider` is required for `createWallet`, `authenticatePasskey`, `connectWallet(options:)` with `prompt: true` or `fresh: true`, a `credentialId` connect to a wallet this device neither approved nor added the passkey to, `addNewPasskeySigner`, `confirmPasskeySigner`, and any passkey-signing flow; without it these throw `WebAuthnException.NotSupported`. A silent `connectWallet()` that restores a live session does NOT need it. See [smart_accounts_webauthn.md](./smart_accounts_webauthn.md).
+`webauthnProvider` is required for `createWallet`, `authenticatePasskey`, a `connectWallet(options:)` call that prompts, `addNewPasskeySigner`, and `confirmPasskeySigner`, which throw `WebAuthnException.NotSupported` without it, and for any passkey-signing flow, which throws `SmartAccountValidationException.InvalidInput` without it. A `connectWallet()` that restores a live session does NOT need it. See [smart_accounts_webauthn.md](./smart_accounts_webauthn.md).
 
 ---
 
@@ -628,7 +574,7 @@ let direct = try await kit.walletOperations.connectWallet(
 
 ### Contract lookup
 
-The target is the contract that the options, the session, or the stored credential name. A stored credential that names a wallet supplies it whatever its status, so the wallet of a failed deployment that reached the chain, or of a retry you submitted yourself, connects. When that wallet is not on-chain, the connect throws `SmartAccountWalletException.NotFound`: retry with `deployPendingCredential()` or start over with `deleteCredential()`.
+The target is the contract that the options, the session, or the stored credential name. A stored credential that names a wallet supplies it whatever its status, so the wallet of a failed deployment that reached the chain, or of a retry you submitted yourself, connects. When that wallet is not on-chain, the connect throws `SmartAccountWalletException.NotFound`: retry with `deployPendingCredential()`.
 
 Otherwise the SDK reads the passkey's derived addresses, one for the configured deployer and one for each `acceptedDeployers` entry:
 
@@ -638,7 +584,7 @@ Otherwise the SDK reads the passkey's derived addresses, one for the configured 
 
 When this device neither approved the target nor added the passkey to it, the connect verifies the wallet's creation by the stored transaction hash, otherwise by the transaction the indexer names. It reads that transaction from the RPC, then from Horizon. The indexer supplies only that transaction; a connect never takes the wallet from its lookups. A verified connect stores the credential as approved. A network, HTTP, or RPC failure during contract lookup throws `SmartAccountTransactionException.SubmissionFailed` and keeps the stored session for a retry.
 
-Every connect checks the code of the contract before its creation, from the instance entry it reads, with no extra RPC request. Code outside `acceptedWasmHashes`, or no WASM code, throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects. A connect through the passkey prompt or with a credential ID that is refused with `CodeNotAccepted`, `ProvenanceUnverified` or `OwnershipUnverified` ends the connection to that contract. A session restore keeps its session, even when it has expired, when no stored credential records that this device approved the session's wallet or added the passkey to it. Otherwise it ends the session when the session has expired, and when the restore is refused with one of these errors or finds no wallet (`NotFound`). It clears an ended session and ends a connection made with that session only while that connection is unchanged since the restore began. It emits `sessionExpired` for an expired session it clears, then `walletDisconnected` when it ended a connection, and returns `nil`, or prompts with `prompt: true`. The refusal removes the stored session when it names that contract. It disconnects the kit and emits `walletDisconnected` only when the kit is connected to that contract; another wallet's connection and session stay.
+Every connect checks the code of the contract before its creation, from the instance entry it reads, with no extra RPC request. Code outside `acceptedWasmHashes`, or no WASM code, throws `SmartAccountWalletException.CodeNotAccepted` before the kit connects. A connect through the passkey prompt or with a credential ID that is refused with `CodeNotAccepted`, `ProvenanceUnverified` or `OwnershipUnverified` ends the connection to that contract. A session restore keeps its session, even when it has expired, when no stored credential records that this device approved the session's wallet or added the passkey to it. Otherwise it ends the session when the session has expired, and when the restore is refused with one of these errors or finds no wallet (`NotFound`). It emits `sessionExpired` for an expired session it clears, then `walletDisconnected` when it ended a connection, and returns `nil`, or prompts with `prompt: true`. The refusal removes the stored session when it names that contract. It disconnects the kit and emits `walletDisconnected` only when the kit is connected to that contract; another wallet's connection and session stay.
 
 ### Headless connect (no passkey)
 
@@ -668,15 +614,6 @@ public struct OZAuthenticatePasskeyResult {
     public let signature: OZWebAuthnSignature // normalized (DER → compact r||s, low-S)
     public let publicKey: Data               // 65 bytes if in local storage; empty Data otherwise
 }
-```
-
-A connect takes no authentication result, and indexer lookups list unverified candidates. To connect, call `connectWallet` with `prompt: true` ([Phase 2](#phase-2-user-taps-connect)):
-
-```swift
-// Prompts when no session restores; .ambiguous when several derived addresses hold a wallet.
-// The follow-up connect with the chosen contractId prompts again unless this device approved
-// that wallet or added the passkey to it.
-let result = try await kit.walletOperations.connectWallet(options: OZConnectWalletOptions(prompt: true))
 ```
 
 ---
@@ -780,7 +717,7 @@ let ed25519Signer = try OZSmartAccountBuilders.createEd25519Signer(
 )
 
 // Inspection
-let isPasskey: Bool   = OZSmartAccountBuilders.isExternalSigner(signer: passkey)
+let isExternal: Bool  = OZSmartAccountBuilders.isExternalSigner(signer: passkey)
 let credId: Data?     = OZSmartAccountBuilders.getCredentialIdFromSigner(signer: passkey)
 let pubKey: Data?     = OZSmartAccountBuilders.getPublicKeyFromSigner(signer: passkey)   // 65-byte secp256r1 key
 let credIdStr: String? = OZSmartAccountBuilders.getCredentialIdStringFromSigner(signer: passkey) // Base64URL
@@ -805,7 +742,7 @@ SmartAccountConstants.uncompressedPubkeyPrefix // 0x04
 
 ## Transactions
 
-`kit.transactionOperations` handles token transfers and arbitrary contract calls for the connected smart account. Each state-changing operation runs a WebAuthn ceremony to sign authorization entries.
+`kit.transactionOperations` handles token transfers and arbitrary contract calls for the connected smart account. Every operation that signs for the smart account runs a WebAuthn ceremony to sign authorization entries.
 
 ### OZTransactionResult
 
@@ -869,7 +806,7 @@ if result.success {
 // CORRECT: recipient must differ from the connected smart account address
 ```
 
-Throws `SmartAccountWalletException.NotConnected` when no wallet is connected, `SmartAccountValidationException` for a bad recipient or amount, `SmartAccountValidationException.InvalidInput` (code 7003) for a wallet change in the simulated token call (see [adminContractCall](#admincontractcall)), `SmartAccountTransactionException.*` for simulation/submission failures, and `WebAuthnException.*` on a cancelled biometric prompt. It throws `SmartAccountWalletException.CodeNotAccepted` when the wallet runs code that is not in `acceptedWasmHashes`.
+Throws `SmartAccountWalletException.NotConnected` when no wallet is connected, `SmartAccountValidationException` for a bad recipient or amount, `SmartAccountValidationException.InvalidInput` (code 7003) for a wallet change in the simulated token call (see [adminContractCall](#admincontractcall)), `SmartAccountTransactionException.SimulationFailed` for a failed simulation, `SmartAccountTransactionException.SubmissionFailed` (5003) when the deployer cannot source the transaction on the chosen route (see [OZSubmissionMethod](#ozsubmissionmethod)) or the send request to the RPC fails, and `WebAuthnException.*` on a cancelled biometric prompt. It throws `SmartAccountWalletException.CodeNotAccepted` when the wallet runs code that is not in `acceptedWasmHashes`. A submission that the relayer or the RPC refuses, that fails on-chain, or that stays unconfirmed does not throw: the result has `success == false` with `error` and an optional `hash`.
 
 ### contractCall
 
@@ -900,7 +837,7 @@ let args: [SCValXDR] = [
     .address(from),
     .address(spender),
     try SCValXDR.i128(stringValue: stroops),   // amount as i128
-    .u32(720)                                  // expiration ledger
+    .u32(expirationLedger)                     // absolute ledger, e.g. latest ledger + 720
 ]
 
 let result = try await kit.transactionOperations.contractCall(
@@ -1078,7 +1015,7 @@ When a relayer is configured, the SDK auto-selects the submission mode from the 
 
 **Trust model.** The relayer receives the signed envelope (or host function + auth entries) and submits on the user's behalf. It cannot steal funds (signatures are bound to the auth payload), but it can drop, delay, or observe submissions. For high-value mainnet transfers, prefer direct RPC (`forceMethod: .rpc`) with your own funded `deployerKeypair`, which then pays the fee, and require HTTPS for the relayer endpoint.
 
-**Wallet deployments.** `createWallet` and `deployPendingCredential` send the signed deploy envelope of a custom deployer with `sendXdr`, and the host function with the signed authorization entry of the shared default deployer or a `deployerSigner` with `send`. A relayer must return the hash of the transaction it submits: for a fee bump, the hash of the fee-bump transaction. An inner hash fails the check in [Failures](#failures).
+**Wallet deployments.** `createWallet` and `deployPendingCredential` send the signed deploy envelope of a custom deployer with `sendXdr`, and the host function with the signed authorization entry of the shared default deployer or a `deployerSigner` with `send`. A relayer must return the hash of the transaction it submits: a wallet deployment looks up its confirmation under it. See [Failures](#failures).
 
 ---
 
@@ -1126,7 +1063,7 @@ occupied/failed  --[sync verifies the wallet, rule 0 read]-> pending
 any              --[deleteCredential, sync returns false]----------> deleted from storage
 ```
 
-A confirmed creation and a verified connect store the credential as approved (`deployed` with `birthWasmHash`). Updating a credential after a failed or unconfirmed deployment is best effort. A failed storage write there does not fail the call, but a cancellation ends `createWallet` or `deployPendingCredential` with `CancellationError` (see [Failures](#failures)). Storing the credential as approved after a confirmed creation throws when the write fails. A credential can stay `pending` after a failed or canceled deployment. Connect or retry it as in [Contract lookup](#contract-lookup), or check it with `cm.sync(credentialId:)` once its wallet is on-chain (see [Syncing with on-chain state](#syncing-with-on-chain-state)). Reconnection uses the session and the approved credential; the indexer only names creation transactions. The public key stays on-chain as part of the context-rule signers.
+A confirmed creation and a verified connect store the credential as approved (`deployed` with `birthWasmHash`). A credential can stay `pending` after a failed or canceled deployment. Connect or retry it as in [Contract lookup](#contract-lookup), or check it with `cm.sync(credentialId:)` once its wallet is on-chain (see [Syncing with on-chain state](#syncing-with-on-chain-state)). Reconnection uses the session and the approved credential; the indexer only names creation transactions. The public key stays on-chain as part of the context-rule signers.
 
 ### Common operations
 
@@ -1194,7 +1131,7 @@ For an unapproved record of the wallet's creating passkey, when the wallet exist
 
 ### Storage adapter
 
-`config.storage` defaults to `OZInMemoryStorageAdapter` (non-persistent, tests-only). Production apps supply an `OZStorageAdapter`:
+Production apps supply an `OZStorageAdapter`:
 
 ```swift
 public protocol OZStorageAdapter: AnyObject, Sendable {
@@ -1219,12 +1156,6 @@ public protocol OZStorageAdapter: AnyObject, Sendable {
 
 `OZExternalSignerManager` is the kit-owned front door for all external (non-passkey) signers, accessed as `kit.externalSigners` (always non-`nil`). The multi-signer pipeline routes every `G…`-address and Ed25519 signing through it. It is a Swift `actor`, so every call from outside requires `await` — including the synchronous-looking ones.
 
-```swift
-// WRONG: kit.externalSignerManager — no such property
-// CORRECT: kit.externalSigners — non-optional, kit-owned actor
-let mgr = kit.externalSigners
-```
-
 It handles two signer kinds, each with two custody models:
 
 | Signer kind | In-memory custody (SDK holds the key) | Adapter custody (SDK never sees the key) |
@@ -1234,15 +1165,6 @@ It handles two signer kinds, each with two custody models:
 
 Resolution precedence differs by kind: a wallet (`G…`) slot resolves to the in-memory keypair first, then the adapter; an Ed25519 slot resolves to the adapter first, then the in-memory key.
 
-### Two Ed25519 custody paths (alternatives)
-
-For Ed25519, in-memory and adapter custody are **alternatives** for one slot, not layers to combine:
-
-- **In-memory** — `addEd25519FromRawKey(secretKeyBytes:verifierAddress:)`. The raw seed lives in the manager's own registry; resolved from that registry.
-- **Adapter** — `config.externalEd25519Adapter`. The seed never enters process memory; the SDK consults the adapter **first** (`canSignEd25519For` / `signEd25519AuthDigest` check the adapter before the in-memory registry).
-
-This precedence ties into cleanup below: clearing the in-memory registry never touches the adapter — adapter custody is cleared separately.
-
 ### Multi-signer signer cleanup (runtime footgun — no compile-time signal)
 
 Any in-memory signing material you register on `kit.externalSigners` for a multi-signer submit (`addFromSecret` for delegated `G…` keys, `addEd25519FromRawKey` for Ed25519) MUST be cleared on BOTH success AND failure, so raw key material never persists across operations. Wrap the submit in do/catch (or `defer`) and clear on every path.
@@ -1250,17 +1172,23 @@ Any in-memory signing material you register on `kit.externalSigners` for a multi
 The straightforward cleanup is `removeAll()`: it clears the in-memory delegated and Ed25519 keypair registries and disconnects every connected wallet adapter — one call covering everything you registered.
 
 ```swift
-// Register in-memory material, submit inside do/catch, clear on BOTH paths.
-_ = try await kit.externalSigners.addFromSecret(secretKey: delegatedSecretSeed) // S-strkey
-_ = try await kit.externalSigners.addEd25519FromRawKey(
-    secretKeyBytes: rawSeedBytes,        // exactly 32 bytes
-    verifierAddress: ed25519Verifier     // C-address
-)
+// Register in-memory material and submit inside do/catch, clear on BOTH paths.
 do {
-    let result = try await kit.transactionOperations.submit(hostFunction: hf, auth: [])
+    let gAddress = try await kit.externalSigners.addFromSecret(secretKey: delegatedSecretSeed) // S-strkey
+    let ed25519PublicKey = try await kit.externalSigners.addEd25519FromRawKey(
+        secretKeyBytes: rawSeedBytes,        // exactly 32 bytes
+        verifierAddress: ed25519Verifier     // C-address
+    )
+    let result = try await kit.multiSignerManager.submitWithMultipleSigners(
+        hostFunction: hf,
+        selectedSigners: [
+            .wallet(accountId: gAddress),
+            .ed25519(verifierAddress: ed25519Verifier, publicKey: ed25519PublicKey)
+        ]
+    )
     // ... use result ...
 } catch {
-    // handle / rethrow as needed
+    // handle the error
 }
 // Clear registered key material whether the submit succeeded or threw.
 try? await kit.externalSigners.removeAll()
@@ -1271,7 +1199,6 @@ try? await kit.externalSigners.removeAll()
 Use TARGETED removal — `remove(address:)` per delegated `G…` address and `removeEd25519(verifierAddress:publicKey:)` per Ed25519 identity — when you must keep a live wallet session across operations: `removeAll()` disconnects every wallet adapter (and is distinct from `kit.disconnect()`, which only clears the connection session and leaves `externalSigners` untouched), so to keep a connected wallet alive remove just the keys you registered:
 
 ```swift
-// removeEd25519 has no throws, but OZExternalSignerManager is an actor, so the call still needs await.
 try? await kit.externalSigners.remove(address: gAddress)
 await kit.externalSigners.removeEd25519(verifierAddress: ed25519Verifier, publicKey: ed25519PublicKey)
 ```
@@ -1319,8 +1246,6 @@ let ed25519PublicKey = try await kit.externalSigners.addEd25519FromRawKey(
 
 ### Wallet-side API
 
-Every member below is actor-isolated: call all of them with `await` from the call site, including the non-async/non-throwing ones (`canSignFor`, `get`, `getAll`, `hasSigners`, `hasWalletAdapter`).
-
 ```swift
 public actor OZExternalSignerManager {
     public var hasWalletAdapter: Bool { get }   // actor-isolated; access with await
@@ -1341,7 +1266,7 @@ public actor OZExternalSignerManager {
 // CORRECT: addFromSecret(secretKey: "S...") — a Stellar secret seed
 ```
 
-`addFromSecret` keypairs are held in memory only and never persisted. A keypair signer takes precedence over a wallet signer with the same `G…` address. `canSignFor` checks keypair signers first, then the wallet adapter. `getAll` lists keypair signers first, then wallet signers deduplicated by address (keypair wins). Throws `SmartAccountSignerException.Invalid` on a bad seed.
+`addFromSecret` keypairs are held in memory only and never persisted. `canSignFor` checks keypair signers first, then the wallet adapter. `getAll` lists keypair signers first, then wallet signers deduplicated by address (keypair wins). Throws `SmartAccountSignerException.Invalid` on a bad seed.
 
 `signAuthEntry` signs a Base64-encoded `HashIDPreimage` XDR (`SorobanAuthorization` for legacy `ADDRESS` entries, `SorobanAuthorizationWithAddress` for protocol-27 `ADDRESS_V2` entries): keypair signers SHA-256-hash the preimage and Ed25519-sign locally; wallet signers delegate to the adapter.
 
@@ -1411,10 +1336,9 @@ Inside `signAuthEntry`: Base64-decode `preimageXdr`, SHA-256 it, Ed25519-sign th
 Ed25519 external signers are keyed by the tuple `(verifierAddress, publicKey)`, matching the on-chain `External(verifier, keyData)` slot. Resolution is adapter-first: `config.externalEd25519Adapter` is consulted before the in-memory registry.
 
 ```swift
-// Register an in-memory key (raw 32-byte seed, NOT an S-strkey). Sync throws, but actor → await.
+// Register an in-memory key (raw 32-byte seed, NOT an S-strkey).
 public func addEd25519FromRawKey(secretKeyBytes: Data, verifierAddress: String) throws -> Data
 
-// Pure getter — sync, but actor-isolated, so callers await it.
 public func canSignEd25519For(verifierAddress: String, publicKey: Data) -> Bool
 
 // 64-byte raw Ed25519 signature over the 32-byte authDigest (adapter-first).
@@ -1427,14 +1351,11 @@ public func removeEd25519(verifierAddress: String, publicKey: Data)
 ```swift
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
 // rawSeedBytes: the signer's raw 32-byte Ed25519 seed (Data)
-// addEd25519FromRawKey is sync `throws`, but lives on the OZExternalSignerManager
-// actor, so call it with `try await`:
 let publicKey = try await kit.externalSigners.addEd25519FromRawKey(
     secretKeyBytes: rawSeedBytes,
     verifierAddress: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
 )
 
-// canSignEd25519For is non-async but actor-isolated, so await it too:
 let canSign = await kit.externalSigners.canSignEd25519For(
     verifierAddress: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM",
     publicKey: publicKey
@@ -1648,7 +1569,8 @@ for rule in details.contextRules {
 }
 
 if await indexer.isHealthy() == false {
-    // Fall back to deterministic derivation + on-chain verification.
+    // A passkey connect to a wallet this device neither approved nor added the passkey to, and
+    // whose creation hash it has not stored, needs the indexer.
 }
 ```
 
@@ -1706,8 +1628,6 @@ public struct OZIndexedPolicy {
     public let installParams: [String: OZJSONValue]?
 }
 ```
-
-To find contracts for a passkey, pass its Base64URL credential ID straight to `lookupByCredentialId(credentialId:)` — the client converts to hex internally. `OZIndexedSigner.credentialId` (hex, from indexer scans) is informational; the realistic flow never cross-compares the two encodings.
 
 ---
 
@@ -1770,14 +1690,11 @@ Every deployer, the shared default included, must exist as an account on the net
 
 ### Default deployer
 
-```swift
-// Internally: KeyPair from a seed of SHA-256("openzeppelin-smart-account-kit")
-let defaultDeployer = try await OZSmartAccountConfig.createDefaultDeployer()
-```
+`OZSmartAccountConfig.createDefaultDeployer()` returns the keypair whose seed is the SHA-256 of `"openzeppelin-smart-account-kit"`.
 
 When `deployerKeypair` and `deployerSigner` are `nil`, this default is used. The default deployer's seed is **publicly derivable**: anyone who knows the SDK can reconstruct the keypair. This is safe by design: the deployer has no post-deploy authority. After deployment only the configured signers can authorize operations; the deployer is not a signer, not an admin, and cannot move funds.
 
-Because anyone can derive its key, the kit never uses it as a transaction source or fee payer, so it needs a relayer (see [OZSubmissionMethod](#ozsubmissionmethod)). It also has no attribution.
+Because anyone can derive its key, the kit never uses it as a transaction source or fee payer. It also has no attribution.
 
 ### Custom deployer
 
@@ -1798,7 +1715,7 @@ let config = try OZSmartAccountConfig(
 )
 ```
 
-A passkey connect accepts only wallets at addresses derived from the configured deployer and the `acceptedDeployers` entries; list a former deployer there. Indexer lookups list candidate wallets, unverified; a connect never takes its wallet from them.
+Without a passkey record that names the wallet, a passkey connect accepts only wallets at addresses derived from the configured deployer and the `acceptedDeployers` entries; list a former deployer there.
 
 ### Deployer signer
 
@@ -1923,9 +1840,7 @@ func signDeployerEntry(
 - Set `networkPassphrase = Network.public.passphrase`.
 - Point `rpcUrl` at a mainnet Soroban RPC (not `https://soroban-testnet.stellar.org`).
 - Leave `autoFund: false` and do not call `fundWallet`; both are testnet-only ([fundWallet](#fundwallet)). Fund mainnet accounts out-of-band with real XLM.
-- Configure a relayer, or replace the default deployer with a funded custom `deployerKeypair`.
-- Shorten `signatureExpirationLedgers` for high-value flows.
-- Audit the `storage` adapter — `OZInMemoryStorageAdapter` silently loses credentials on process exit, permanently locking users out of mainnet funds.
+- Replace the default deployer with a custom `deployerKeypair`, or with a `deployerSigner` to keep its secret key on your backend.
 - Replace testnet-only contract addresses (WASM hash, WebAuthn verifier, policy contracts) with their mainnet values; cross-check against the network passphrase.
 
 ---
@@ -1985,28 +1900,14 @@ do {
     print("User cancelled biometric prompt")
 } catch is CancellationError {
     print("Wallet creation cancelled by the app")
-} catch let e as WebAuthnException.AuthenticationFailed {
-    print("WebAuthn authentication failed: \(e.message)")
 } catch let e as WebAuthnException.NotSupported {
     print("WebAuthn not configured: \(e.message)")
-} catch let e as SmartAccountConfigurationException.MissingConfig {
-    print("Missing configuration: \(e.message)")
 } catch let e as SmartAccountTransactionException.SimulationFailed {
     print("Simulation failed: \(e.message)")
-} catch let e as SmartAccountWalletException.NotFound {
-    print("Wallet not found on-chain: \(e.message)")
 } catch let e as SmartAccountException {
     print("Error [\(e.code.code)]: \(e.message)")
 }
 ```
-
-### wrapError (utility)
-
-```swift
-let wrapped = SmartAccountException.wrapError(someError, defaultCode: .invalidInput)
-```
-
-Wraps a non-SDK error into the appropriate `SmartAccountException` subclass; an existing `SmartAccountException` passes through unchanged.
 
 ---
 
