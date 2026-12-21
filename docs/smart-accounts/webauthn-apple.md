@@ -5,7 +5,7 @@ This page sets up passkeys for the Smart Account Kit in an iOS or macOS app: the
 ## Requirements
 
 - iOS 16 or macOS 13. `AppleWebAuthnProvider` is available from these versions; the rest of the SDK supports iOS 15 and macOS 12.
-- Xcode 16 or later.
+- Xcode 16 or later, with the SDK in your project; see [Installation](../../README.md#installation).
 - An Apple Developer team with the Associated Domains capability for your app ID.
 - A domain you control, served over HTTPS. This domain is your relying party ID (`rpId`), the identifier every passkey of your app belongs to.
 
@@ -73,14 +73,14 @@ let config = try OZSmartAccountConfig(
     networkPassphrase: Network.testnet.passphrase,
     accountWasmHash: "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
     webauthnVerifierAddress: "CB26VN37RCVNTHJZDEPK6IRO2MMTS3Z2IEO5JD5BINY2OOJ5KKJG7NKY",
-    relayerUrl: "<relayer URL from Testnet values>",
+    relayerUrl: "https://smart-account-relayer-proxy-next.soneso.workers.dev",
     webauthnProvider: provider,
     storage: OZKeychainStorageAdapter()
 )
 let kit = OZSmartAccountKit.create(config: config)
 ```
 
-The relayer submits the wallet's transactions and pays their fees; [Testnet values](README.md#testnet-values) lists the demo app's relayer. The `rpId` and `rpName` belong to the provider, not to `OZSmartAccountConfig`. The provider keeps `rpName` but does not pass it to the system prompt.
+`relayerUrl` names the server that submits the wallet's transactions and pays their fees; the URL above is our testnet proxy in front of OpenZeppelin's relayer. [Network values](api-reference.md#network-values) lists the other testnet and mainnet values. The `rpId` and `rpName` belong to the provider, not to `OZSmartAccountConfig`. The provider keeps `rpName` but does not pass it to the system prompt.
 
 The initializer throws `SmartAccountConfigurationException.InvalidConfig` for a blank `rpId` or `rpName` and for a `timeout` that is not positive. The `timeout` is in milliseconds and defaults to 60,000. When it runs out, the provider closes the prompt and the call throws `WebAuthnException.RegistrationFailed` or `WebAuthnException.AuthenticationFailed`. The provider runs the system requests on the main queue itself, so you can call the kit from any task.
 
@@ -88,19 +88,19 @@ The provider requires user verification when it signs: Face ID, Touch ID, or the
 
 ## Choose storage
 
-The storage adapter keeps the records of the app's passkeys and the current session. A record holds the passkey's public key, its credential ID, the wallet address, the deployment status, and whether this device approved the wallet. It holds no private key: the system keeps the passkey's private key, and the app never sees it. The kit relies on the approvals it reads from storage, as [Device approval](trust-and-deployment.md#device-approval) explains, so use storage that only your app can write.
+The storage adapter keeps the records of the app's passkeys and the current session. A record holds the passkey's public key, its credential ID, the wallet address, the deployment status, and whether this device approved the wallet. It holds no private key: the system keeps the passkey's private key, and the app never sees it. The kit relies on the approvals it reads from storage, as [Device approval](guide.md#device-approval) explains, so use storage that only your app can write.
 
 | Adapter | Storage | Use it for |
 |---|---|---|
 | `OZKeychainStorageAdapter` | Keychain items on this device, readable after the first unlock following a restart | Production |
-| `OZUserDefaultsStorageAdapter` | A `UserDefaults` suite, as a plain property list in the app container | Data without privacy needs |
+| `OZUserDefaultsStorageAdapter` | A `UserDefaults` suite, as a plain property list in the app container | Development, tests, and demos |
 | `OZInMemoryStorageAdapter` | Memory only; lost when the process ends | Tests |
 
-`OZKeychainStorageAdapter(serviceName:)` takes an optional Keychain service name. On the iOS Simulator and in unsigned macOS test binaries, Keychain access needs the `keychain-access-groups` entitlement. `OZUserDefaultsStorageAdapter(suiteName:)` throws `SmartAccountStorageException.WriteFailed` when the system cannot create the suite.
+`OZKeychainStorageAdapter(serviceName:)` takes an optional Keychain service name. Its Keychain items carry no biometric access control, so reading them shows no Face ID or Touch ID prompt. On the iOS Simulator and in unsigned macOS test binaries, Keychain access needs the `keychain-access-groups` entitlement. `OZUserDefaultsStorageAdapter(suiteName:)` throws `SmartAccountStorageException.WriteFailed` when the system cannot create the suite.
 
 ## Passkeys on several devices
 
-iCloud Keychain syncs passkeys between the devices that share an Apple Account, when Keychain sync is on. A passkey created on a Mac then also works on the user's iPhone, if both apps use the same `rpId`. The kit's records stay on the device where they were written. On a new device, the first connect with `prompt: true` shows a passkey prompt and verifies the wallet, as [Device approval](trust-and-deployment.md#device-approval) describes. Without a network connection, a synced passkey may not have arrived on a new device yet.
+iCloud Keychain syncs passkeys between the devices that share an Apple Account, when Keychain sync is on. A passkey created on a Mac then also works on the user's iPhone, if both apps use the same `rpId`. The kit's records stay on the device where they were written. On a new device, the first connect with `prompt: true` and the passkey that created the wallet shows a passkey prompt and verifies the wallet, as [Device approval](guide.md#device-approval) describes. A passkey that was added to the wallet later needs `confirmPasskeySigner` there first; see [Connect an added passkey on another device](guide.md#connect-an-added-passkey-on-another-device). Without a network connection, a synced passkey may not have arrived on a new device yet.
 
 ## macOS
 
@@ -118,7 +118,7 @@ final class WindowPresentationProvider: NSObject,
 
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
         NSApplication.shared.keyWindow
-            ?? NSApplication.shared.windows.first
+            ?? NSApplication.shared.mainWindow
             ?? ASPresentationAnchor()
     }
 }
@@ -145,7 +145,7 @@ Associated Domains needs a signed app whose provisioning profile includes the ca
 
 ## Test on the Simulator
 
-The iOS Simulator supports passkeys. To fetch the AASA file, it needs network access. Its passkeys stay on the simulated device; **Erase All Content and Settings** deletes them.
+The iOS Simulator supports passkeys. To fetch the AASA file, it needs network access. Its passkeys stay on the simulated device; **Erase All Content and Settings** deletes them. The Simulator's authenticators produce no attestation statement; the SDK requests none, so registration works there.
 
 ## Custom WebAuthn provider
 
@@ -167,7 +167,7 @@ public protocol WebAuthnProvider: Sendable {
 ```
 
 - `register` runs a WebAuthn create ceremony with `challenge` unchanged and creates a secp256r1 key pair. It returns the credential ID, the public key, and the raw attestation object. Return the public key as the raw 65-byte point or as a P-256 SubjectPublicKeyInfo, or leave it empty so the SDK reads the key from the attestation object. The SDK refuses a COSE key in `publicKey` and checks that the point is on the curve.
-- `authenticate` runs a WebAuthn get ceremony with `challenge` unchanged. It returns the credential ID, the raw authenticator data, the raw client data JSON, and the DER-encoded ECDSA signature. Require user verification: the verifier contract refuses signatures without it.
+- `authenticate` runs a WebAuthn get ceremony with `challenge` unchanged. It returns the credential ID, the raw authenticator data, the raw client data JSON, and the DER-encoded ECDSA signature. Require user verification: the verifier contract refuses signatures without it. With `allowCredentials` set to `nil`, let the user pick the passkey; with a list, offer only the listed passkeys.
 
 `presentationContextProvider` belongs to `AppleWebAuthnProvider`; a custom provider presents its own UI.
 
@@ -178,6 +178,10 @@ public protocol WebAuthnProvider: Sendable {
 | What you see | SDK error | What to check |
 |---|---|---|
 | `ASAuthorizationError` 1001 | `WebAuthnException.Cancelled` | The user closed the prompt. Show the action again. |
-| `ASAuthorizationError` 1002 | `RegistrationFailed` or `AuthenticationFailed` | The authenticator returned an invalid response. Ask the user to try again. |
-| `ASAuthorizationError` 1003 | `WebAuthnException.NotSupported` | The system did not handle the passkey operation. |
+| `ASAuthorizationError` 1002 | `RegistrationFailed` or `AuthenticationFailed` | The authenticator returned an invalid response. Ask the user to try again. If the error stays, check that the device supports the requested credential parameters. |
+| `ASAuthorizationError` 1003 | `WebAuthnException.NotSupported` | The system did not handle the passkey operation, usually on an OS version without passkeys or with a configuration that turns them off. |
 | `ASAuthorizationError` 1004, or "Application is not associated with domain" | `RegistrationFailed` or `AuthenticationFailed` | On macOS, first the presentation anchor and developer mode. Then the entitlement in the built app, the AASA file and its content type, the `TEAM_ID.bundle.identifier` entry, the capability in the provisioning profile, and, for a new AASA file, the CDN delay. |
+
+## Create your first wallet
+
+With the kit built, go on with the [guide](guide.md#create-a-wallet-and-send-a-transfer): it creates a wallet on testnet and sends a transfer.
