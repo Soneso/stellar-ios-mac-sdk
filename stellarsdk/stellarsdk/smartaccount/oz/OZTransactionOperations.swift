@@ -909,6 +909,8 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
 
         let tempKeypair = try KeyPair.generateRandomKeyPair()
 
+        // A request started on a cancelled task can still load after this call returned.
+        try Task.checkCancellation()
         let funded = await OZTransactionOperations.fundTestnetAccount(
             accountId: tempKeypair.accountId
         )

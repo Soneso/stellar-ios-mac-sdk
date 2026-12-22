@@ -25,8 +25,10 @@ final class OZWalletOperationsTests: XCTestCase {
                 kit.onRequireConnected = { cancelCurrentTask() }
             }
         }
+        let friendbotRequests = LockedBox(0)
         MockURLProtocol.requestHandler = { request in
             if request.url?.host == "friendbot.stellar.org" {
+                friendbotRequests.modify { $0 += 1 }
                 return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("{}".utf8)))
             }
             return MockSorobanServer.handle(request: request, script: script)
@@ -42,6 +44,9 @@ final class OZWalletOperationsTests: XCTestCase {
         let session = try await fixture.storage.getSession()
         XCTAssertEqual(session?.contractId, fixture.derivedContractId)
         XCTAssertEqual(script.sendCallCount, 1)
+        // Gives a Friendbot request of the cancelled call time to load.
+        _ = try await URLSession.shared.data(from: XCTUnwrap(URL(string: "https://mock-rpc.invalid/")))
+        XCTAssertEqual(friendbotRequests.get(), 0)
     }
 
     func test_deploymentFunding_wrapsNonSdkErrorWithCause() async throws {
