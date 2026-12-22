@@ -839,13 +839,15 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
     /// Funds the connected smart account wallet using Friendbot (testnet only).
     ///
     /// Generates a fresh temporary keypair, funds it via Friendbot, queries its
-    /// XLM balance via the native token contract, and transfers the surplus
-    /// (balance minus the protocol minimum-balance reserve) to the smart account
-    /// contract. Source-account authorization entries from the transfer
-    /// simulation are converted to address credentials carrying the temporary
-    /// account address, so the relayer can substitute its own channel accounts
-    /// for fee sponsoring. ``OZSmartAccountConfig/useUpgradedAuth`` selects the
-    /// `ADDRESS_V2` or the legacy `ADDRESS` arm for the replacement credentials.
+    /// XLM balance via the native token contract, and transfers the balance less
+    /// ``OZConstants/friendbotReserveXlm`` (5 XLM) and less the estimated fee
+    /// of the transfer to the smart account contract. The estimate is the inclusion
+    /// fee plus the minimum resource fee of the first transfer simulation. Source-account
+    /// authorization entries from this simulation are converted to address
+    /// credentials carrying the temporary account address, so the relayer can
+    /// substitute its own channel accounts for fee sponsoring.
+    /// ``OZSmartAccountConfig/useUpgradedAuth`` selects the `ADDRESS_V2` or the
+    /// legacy `ADDRESS` arm for the replacement credentials.
     ///
     /// The conversion uses the classical Stellar Ed25519 signature shape
     /// (`Vec([Map({public_key, signature})])`), NOT the OpenZeppelin AuthPayload
@@ -949,31 +951,30 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
                 reason: "Failed to query temp account balance"
             )
         }
-        if balanceStroops <= reserveStroopsInt64 {
-            throw SmartAccountTransactionException.submissionFailed(
-                reason: "Insufficient balance after Friendbot funding"
-            )
-        }
-        let transferStroops: Int64 = balanceStroops - reserveStroopsInt64
+        let insufficientBalance = SmartAccountTransactionException.submissionFailed(
+            reason: "Insufficient balance after Friendbot funding"
+        )
+        if balanceStroops <= reserveStroopsInt64 { throw insufficientBalance }
+        let provisionalStroops = balanceStroops - reserveStroopsInt64
 
         let fromAddress = try SCAddressXDR(accountId: tempKeypair.accountId)
         let toAddress = try SCAddressXDR(contractId: connected.contractId)
-        let transferStroopsString = String(transferStroops)
-        let functionArgs: [SCValXDR] = [
-            .address(fromAddress),
-            .address(toAddress),
-            try OZTransactionOperations.baseUnitsToI128ScVal(
-                transferStroopsString, amount: transferStroopsString)
-        ]
-        let invokeArgs = InvokeContractArgsXDR(
-            contractAddress: try SCAddressXDR(contractId: nativeTokenContract),
-            functionName: "transfer",
-            args: functionArgs
-        )
-        let hostFunction = HostFunctionXDR.invokeContract(invokeArgs)
+        func transferCall(stroops: Int64) throws -> InvokeContractArgsXDR {
+            let amount = String(stroops)
+            return InvokeContractArgsXDR(
+                contractAddress: try SCAddressXDR(contractId: nativeTokenContract),
+                functionName: "transfer",
+                args: [
+                    .address(fromAddress),
+                    .address(toAddress),
+                    try OZTransactionOperations.baseUnitsToI128ScVal(amount, amount: amount)
+                ]
+            )
+        }
+        let provisionalCall = try transferCall(stroops: provisionalStroops)
 
         let transferOperation = InvokeHostFunctionOperation(
-            hostFunction: hostFunction,
+            hostFunction: .invokeContract(provisionalCall),
             auth: []
         )
         let transaction = try buildTransaction(
@@ -985,7 +986,26 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
             transaction: transaction,
             failureMessagePrefix: "Failed to simulate funding transfer: "
         )
-        let simulatedAuthEntries = simulation.sorobanAuth ?? []
+
+        // why: the network charges the temporary account the fee before the
+        // transfer runs, so the transferred amount has to leave room for it.
+        let feeStroops = Int64(transaction.fee) + Int64(simulation.minResourceFee ?? 0)
+        let transferStroops = provisionalStroops - feeStroops
+        if transferStroops <= 0 { throw insufficientBalance }
+        let finalCall = try transferCall(stroops: transferStroops)
+        let hostFunction = HostFunctionXDR.invokeContract(finalCall)
+
+        // why: the simulated entries authorize the provisional amount, and the
+        // network accepts them only for the call the transaction makes.
+        let provisionalRoot = try XDREncoder.encode(
+            SorobanAuthorizedInvocationXDR(function: .contractFn(provisionalCall), subInvocations: [])
+        )
+        let transferAuthEntries = try (simulation.sorobanAuth ?? []).map { entry in
+            guard try XDREncoder.encode(entry.rootInvocation) == provisionalRoot else { return entry }
+            var transferEntry = entry
+            transferEntry.rootInvocation.function = .contractFn(finalCall)
+            return transferEntry
+        }
 
         let latestLedger = try await fetchLatestLedger()
         // why: compute the expiration ledger in 64-bit arithmetic and clamp
@@ -1004,7 +1024,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         // must not reach it.
         try await validateSigningAuthEntries(
             contractId: connected.contractId,
-            authEntries: simulatedAuthEntries,
+            authEntries: transferAuthEntries,
             walletMutationHostFunction: nil
         )
 
@@ -1012,7 +1032,7 @@ public final class OZTransactionOperations: OZManagerHelpers, @unchecked Sendabl
         // signed by the temp keypair so the relayer can substitute its own
         // channel accounts for fee sponsoring.
         let signedAuthEntries = try await convertAndSignAuthEntries(
-            authEntries: simulatedAuthEntries,
+            authEntries: transferAuthEntries,
             tempKeypair: tempKeypair,
             expirationLedger: expirationLedger
         )

@@ -224,7 +224,8 @@ final class OZWalletOperationsTests: XCTestCase {
                 let result = try XCTUnwrap(fund)
                 XCTAssertEqual(result.success, succeeds)
                 XCTAssertEqual(result.transactionHash, try XCTUnwrap(fundingHash.get()))
-                XCTAssertEqual(result.amount, succeeds ? "15" : nil)
+                // 20 XLM less 5 XLM, the inclusion fee of 100 stroops and the resource fee of 100,000.
+                XCTAssertEqual(result.amount, succeeds ? "14.98999" : nil)
                 XCTAssertEqual(result.error?.code, succeeds ? nil : .transactionSubmissionFailed)
                 XCTAssertEqual(result.error?.message, succeeds ? nil : "Transaction submission failed: Funding transaction failed: rejected")
                 XCTAssertEqual(sends.get(), 2)
@@ -298,7 +299,8 @@ final class OZWalletOperationsTests: XCTestCase {
                 }
                 let result = try XCTUnwrap(fund, label)
                 XCTAssertTrue(result.success, "\(label): \(String(describing: result.error))")
-                XCTAssertEqual(result.amount, "15", label)
+                // 20 XLM less 5 XLM, the inclusion fee of 100 stroops and the resource fee of 100,000.
+                XCTAssertEqual(result.amount, "14.98999", label)
                 if forceMethod == .relayer {
                     XCTAssertEqual(relayerRequests.get(), ["deployment", "funding"], label)
                     XCTAssertEqual(result.transactionHash, "funding-relayer-hash", label)

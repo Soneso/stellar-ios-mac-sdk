@@ -676,24 +676,30 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         XCTAssertEqual(secondKey, "signature")
     }
 
+    /// A balance that does not exceed the 5 XLM reserve is refused before the transfer is simulated.
     func test_fundWallet_insufficientBalance_throwsSubmissionFailed() async throws {
-        let h = try await buildPipelineHarness()
-        installCustomURLHandler(script: script, friendbotSucceeds: true)
+        for balance in [Int64.min, 1, 50_000_000] {
+            script = MockSorobanServerScript()
+            MockSorobanServer.activate(script: script)
+            let h = try await buildPipelineHarness()
+            installCustomURLHandler(script: script, friendbotSucceeds: true)
+            enqueueDeployerAccount(deployer: h.deployer)
+            script.enqueueSimulate(
+                authEntries: [],
+                resultXdr: try SCValXDR.i128(stringValue: String(balance)).xdrEncoded
+            )
 
-        enqueueDeployerAccount(deployer: h.deployer)
-        // Balance result below reserve threshold (1 stroop vs.
-        // friendbotReserveXlm * stroopsPerXlm reserve) → SubmissionFailed.
-        let balance = SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 1))
-        script.enqueueSimulate(
-            authEntries: [],
-            resultXdr: balance.xdrEncoded
-        )
-
-        do {
-            _ = try await h.txOps.fundWallet(nativeTokenContract: contractA)
-            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
-        } catch is SmartAccountTransactionException.SubmissionFailed {
-            // expected: balance below reserve
+            do {
+                _ = try await h.txOps.fundWallet(nativeTokenContract: contractA)
+                XCTFail("\(balance): expected SmartAccountTransactionException.SubmissionFailed")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertEqual(
+                    error.message,
+                    "Transaction submission failed: Insufficient balance after Friendbot funding",
+                    "\(balance)"
+                )
+            }
+            XCTAssertEqual(script.simulateCallCount, 1, "\(balance)")
         }
     }
 
@@ -3202,12 +3208,12 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
         do {
             _ = try await h.txOps.fundWallet(nativeTokenContract: contractA)
             XCTFail("expected SmartAccountTransactionException.SimulationFailed on overflow")
-        } catch is SmartAccountTransactionException.SimulationFailed {
-            // expected: the overflow guard fired
-        } catch {
-            // The temp-keypair fetch can also fail before the guard is reached
-            // because the generated keypair address is unpredictable. Either
-            // outcome confirms no success / no wrapped value shipped.
+        } catch let error as SmartAccountTransactionException.SimulationFailed {
+            // UInt32.max - 1 plus the 720 ledgers of one hour.
+            XCTAssertEqual(
+                error.message,
+                "Transaction simulation failed: Computed expirationLedger 4294968014 overflows UInt32"
+            )
         }
     }
 
@@ -5220,7 +5226,8 @@ extension OZTransactionOperationsPipelineTests {
             }
 
             let amount = try await h.txOps.fundWallet(nativeTokenContract: contractB, forceMethod: forceMethod)
-            XCTAssertEqual(amount, "15", label)
+            // 20 XLM less 5 XLM, the inclusion fee of 100 stroops and the resource fee of 100,000.
+            XCTAssertEqual(amount, "14.98999", label)
             if forceMethod == .relayer {
                 XCTAssertEqual(relayerRequests.get(), 1, label)
                 XCTAssertEqual(script.sendCallCount, 0, label)
@@ -5244,6 +5251,144 @@ extension OZTransactionOperationsPipelineTests {
             XCTAssertTrue(try signer.verify(signature: [UInt8](signature.signature),
                                             message: [UInt8](sent.tx.hash(network: .testnet))), label)
         }
+    }
+
+    /// Scripts a funding run over a temporary account with `balance` stroops. The transfer
+    /// simulation returns a source-account entry for the simulated call, as the network records
+    /// it, one for each of `otherRoots` of that call, and the resource fee `transferFee`; the
+    /// re-simulation returns the resource fee `reSimulationFee`.
+    private func scriptFunding(
+        _ h: PipelineHarness,
+        balance: Int64,
+        transferFee: UInt32,
+        reSimulationFee: UInt32,
+        otherRoots: @escaping (InvokeContractArgsXDR) throws -> [SorobanAuthorizedInvocationXDR] = { _ in [] }
+    ) throws {
+        enqueueDeployerAccount(deployer: h.deployer)
+        script.enqueueSimulate(resultXdr: try SCValXDR.i128(stringValue: String(balance)).xdrEncoded)
+        script.setGetAccountResponse(accountId: try KeyPair.generateRandomKeyPair().accountId, sequence: 1)
+        script.setGetLatestLedger(sequence: 1000)
+        script.setSendSuccess(status: SendTransactionResponse.STATUS_PENDING, hash: "funding-hash")
+        script.enqueueGetTransactionResponse(status: GetTransactionResponse.STATUS_SUCCESS, ledger: 1001)
+        let activeScript = script!
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.host == "friendbot.stellar.org" {
+                return .success((MockSorobanServer.makeHttpResponse(url: request.url), Data("ok".utf8)))
+            }
+            let body = MockSorobanServer.extractBody(from: request)
+            if let body, String(decoding: body, as: UTF8.self).contains("simulateTransaction") {
+                do {
+                    let call = try self.invokedCall(OZPipelineFixtures.rpcRequestEnvelope(body))
+                    if call.functionNameString == "transfer" {
+                        if activeScript.simulateCallCount == 1 {
+                            let root = SorobanAuthorizedInvocationXDR(function: .contractFn(call), subInvocations: [])
+                            let entries = try ([root] + otherRoots(call)).map {
+                                SorobanAuthorizationEntryXDR(credentials: .sourceAccount, rootInvocation: $0)
+                            }
+                            activeScript.enqueueSimulate(authEntries: entries, minResourceFee: transferFee)
+                        } else {
+                            activeScript.enqueueSimulate(minResourceFee: reSimulationFee)
+                        }
+                    }
+                } catch {
+                    return .failure(error)
+                }
+            }
+            return MockSorobanServer.handle(request: request, script: activeScript)
+        }
+    }
+
+    /// The contract call of the first operation of `envelope`.
+    private func invokedCall(_ envelope: TransactionEnvelopeXDR) throws -> InvokeContractArgsXDR {
+        let operation = try XCTUnwrap(firstInvokeHostFunctionOp(envelope: envelope))
+        guard case .invokeContract(let call) = operation.hostFunction else {
+            throw StellarSDKError.invalidArgument(message: "expected a contract call, got \(operation.hostFunction)")
+        }
+        return call
+    }
+
+    /// The transfer, its signed authorization entry and the reported amount leave out 5 XLM and
+    /// the fee of the first simulation; the transaction pays the fee of the re-simulation.
+    func test_fundWallet_transfersTheBalanceLessReserveAndFee() async throws {
+        let h = try await buildPipelineHarness()
+        try scriptFunding(h, balance: 100_000_000_000, transferFee: 166_459_000, reSimulationFee: 166_500_000)
+
+        let amount = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+
+        XCTAssertEqual(amount, "9978.35409")
+        XCTAssertEqual(script.simulateCallCount, 3)
+        XCTAssertEqual(script.sendCallCount, 1)
+        let envelope = try OZPipelineFixtures.rpcRequestEnvelope(script.sendCalls.last)
+        guard case .v1(let sent) = envelope else { return XCTFail("expected a v1 envelope, got \(envelope)") }
+        XCTAssertEqual(sent.tx.fee, 166_500_100)
+        let simulatedCall = try invokedCall(OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls[1]))
+        XCTAssertEqual(simulatedCall.args.last?.i128String, "99950000000")
+        let call = try invokedCall(envelope)
+        XCTAssertEqual(call.args.last?.i128String, "99783540900")
+
+        let entry = try firstSorobanAuthEntry(envelope: envelope)
+        let submittedRoot = SorobanAuthorizedInvocationXDR(function: .contractFn(call), subInvocations: [])
+        XCTAssertEqual(try XDREncoder.encode(entry.rootInvocation), try XDREncoder.encode(submittedRoot))
+        let credentials = try XCTUnwrap(entry.credentials.addressCredentials)
+        let (publicKey, signature) = try classicalEd25519SignatureFields(credentials.signature)
+        let payloadHash = try await OZSmartAccountAuth.buildAuthPayloadHash(
+            entry: entry,
+            expirationLedger: credentials.signatureExpirationLedger,
+            networkPassphrase: Network.testnet.passphrase
+        )
+        XCTAssertTrue(try KeyPair(publicKey: PublicKey([UInt8](publicKey)))
+            .verify(signature: [UInt8](signature), message: [UInt8](payloadHash)))
+    }
+
+    /// A balance of 5 XLM plus the fee leaves nothing to transfer; one stroop more transfers
+    /// one stroop.
+    func test_fundWallet_balanceAtReservePlusFee_isRefusedBeforeSigning() async throws {
+        let reserveAndFee: Int64 = 50_000_000 + 100 + 166_459_000
+        let h = try await buildPipelineHarness()
+        try scriptFunding(h, balance: reserveAndFee, transferFee: 166_459_000, reSimulationFee: 166_459_000)
+        do {
+            _ = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+            XCTFail("expected SmartAccountTransactionException.SubmissionFailed")
+        } catch let error as SmartAccountTransactionException.SubmissionFailed {
+            XCTAssertEqual(error.message, "Transaction submission failed: Insufficient balance after Friendbot funding")
+        }
+        XCTAssertEqual(script.simulateCallCount, 2)
+        XCTAssertEqual(script.sendCallCount, 0)
+
+        script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        try scriptFunding(h, balance: reserveAndFee + 1, transferFee: 166_459_000, reSimulationFee: 166_459_000)
+        let amount = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+        XCTAssertEqual(amount, "0.0000001")
+        let call = try invokedCall(OZPipelineFixtures.rpcRequestEnvelope(script.sendCalls.last))
+        XCTAssertEqual(call.args.last?.i128String, "1")
+    }
+
+    /// Only the entry whose root invocation is exactly the simulated transfer follows the final
+    /// amount: beside it, one with another amount and one with a sub-invocation are signed as
+    /// simulated.
+    func test_fundWallet_entryWithAnotherRootInvocation_isSignedUnchanged() async throws {
+        let otherRoots: (InvokeContractArgsXDR) throws -> [SorobanAuthorizedInvocationXDR] = { call in
+            var otherAmount = call
+            otherAmount.args[2] = try SCValXDR.i128(stringValue: "7")
+            let nested = SorobanAuthorizedInvocationXDR(function: .contractFn(call), subInvocations: [])
+            return [
+                SorobanAuthorizedInvocationXDR(function: .contractFn(otherAmount), subInvocations: []),
+                SorobanAuthorizedInvocationXDR(function: .contractFn(call), subInvocations: [nested])
+            ]
+        }
+        let h = try await buildPipelineHarness()
+        try scriptFunding(h, balance: 100_000_000_000, transferFee: 166_459_000, reSimulationFee: 166_459_000, otherRoots: otherRoots)
+
+        _ = try await h.txOps.fundWallet(nativeTokenContract: contractB)
+
+        let simulatedCall = try invokedCall(OZPipelineFixtures.rpcRequestEnvelope(script.simulateCalls[1]))
+        let submittedCall = try invokedCall(OZPipelineFixtures.rpcRequestEnvelope(script.sendCalls.last))
+        XCTAssertEqual(submittedCall.args.last?.i128String, "99783540900")
+        let finalRoot = SorobanAuthorizedInvocationXDR(function: .contractFn(submittedCall), subInvocations: [])
+        let expectedRoots = try [finalRoot] + otherRoots(simulatedCall)
+        let submittedRoots = try OZPipelineFixtures.rpcRequestAuthEntries(script.sendCalls.last).map(\.rootInvocation)
+        XCTAssertEqual(submittedRoots.map(\.xdrEncoded), expectedRoots.map(\.xdrEncoded))
     }
 
     func test_fundWallet_forceRelayer_noRelayerConfigured_throwsSubmissionFailed() async throws {
