@@ -1,8 +1,8 @@
 # SEP-0024 (Hosted Deposit and Withdrawal) Compatibility Matrix
 
-**Generated:** 2026-12-10
+**Generated:** 2026-12-22
 
-**SDK Version:** 3.18.0
+**SDK Version:** 3.19.0
 
 **SEP Version:** 3.8.0
 

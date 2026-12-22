@@ -4,9 +4,9 @@ description: Guides Stellar blockchain development in Swift using stellar-ios-ma
 license: Apache 2.0
 compatibility: Requires Xcode 16+ (Swift 6 toolchain), iOS 15+, macOS 12+. Zero external dependencies.
 metadata:
-  version: "1.14.0"
-  sdk_version: "3.18.0"
-  last_updated: "2026-12-10"
+  version: "1.15.0"
+  sdk_version: "3.19.0"
+  last_updated: "2026-12-22"
 ---
 
 # Stellar SDK for iOS & Mac
@@ -22,7 +22,7 @@ The Stellar iOS/Mac SDK (`stellarsdk`) is a native Swift library for building St
 Add the SDK with Swift Package Manager:
 
 ```swift
-.package(name: "stellarsdk", url: "git@github.com:Soneso/stellar-ios-mac-sdk.git", from: "3.18.0")
+.package(name: "stellarsdk", url: "git@github.com:Soneso/stellar-ios-mac-sdk.git", from: "3.19.0")
 ```
 
 > All code examples below assume `import stellarsdk`.
@@ -313,7 +313,7 @@ For multi-auth workflows, low-level deploy/invoke, contract authorization, and p
 
 ## 7. Smart Accounts (OpenZeppelin)
 
-Passkey-authenticated Soroban smart accounts: biometric (Face ID / Touch ID) auth, multiple signers (passkey / delegated / Ed25519), context rules, policies, and optional fee sponsoring via a relayer. Entry point: `OZSmartAccountKit.create(config:)`.
+Passkey-authenticated Soroban smart accounts: biometric (Face ID / Touch ID) auth, multiple signers (passkey / delegated / Ed25519), context rules, policies, and fee sponsoring through a relayer (required to submit with the default deployer or a `deployerSigner`). Entry point: `OZSmartAccountKit.create(config:)`.
 
 - [Smart Accounts Guide](./references/smart_accounts.md) — kit config, wallet create/connect, signer types, transactions, credentials, events, `submit` / `fundWallet`, the `externalSigners` manager, indexer
 - [Context Rules & Policies](./references/smart_accounts_policies.md) — signer management, context rules, policies, multi-signer operations, common scenarios (recovery, rotation, `__check_auth` debugging), contract error codes

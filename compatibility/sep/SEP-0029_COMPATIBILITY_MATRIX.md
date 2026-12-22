@@ -1,8 +1,8 @@
 # SEP-0029 (Account Memo Requirements) Compatibility Matrix
 
-**Generated:** 2026-12-10
+**Generated:** 2026-12-22
 
-**SDK Version:** 3.18.0
+**SDK Version:** 3.19.0
 
 **SEP Version:** 0.5.0
 
