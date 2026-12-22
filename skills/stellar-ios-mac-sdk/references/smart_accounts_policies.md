@@ -1279,7 +1279,7 @@ Which arm those delegated entries carry is governed by `config.useUpgradedAuthFo
 
 ## Common Scenarios
 
-Three end-to-end flows. Each assumes `kit` exists and `kit.walletOperations.connectWallet(...)` returned `.connected`. Without a policy, every signer of a rule must sign. A backup signer on rule 0 makes rule 0 need both the passkey and the backup, so the backup gets a rule of its own.
+Three end-to-end flows. Each assumes `kit` exists and `kit.walletOperations.connectWallet(...)` returned `.connected`. Without a policy, every signer of a rule must sign. For two passkeys that must each be able to sign alone on rule 0, set a threshold of 1 on that rule before adding the second passkey. The flows below keep the backup on a rule of its own, and rule 0 stays without a policy.
 
 ### Backup rule for recovery
 

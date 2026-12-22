@@ -1,8 +1,8 @@
 # SEP-0010 (Stellar Web Authentication) Compatibility Matrix
 
-**Generated:** 2026-12-10
+**Generated:** 2026-12-22
 
-**SDK Version:** 3.18.0
+**SDK Version:** 3.19.0
 
 **SEP Version:** 3.4.1
 
