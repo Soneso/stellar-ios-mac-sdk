@@ -784,7 +784,7 @@ public func fundWallet(
 ) async throws -> String
 ```
 
-Funds the connected wallet on testnet. It creates a temporary account with Friendbot and sends its balance minus 5 XLM to the wallet through `nativeTokenContract`. The temporary account sources and pays the transfer through the RPC, also when a relayer is configured; `forceMethod: .relayer` sends it through the relayer.
+Funds the connected wallet on testnet. It creates a temporary account with Friendbot and sends its balance minus the estimated fee of the transfer and 5 XLM to the wallet through `nativeTokenContract`. The temporary account sources and pays the transfer through the RPC, also when a relayer is configured; `forceMethod: .relayer` sends it through the relayer.
 
 Returns the funded amount in XLM as a decimal string, such as `"12.34567"`. A failed funding step throws its error.
 

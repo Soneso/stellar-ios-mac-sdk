@@ -968,7 +968,7 @@ let result = try await kit.transactionOperations.submit(
 
 ### fundWallet
 
-Post-deploy testnet top-up helper. Generates a throwaway keypair, funds it via Friendbot, and transfers the balance (minus `OZConstants.friendbotReserveXlm`, 5 XLM) to the connected smart account via the native SAC. The transfer goes through the RPC with the throwaway account as fee payer, also when a relayer is configured; `forceMethod: .relayer` sends it through the relayer. On a network other than testnet it throws `SubmissionFailed` (5003) before any request.
+Post-deploy testnet top-up helper. Generates a throwaway keypair, funds it via Friendbot, and transfers the balance (minus the estimated fee of the transfer and `OZConstants.friendbotReserveXlm`, 5 XLM) to the connected smart account via the native SAC. The transfer goes through the RPC with the throwaway account as fee payer, also when a relayer is configured; `forceMethod: .relayer` sends it through the relayer. On a network other than testnet it throws `SubmissionFailed` (5003) before any request.
 
 ```swift
 public func fundWallet(
