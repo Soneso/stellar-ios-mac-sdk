@@ -16,14 +16,15 @@ Welcome to the documentation for the Stellar SDK for iOS and macOS. Whether you'
 ### Smart Accounts
 - **[Smart Accounts Overview](smart-accounts/README.md)** - OpenZeppelin smart account support (passkeys, multi-signer, policies, context rules)
 - **[Developer Onboarding](smart-accounts/onboarding.md)** - Concepts: signers, context rules, policies, deployer, relayer, verifier, indexer
+- **[Trust and Deployment](smart-accounts/trust-and-deployment.md)** - Production: device approval, accepted account code, deployers, relayers
 - **[API Reference](smart-accounts/api-reference.md)** - Every public symbol under `smartaccount/`
-- **[WebAuthn on iOS](smart-accounts/webauthn-ios.md)** - Associated Domains + AASA setup for iOS targets
-- **[WebAuthn on macOS](smart-accounts/webauthn-macos.md)** - Associated Domains + AASA setup for macOS targets
+- **[WebAuthn on iOS and macOS](smart-accounts/webauthn-apple.md)** - Associated Domains, AASA file, provider, and storage setup
 
 ### Standards
 - **[SEP Implementations](sep/README.md)** - Stellar Ecosystem Proposal support
 
 ### Migration guides
+- **[Migrating to 3.19.0](migration/3.19.0.md)** - Observable changes between 3.18.0 and 3.19.0
 - **[Migrating to 3.18.0](migration/3.18.0.md)** - Observable changes between 3.17.0 and 3.18.0
 - **[Migrating to 3.17.0](migration/3.17.0.md)** - Observable changes between 3.16.0 and 3.17.0
 - **[Migrating to 3.16.0](migration/3.16.0.md)** - Observable changes between 3.15.0 and 3.16.0

@@ -416,11 +416,11 @@ docs/
 ├── error-handling.md           # Error types, result codes, and debugging
 ├── soroban.md                  # Soroban smart contract development
 ├── smart-accounts/             # OpenZeppelin smart account namespace
-│   ├── README.md              # Overview, architecture, quick start
+│   ├── README.md              # Quick start, signers, recovery, policies, configuration
 │   ├── onboarding.md          # Concepts: signers, context rules, policies, deployer, relayer, verifier, indexer
+│   ├── trust-and-deployment.md # Production: device approval, accepted code, deployers, relayers
 │   ├── api-reference.md       # Public symbol reference for the smart-account namespace
-│   ├── webauthn-ios.md        # iOS WebAuthn setup (Associated Domains + AASA)
-│   └── webauthn-macos.md      # macOS WebAuthn setup
+│   └── webauthn-apple.md      # iOS and macOS WebAuthn setup (Associated Domains + AASA)
 ├── sep/
 │   ├── README.md              # SEP overview and selection guide
 │   ├── sep-01.md              # stellar.toml configuration

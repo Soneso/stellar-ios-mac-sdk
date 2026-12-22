@@ -51,7 +51,7 @@ Smart Account (C-address)
         +-- Policies: [WeightedThreshold(weights, 80)]
 ```
 
-When a transaction runs, the contract checks one rule per authorization context, the rule the client names. That rule's type must match the invocation or be `defaultRule`. The SDK resolves the rule ids automatically or takes them from a `resolveContextRuleIds` callback. A rule without policies passes when all its signers have signed; on a rule with policies, the policies decide.
+When a transaction runs, the contract checks one rule per authorization context, the rule the client names. That rule's type must match the invocation or be `defaultRule`. The SDK resolves the rule ids automatically or takes them from a `resolveContextRuleIds` callback (see [OZResolveContextRuleIds (advanced)](#ozresolvecontextruleids-advanced)). A rule without policies passes when all its signers have signed; on a rule with policies, the policies decide.
 
 **Single-passkey vs multi-signer.** Every state-changing manager method takes an optional `selectedSigners: [OZSelectedSigner]` parameter (default `[]`):
 
@@ -60,7 +60,7 @@ When a transaction runs, the contract checks one rule per authorization context,
 
 Typical use cases:
 
-- **Passkey rotation / backup** — add a second passkey, a backup Ed25519 key, or a delegated wallet as additional signers on the Default rule.
+- **Passkey rotation / backup** — add a second passkey, a backup Ed25519 key, or a delegated wallet as additional signers on the Default rule after a threshold of 1 on it (`kit.policyManager.addSimpleThreshold`), so that each signs alone, or on a rule of their own.
 - **Spending limits** — scope a spending-limit policy to one token contract via a `callContract` rule.
 - **Multi-party approval** — install a simple- or weighted-threshold policy on a rule that protects a governance contract.
 - **Per-contract permissions** — allow a dApp helper passkey to authorize only calls to one specific contract.
@@ -87,18 +87,21 @@ Rule limits: `OZConstants.maxSigners` (15) signers, `OZConstants.maxPolicies` (5
 - Delegated signers (Stellar `G…` accounts, authorized through the host's built-in `require_auth`).
 - Ed25519 signers (32-byte Ed25519 keys, verified through a verifier contract).
 
-Every state-changing method below takes `selectedSigners: [OZSelectedSigner] = []` and `forceMethod: OZSubmissionMethod? = nil`.
+Every state-changing method of this section takes `selectedSigners: [OZSelectedSigner] = []`, `forceMethod: OZSubmissionMethod? = nil`, and `resolveContextRuleIds: OZResolveContextRuleIds? = nil`.
 
 ### addNewPasskeySigner — register and add in one step
 
-Runs a WebAuthn registration ceremony, persists the new credential as `pending` in storage, emits `OZSmartAccountEvent.credentialCreated`, then submits the on-chain `add_signer` call by delegating to `addPasskey(...)`. Requires `webauthnProvider` in config.
+Needs a connection made with a passkey whose stored credential records that this device approved the connected wallet, that is, verified its creation and the passkey. Before the registration prompt it checks that connection, `webauthnProvider`, the relayer that the shared default deployer, a `deployerSigner` or a deployer without a secret key needs, and the context rule. It throws `InvalidInput` on a `connectToContract` connection or for a rule the wallet does not store, and `OwnershipUnverified` when this device has not approved the wallet. After the prompt it validates the new key (any form `WebAuthnRegistrationResult.publicKey` documents) and the signer key data size. It stores the passkey as `pending` with `contextRuleId` and `birthWasmHash`, emits `OZSmartAccountEvent.credentialCreated`, and submits `add_signer` through `addPasskey(...)`; the record keeps the transaction hash. A registered passkey whose stored credential already records an approved wallet throws `AlreadyExists`.
+
+The outcome decides the record. A transaction that was not sent or was refused marks it `failed`. An unknown outcome, a polling timeout included, leaves it `pending` with the hash, and `transactionResult` is failed with that hash and the reason; when every poll fails, the call throws `SubmissionFailed`. When the network includes the transaction, the manager reads the rule. If it holds the signer, the record becomes approved and the passkey connects on this device without a prompt. If not, the record stays `pending` after a successful transaction and becomes `failed` after a failed one. A passkey added on another device connects here only after `signerManager.confirmPasskeySigner(credentialId:contextRuleId:)`. Call it from a connection made with a passkey this device approved; until then the added passkey's connect throws `NotFound`.
 
 ```swift
 public func addNewPasskeySigner(
     contextRuleId: UInt32,
     userName: String,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZAddPasskeySignerResult
 
 public struct OZAddPasskeySignerResult: Sendable, Hashable {
@@ -137,7 +140,8 @@ public func addPasskey(
     publicKey: Data,            // 65 bytes, first byte 0x04
     credentialId: Data,         // raw bytes, NOT Base64URL
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -167,7 +171,8 @@ public func addDelegated(
     contextRuleId: UInt32,
     address: String,            // G-address of an account; a C-address is refused
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -191,7 +196,8 @@ public func addEd25519(
     verifierAddress: String,    // C-address of the Ed25519 verifier
     publicKey: Data,            // 32 bytes
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -217,7 +223,8 @@ public func removeSigner(
     contextRuleId: UInt32,
     signerId: UInt32,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -255,7 +262,8 @@ public func removeSignerBySigner(
     contextRuleId: UInt32,
     signer: any OZSmartAccountSigner,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -382,12 +390,6 @@ createContract  ->  vec([Symbol("CreateContract"), Bytes(wasmHash)])
 createContractExternalRef  ->  vec([Symbol("CreateContractExternalRef"), Address(owner), String(tag)])
 ```
 
-Automatic rule resolution matches a create-contract invocation whose executable
-is a CAP-85 external reference to a `createContractExternalRef` rule with the
-same owner and tag, or to a Default rule. For a Stellar Asset Contract
-executable, which carries neither a wasm hash nor a reference, it throws
-`SmartAccountValidationException.InvalidInput` during signing.
-
 ```swift
 // WRONG: OZContextRuleType.callContract("CBCD...")
 //   — the case has a labeled associated value
@@ -419,7 +421,8 @@ public func addContextRule(
     signers: [any OZSmartAccountSigner],
     policies: [String: SCValXDR] = [:],    // C-address -> install params
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -456,7 +459,7 @@ if result.success { print("Rule added, tx \(result.hash ?? "n/a")") }
 // WRONG: addContextRule(signers: [], policies: [:])
 //   -> SmartAccountValidationException: a rule must have >= 1 signer OR >= 1 policy
 // CORRECT: supply at least one signer or one policy
-// WRONG: name longer than 20 UTF-8 bytes  -> contract error 3015 NameTooLong
+// WRONG: name longer than 20 UTF-8 bytes  -> SmartAccountValidationException.InvalidInput before submission
 // CORRECT: name <= 20 UTF-8 bytes
 // WRONG: validUntil set to an already-past ledger  -> contract error 3005 PastValidUntil
 // CORRECT: validUntil is a future ledger, or nil
@@ -493,7 +496,7 @@ let rules = try await kit.contextRuleManager.listContextRules()
 for rule in rules {
     print("Rule #\(rule.id): \(rule.name) (\(rule.contextType))")
     print("  signers: \(rule.signers.count)  policies: \(rule.policies.count)")
-    if let until = rule.validUntil { print("  expires at ledger \(until)") }
+    if let until = rule.validUntil { print("  valid until ledger \(until)") }
 }
 ```
 
@@ -508,7 +511,8 @@ public func updateName(
     id: UInt32,
     name: String,                          // non-empty
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -525,7 +529,8 @@ public func updateValidUntil(
     id: UInt32,
     validUntil: UInt32?,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -544,7 +549,7 @@ _ = try await kit.contextRuleManager.updateValidUntil(id: 1, validUntil: inAWeek
 _ = try await kit.contextRuleManager.updateValidUntil(id: 1, validUntil: nil)
 ```
 
-After `validUntil` the contract rejects the rule (3002). Automatic resolution ignores the expiration, so remove or update an expired rule. Expired rules persist on-chain until `removeContextRule`.
+`validUntil` is the last ledger at which the rule applies. Expired rules persist on-chain until `removeContextRule`, and `listContextRules()` still returns them.
 
 ### removeContextRule
 
@@ -552,7 +557,8 @@ After `validUntil` the contract rejects the rule (3002). Automatic resolution ig
 public func removeContextRule(
     id: UInt32,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -560,24 +566,11 @@ public func removeContextRule(
 _ = try await kit.contextRuleManager.removeContextRule(id: 3)
 ```
 
-Do not remove rule `0` (Default) unless equivalent coverage already exists — the account needs at least one rule that matches every operation it performs.
-
 ### Multi-field rule edits are not atomic — sequencing
 
 There is no batch "update rule" call. A logical edit that touches several fields (rename + add signers + remove signers + add/remove/modify policies + expiry) is N SEPARATE submissions with partial-failure semantics: if submission 3 fails, submissions 1–2 already landed on chain.
 
-**Critical: adding a signer changes the rule's authorization context — you cannot continue a mixed edit in the same pass.** Once an `add_signer` lands, the rule's signer set is different, and any FURTHER policy/expiry/name operation prepared against the pre-add snapshot is rejected by the contract (the auth context no longer matches). There is no typed SDK error for this.
-
-Two ways to stay safe: either run the signer-adds, then STOP and re-fetch the rule fresh from chain (`listContextRules()` / `getContextRule(id:)`) before applying the remaining policy/expiry/name changes as a SEPARATE follow-up pass; or keep everything in one pass and order every policy/expiry/name operation FIRST with the signer-adds LAST, so nothing follows an `add_signer`. Any operation that consumes the rule SCVal (e.g. `set_threshold`, see [Changing only a threshold](#changing-only-a-threshold--set_threshold-fast-path)) must be prepared against the post-add rule state.
-
-```swift
-// WRONG: add a signer, then in the same pass install a policy against the stale rule
-_ = try await kit.signerManager.addDelegated(contextRuleId: 1, address: g)
-_ = try await kit.policyManager.addPolicy(contextRuleId: 1, policyAddress: p, installParams: params)  // rejected: auth context changed
-// CORRECT (one pass): do the policy first, add the signer last
-_ = try await kit.policyManager.addPolicy(contextRuleId: 1, policyAddress: p, installParams: params)
-_ = try await kit.signerManager.addDelegated(contextRuleId: 1, address: g)
-```
+A signer added to a rule without policies must sign every later call that this rule authorizes. After an `add_signer` on rule 0 without policies, the connected passkey alone no longer authorizes further edits through that rule: do the other edits first and the signer-add last, or pass every signer of the rule in `selectedSigners`.
 
 For signer ROTATION specifically, the ordering is add-new THEN remove-old (never the reverse, and never drop below the minimum signer set) — see [Signer rotation](#signer-rotation-add-new-then-remove-old).
 
@@ -587,7 +580,7 @@ For signer ROTATION specifically, the ordering is add-new THEN remove-old (never
 
 `kit.policyManager` (`OZPolicyManager`) installs and removes policies on a context rule. A policy is a separate, already-deployed Soroban contract; one deployment serves every smart account on the network. You supply the policy `C-address` and per-account install parameters. A rule may carry up to `OZConstants.maxPolicies` (5) policies, and every attached policy must be satisfied.
 
-All state-changing methods take `selectedSigners: [OZSelectedSigner] = []` and `forceMethod: OZSubmissionMethod? = nil`.
+All state-changing methods take `selectedSigners: [OZSelectedSigner] = []`, `forceMethod: OZSubmissionMethod? = nil`, and `resolveContextRuleIds: OZResolveContextRuleIds? = nil`.
 
 ### Which install path to use
 
@@ -600,22 +593,16 @@ All state-changing methods take `selectedSigners: [OZSelectedSigner] = []` and `
 | Install a policy on an ALREADY-EXISTING rule | `addPolicy(installParams:)` (generic) | Same hand-built `SCValXDR`. Works for any policy. The primary edit-time path. |
 | Shortcut: built-in policy on an EXISTING rule | `addSimpleThreshold` / `addWeightedThreshold` / `addSpendingLimit` | Encode the install params for you. Post-hoc on an existing rule ONLY; cannot reuse one value across create+edit. |
 
-```swift
-// WRONG: trying to create a rule with a policy via a convenience method
-//   — addSimpleThreshold/addWeightedThreshold/addSpendingLimit only attach to an
-//     existing rule; they cannot create the rule. There is no addContextRule
-//     variant that takes an OZPolicyInstallParams.
-// CORRECT: build the install-param SCVal yourself and pass it in the
-//   addContextRule(policies:) map (one submission), OR addContextRule first then
-//   a convenience method (two submissions).
-```
-
 ### Installing policies at deploy
 
 Policies can be installed on the Default rule when the wallet is created, via the
 account constructor: pass `policies` to `createWallet` or `deployPendingCredential`,
-or set `OZSmartAccountConfig.defaultPolicies` as a kit-wide default (a per-call
-`policies` value overrides it; an explicit empty map suppresses it). The map has
+or set `OZSmartAccountConfig.defaultPolicies` as a kit-wide default. A per-call
+`policies` map, an empty one included, must equal `defaultPolicies` or an
+`acceptedPolicySets` entry, otherwise the call throws `InvalidInput` (7003) before
+the passkey prompt, because a connect verifies a wallet's creation against these
+maps. `defaultPolicies` with more than 5 policies or a key that is not a C-address
+throws `InvalidConfig` when the config is built. The map has
 the same shape as `addContextRule(policies:)` — policy `C-address` to hand-built
 install-param `SCValXDR`. It is validated before the passkey ceremony starts, so
 an invalid configuration never orphans a fresh credential, and constructor
@@ -624,9 +611,9 @@ is unchanged.
 
 Constraints at deploy time: a spending-limit policy installs only on
 call-contract rules, so it can never be a constructor policy (the Default rule is
-not a call-contract rule; on-chain error 3227). A threshold must not exceed the
+not a call-contract rule; on-chain error 3227). A simple threshold must not exceed the
 rule's signer count, and the freshly created rule has exactly one signer (the
-creating passkey), so only threshold 1 is valid (error 3201 otherwise).
+creating passkey), so only a simple threshold of 1 is valid (error 3201 otherwise).
 Threshold 1 stays meaningful as signers are added later: the rule remains 1-of-N
 (the backup-passkey pattern) instead of the no-policy default of N-of-N.
 
@@ -635,7 +622,7 @@ The `addContextRule(policies:)` value and `addPolicy(installParams:)` argument a
 ```
 SimpleThreshold     ->  map{ Symbol("threshold"): U32 }
 WeightedThreshold   ->  map{ Symbol("signer_weights"): map{ <signerScVal>: U32, ... },
-                             Symbol("threshold"): U32 }          // inner map XDR-key sorted
+                             Symbol("threshold"): U32 }          // inner map sorted with OZPolicyManager.sortMapByKeyXdr
 SpendingLimit       ->  map{ Symbol("period_ledgers"): U32,
                              Symbol("spending_limit"): I128 }    // i128 in BASE UNITS
 ```
@@ -646,14 +633,14 @@ Build a SimpleThreshold install-param map and use it on either path:
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
 // One SCVal, two uses.
 let simpleThresholdParams = SCValXDR.map([
-    SCMapEntryXDR(key: .symbol("threshold"), val: .u32(2))   // 2-of-N
+    SCMapEntryXDR(key: .symbol("threshold"), val: .u32(1))   // 1-of-N
 ])
 
 // (a) create a rule WITH the policy in one submission:
 let signer = try OZDelegatedSigner(address: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ")
 _ = try await kit.contextRuleManager.addContextRule(
     contextType: .callContract(contractAddress: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"),
-    name: "Governance2of3",
+    name: "Governance1ofN",
     signers: [signer],
     policies: ["CDKR4A7VTCLGCBXK6T2B5HPYQKZXOWURVIL7GZGPY7PZJMYEFOCJPQXY": simpleThresholdParams]
 )
@@ -679,16 +666,6 @@ A deployed policy contract is required before installation. Sources, in order of
 
 Cross-reference the address against the network you target: using a testnet address on mainnet (or vice versa) fails with contract-not-found during simulation.
 
-```swift
-// WRONG: hand-editing a real C-address to "look fake" by swapping in digits
-//   "C...0..." / "C...1..." / "C...8..." / "C...9..."
-//   — contract addresses use base32 alphabet A-Z + 2-7 only; 0/1/8/9 are NOT
-//     in the alphabet, so the strkey fails to decode and the call throws
-//     SmartAccountValidationException.InvalidAddress (or a silent contract-not-found).
-// CORRECT: use a real deployed policy C-address, or synthesise placeholders
-//   from the legal alphabet A-Z and 2-7 only.
-```
-
 ### addSimpleThreshold — M-of-N
 
 All signers on the rule carry equal weight; `threshold` is the minimum count required.
@@ -699,7 +676,8 @@ public func addSimpleThreshold(
     policyAddress: String,                 // C-address of the SimpleThreshold policy
     threshold: UInt32,                     // > 0
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -731,12 +709,13 @@ public func addWeightedThreshold(
     signerWeights: [OZSignerWeightEntry],    // non-empty
     threshold: UInt32,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 
 public struct OZSignerWeightEntry: Sendable {
     public let signer: any OZSmartAccountSigner
-    public let weight: UInt32               // > 0
+    public let weight: UInt32
     public init(signer: any OZSmartAccountSigner, weight: UInt32)
 }
 ```
@@ -765,15 +744,13 @@ let result = try await kit.policyManager.addWeightedThreshold(
 //     cannot pass. Add the signer to the rule first (addDelegated / addPasskey),
 //     or include it in the rule's signers at creation time.
 // CORRECT: every weighted signer is also on the rule
-// WRONG: weight = 0   — a zero-weight signer is rejected by the contract
-// CORRECT: weight > 0
 // WRONG: threshold > sum of weights   — rule is unsatisfiable
 // CORRECT: threshold <= sum of all weights (usually strictly less)
 ```
 
 ### addSpendingLimit — rolling rate limit
 
-Caps the cumulative amount transferred under the rule's context within a rolling window measured in ledgers. The policy intercepts any invocation of a function named `transfer` (the third argument is read as the `i128` amount), so it applies to any SEP-41 token contract.
+Caps the cumulative amount transferred under the rule's context within a rolling window measured in ledgers. The policy accepts only a call to a function named `transfer` (the third argument is read as the `i128` amount), so it applies to any SEP-41 token contract. It refuses every other function of the rule's contract, and a call that no signer of the rule signed, with 3223 `NotAllowed`, so the rule needs no threshold policy beside it.
 
 ```swift
 public func addSpendingLimit(
@@ -783,7 +760,8 @@ public func addSpendingLimit(
     periodLedgers: UInt32,                  // window in ledgers (~5 s each)
     decimals: Int = 7,                      // token scale; default 7
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -797,7 +775,7 @@ StellarProtocolConstants.ledgersPerDay    // 17_280
 let weekLedgers = UInt32(7 * StellarProtocolConstants.ledgersPerDay)
 ```
 
-Example — limit the account to 1000 XLM per day when calling the native XLM SAC:
+Example — limit transfers authorized through this rule to 1000 XLM per day on the native XLM SAC:
 
 ```swift
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
@@ -834,8 +812,6 @@ _ = try await kit.policyManager.addSpendingLimit(
 // CORRECT: install on a callContract(target-token-SAC) rule
 ```
 
-`addSpendingLimit` converts the decimal amount to an integer base-units string using `decimals` (default 7) and encodes it via `SCValXDR.i128(stringValue:)`. To build the install params by hand instead, construct the `SCValXDR` map shown above — `period_ledgers` as a `U32` and `spending_limit` as an `I128` via `SCValXDR.i128(stringValue:)` (a base-units-denominated decimal-integer string) — and pass it to the generic `addPolicy(installParams:)`.
-
 ### addPolicy — generic
 
 For any custom policy contract, or for install parameters not covered by the three wrappers.
@@ -846,7 +822,8 @@ public func addPolicy(
     policyAddress: String,
     installParams: SCValXDR,               // policy-specific SCVal map
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -905,7 +882,8 @@ public func removePolicy(
     contextRuleId: UInt32,
     policyId: UInt32,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -925,7 +903,8 @@ public func removePolicyByAddress(
     contextRuleId: UInt32,
     policyAddress: String,
     selectedSigners: [OZSelectedSigner] = [],
-    forceMethod: OZSubmissionMethod? = nil
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
 
@@ -995,7 +974,8 @@ _ = try await kit.multiSignerManager.multiSignerExecuteAndSubmit(
 
 - **Any state-changing manager method with a non-empty `selectedSigners`** — signer/policy/context-rule edits routed through the multi-signer pipeline.
 - **`multiSignerTransfer`** — SEP-41 `transfer` on a token contract, authorized by multiple signers.
-- **`multiSignerContractCall`** — arbitrary contract call authorized directly under a `callContract(target)` rule.
+- **`multiSignerContractCall`** — arbitrary contract call authorized directly under a matching context rule, such as a `callContract(target)` rule or a Default rule.
+- **`multiSignerAdminContractCall`**: a call that changes the smart account itself and that no manager method builds, such as `upgrade` or `batch_add_signer`.
 - **`multiSignerExecuteAndSubmit`** — arbitrary contract call routed through the smart account's own `execute(target, target_fn, target_args)` entry point; the target contract sees the smart account as the invoker.
 
 ### OZSelectedSigner
@@ -1017,9 +997,9 @@ public enum OZSelectedSigner: Sendable, Hashable {
 
 The `ed25519` arm is handled end-to-end: the pipeline validates the signing source via `kit.externalSigners.canSignEd25519For(verifierAddress:publicKey:)` and signs via `kit.externalSigners.signEd25519AuthDigest(...)`. It carries no signing material — register the key separately (see [External wallet and custody requirements](#external-wallet-and-custody-requirements)).
 
-Collection semantics: signatures are collected sequentially in the order supplied. Each `passkey` triggers exactly one OS WebAuthn prompt; each `wallet` triggers one external-wallet signing request; each `ed25519` signs through `kit.externalSigners`. Sequential collection enables fail-fast on user cancellation.
+Collection semantics: for each auth entry, every `passkey` signs first, then every `ed25519`, then every `wallet`, each kind in the order supplied. Each `passkey` triggers exactly one OS WebAuthn prompt; each `wallet` triggers one external-wallet signing request; each `ed25519` signs through `kit.externalSigners`. Sequential collection enables fail-fast on user cancellation.
 
-> **keyData non-nil rule.** Routing is by emptiness only: `selectedSigners: []` runs the single-signer path (connected passkey, one prompt); ANY non-empty list routes through the multi-signer pipeline — including a one-element list holding only the connected passkey, which does NOT collapse back to the fast path. In a multi-signer ceremony every `passkey` selector MUST carry non-`nil` `keyData`: the pipeline reconstructs external signers once per call (not per entry), so a `nil`-keyData passkey entry fails at runtime even when the credential is otherwise valid.
+> **keyData non-nil rule.** Manager routing is by emptiness only: on a signer, policy, or context-rule method, `selectedSigners: []` runs the single-signer path: the connected passkey signs, with one authorization prompt per auth entry. ANY non-empty list routes through the multi-signer pipeline. A one-element list holding only the connected passkey does NOT collapse back to the fast path. `multiSignerTransfer`, `multiSignerContractCall`, and `multiSignerExecuteAndSubmit` reject an empty list. In a multi-signer ceremony every `passkey` selector MUST carry non-`nil` `keyData`. The pipeline reconstructs external signers once per call, not per entry. A `nil`-keyData passkey entry therefore fails at runtime even when the credential is otherwise valid.
 
 ```swift
 // Always supply keyData from the on-chain signer record for a multi-signer passkey.
@@ -1033,7 +1013,7 @@ let good = OZSelectedSigner.passkey(
 
 ### Building OZSelectedSigner lists from on-chain rules
 
-Read `OZParsedContextRule.signers` and map each on-chain signer to the matching `OZSelectedSigner` case. Discriminate by concrete type and, for `OZExternalSigner`, by `keyData.count` against the live constants (never hard-code 65/32): `> secp256r1PublicKeySize` (65) is a passkey (keyData is `pubkey || credentialId`); `== ed25519PublicKeySize` (32) is an Ed25519 key. A passkey's `keyData` MUST be passed non-nil; recover its credential id with `OZSmartAccountBuilders.getCredentialIdStringFromSigner` / `getCredentialIdFromSigner` and its `transports` via `kit.credentialManager.getCredential(credentialId:)?.transports`.
+Read `OZParsedContextRule.signers` and map each on-chain signer to the matching `OZSelectedSigner` case. Discriminate by concrete type and, for `OZExternalSigner`, by `keyData.count` against the live constants (never hard-code 65/32): `> secp256r1PublicKeySize` (65) is a passkey (keyData is `pubkey || credentialId`); `== ed25519PublicKeySize` (32) is an Ed25519 key. Recover a passkey's credential id with `OZSmartAccountBuilders.getCredentialIdStringFromSigner` / `getCredentialIdFromSigner` and its `transports` via `kit.credentialManager.getCredential(credentialId:)?.transports`.
 
 ```swift
 let rule = try await kit.contextRuleManager
@@ -1097,7 +1077,7 @@ import stellarsdk
 import Foundation
 
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
-// passkeyKeyData: the passkey's raw public key bytes (Data)
+// passkeyKeyData: the passkey's 65-byte public key followed by its raw credential ID (Data)
 let passkey = OZSelectedSigner.passkey(
     credentialId: kit.credentialId!,
     credentialIdBytes: try Data(base64URLEncoded: kit.credentialId!), // raw bytes of the connected credential
@@ -1116,7 +1096,9 @@ if result.success { print("Multi-sig transfer ok: \(result.hash ?? "n/a")") }
 
 ### multiSignerContractCall
 
-Direct call to an external contract, authorized under a `callContract(target)` rule.
+Direct call to an external contract, authorized under a matching context rule, such as a `callContract(target)` rule or a Default rule.
+
+After simulation, a wallet change in the authorization tree of the smart account throws `SmartAccountValidationException.InvalidInput` (code 7003) before the kit asks any signer. Submit the wallet change itself through [multiSignerAdminContractCall](#multisigneradmincontractcall), so that it is the submitted call and the root of the authorization tree.
 
 ```swift
 public func multiSignerContractCall(
@@ -1155,6 +1137,21 @@ _ = try await kit.multiSignerManager.multiSignerContractCall(
 )
 ```
 
+### multiSignerAdminContractCall
+
+```swift
+public func multiSignerAdminContractCall(
+    target: String,                       // C-address
+    targetFn: String,
+    targetArgs: [SCValXDR] = [],
+    selectedSigners: [OZSelectedSigner],
+    forceMethod: OZSubmissionMethod? = nil,
+    resolveContextRuleIds: OZResolveContextRuleIds? = nil
+) async throws -> OZTransactionResult
+```
+
+Multi-signer form of `adminContractCall`: it signs, on the admin path and under the rules of [adminContractCall](./smart_accounts.md#admincontractcall), a call that changes the smart account itself. `selectedSigners` works as for `multiSignerContractCall`: a non-empty list of every signer that signs.
+
 ### multiSignerExecuteAndSubmit
 
 Routes the call through the smart account's `execute(target, target_fn, target_args)` entry point. The target sees `kit.contractId` as the `require_auth` caller, not the underlying signers. Use it for governance votes, multi-sig swaps, or any operation gated by a multi-signer rule on the smart-account side.
@@ -1169,6 +1166,8 @@ public func multiSignerExecuteAndSubmit(
     resolveContextRuleIds: OZResolveContextRuleIds? = nil
 ) async throws -> OZTransactionResult
 ```
+
+It signs on the admin path. Passing the connected wallet as `target` fails simulation; [executeAndSubmit](./smart_accounts.md#executeandsubmit) gives the reason and the method to use instead.
 
 ```swift
 // kit: an OZSmartAccountKit from OZSmartAccountKit.create(config:) (see setup)
@@ -1187,7 +1186,7 @@ let result = try await kit.multiSignerManager.multiSignerExecuteAndSubmit(
 
 ### submitWithMultipleSigners (low-level)
 
-Shared pipeline behind the three entry points: validates the signer set, simulates to discover auth entries, signs each entry with every supplied signer, re-simulates, and submits. Use it directly only for a host function the higher-level methods do not cover.
+`multiSignerTransfer` and `multiSignerContractCall` share this generic multi-signer path. It validates the signer set, simulates the call, signs the entries of the connected smart account with the selected signers, re-simulates, and submits. Source-account entries pass unchanged; an entry of another address needs a matching wallet signer. It refuses a wallet change (see [adminContractCall](./smart_accounts.md#admincontractcall)). Use it directly only for a host function the higher-level methods do not cover.
 
 ```swift
 public func submitWithMultipleSigners(
@@ -1207,7 +1206,14 @@ public typealias OZResolveContextRuleIds = @Sendable (
 ) async throws -> [UInt32]
 ```
 
-The pipeline picks which rule ids each auth entry should invoke automatically, using `OZContextRuleManager.resolveContextRuleIdsForEntry(...)`. Supply this callback when auto-resolution is ambiguous or to force a specific choice.
+`resolveContextRuleIds` is an optional `OZResolveContextRuleIds` parameter, default `nil`, on `transfer`, `contractCall`, `adminContractCall`, `executeAndSubmit`, `submit`, and the multi-signer methods. Every signer, policy, and context-rule method that submits a transaction takes it too. Provide a callback when automatic resolution cannot choose one rule or to bypass auto-resolution.
+
+Without the callback, automatic resolution picks one rule for each invocation context of an auth entry. On `transfer`, `contractCall`, `adminContractCall`, `executeAndSubmit`, `submit`, and a manager method called without `selectedSigners` or with an empty list, the connected passkey signs. On the multi-signer methods and a manager method called with a non-empty `selectedSigners`, the `selectedSigners` sign.
+
+- It leaves out a rule whose `validUntil` lies before the latest ledger. `listContextRules()` still returns such a rule. A call that names it through the callback fails in the contract with 3002 (`UnvalidatedContext`).
+- When exactly one rule for the context remains, it uses that rule, whatever its signers.
+- With several rules for the context, three steps compare the rules with the signers that sign. The first step looks for a rule whose signers are exactly those signers. The second looks for a rule without policies whose signers are all among them. The first of these two steps that leaves exactly one rule decides. When the second step finds no rule and at least one signer signs, the third takes the one rule with policies whose signers include every signer that signs. Its policies decide on chain whether those signers suffice.
+- A Default rule matches any operation. The first two steps leave out the Default rules when a specific rule qualifies in the same step. A later step can still choose a Default rule.
 
 ```swift
 // Force every auth entry to use rule 2
@@ -1221,7 +1227,25 @@ _ = try await kit.multiSignerManager.multiSignerTransfer(
 )
 ```
 
-When auto-resolution cannot find a unique rule it throws `SmartAccountValidationException.InvalidInput`, typically with one of: no rule matches the context type (add a matching rule or a Default), the selected signers match multiple rules (disambiguate with `resolveContextRuleIds`), or no single rule contains every selected signer (restrict the selection to one rule's signers or pass `resolveContextRuleIds`).
+Rule selection fails in two cases, both with `SmartAccountValidationException.InvalidInput`. The message names the context in the printed form of `OZContextRuleType` (`CustomStringConvertible`): `Default`, `CallContract:<contract address>`, `CreateContract:<WASM hash in lowercase hex>`, or `CreateContractExternalRef:<owner>:<tag>`.
+
+When no rule for the context remains, add an unexpired rule for the context or an unexpired Default rule. Automatic resolution reads only the rules whose id is less than `maxContextRuleScanId` of the kit configuration. Raise that value or pass the rule's id through `resolveContextRuleIds` to use a rule with a larger id.
+
+```text
+Invalid input for contextRuleIds: No context rule matches <context>. Add a rule for this context type or a Default rule.
+```
+
+When rules for the context were left out as expired, the message ends with one more sentence:
+
+```text
+Automatic resolution left out the rules that expired before ledger <ledger>: <ids>.
+```
+
+When several rules remain and no step leaves exactly one, pass the id of the intended unexpired rule through `resolveContextRuleIds`.
+
+```text
+Invalid input for contextRuleIds: Unable to resolve a unique context rule for <context>. Pass the rule IDs through resolveContextRuleIds. Matched <n> rules: <ids>.
+```
 
 ### External wallet and custody requirements
 
@@ -1229,7 +1253,7 @@ When auto-resolution cannot find a unique rule it throws `SmartAccountValidation
 
 | Signer | In-memory (runtime) | Adapter (kit construction) |
 |--------|---------------------|----------------------------|
-| Wallet (`G…`) | `await kit.externalSigners.addFromSecret(secretKey: "S...")` | `config.externalWallet: OZExternalWalletAdapter` |
+| Wallet (`G…`) | `try await kit.externalSigners.addFromSecret(secretKey: "S...")` | `config.externalWallet: OZExternalWalletAdapter` |
 | Ed25519 | `try await kit.externalSigners.addEd25519FromRawKey(secretKeyBytes:verifierAddress:)` (synchronous on the actor, call with `await`; returns the 32-byte public key) | `config.externalEd25519Adapter: OZExternalEd25519SignerAdapter` |
 
 ```swift
@@ -1250,8 +1274,6 @@ let edSigner = OZSelectedSigner.ed25519(verifierAddress: ed25519Verifier, public
 A wallet adapter (`config.externalWallet`) receives the Base64-encoded `HashIDPreimage` XDR (envelope type follows the entry's credential arm: `SorobanAuthorization` for legacy `ADDRESS`, `SorobanAuthorizationWithAddress` for protocol-27 `ADDRESS_V2`), SHA-256-hashes it, Ed25519-signs it, and returns the 64-byte signature; the SDK assembles the signed auth entry.
 
 Which arm those delegated entries carry is governed by `config.useUpgradedAuthForWalletSigners` (default `true`, producing `ADDRESS_V2` entries whose signed preimage carries the wallet address). Set it to `false` when the wallet software behind the adapter cannot sign the address-bound `SorobanAuthorizationWithAddress` preimage type — the entries then carry the legacy `ADDRESS` arm with its non-address-bound preimage. This flag controls only the delegated external-wallet entries; the separate `config.useUpgradedAuth` governs the kit's internal simulations and the `fundWallet` source-account conversion, and changing one never changes the other path.
-
-If a passkey signer cancels its biometric prompt, the call fails fast (`WebAuthnException.Cancelled`); remaining signers are not prompted.
 
 ---
 
@@ -1280,7 +1302,7 @@ guard backupResult.success else {
 
 **Preconditions.** The [backup rule](#backup-rule-for-recovery) holds a backup `OZDelegatedSigner(G-address)`, and the user still controls the corresponding Stellar account (in-memory secret or `config.externalWallet`). The original passkey is gone. The contract id is known from out-of-band storage. The old credential id is retrievable so the old passkey can be removed.
 
-**Flow.** Register a fresh passkey on the new device, direct-connect to the known contract, add the new passkey on-chain authorized by the backup signer, then remove the old passkey.
+**Flow.** Register a fresh passkey on the new device, connect to the known contract with `connectToContract`, add the new passkey on-chain authorized by the backup signer, then remove the old passkey.
 
 ```swift
 import stellarsdk
@@ -1305,26 +1327,20 @@ guard let provider = kit.config.webauthnProvider else {
 let reg = try await provider.register(challenge: challenge, userId: userId, userName: "Recovery Device")
 let newCredBytes = reg.credentialId
 
-// 2. Direct-connect using the known (credentialId, contractId) pair. Verify
-//    knownContractId against independent channels (deterministic derivation +
-//    indexer) BEFORE this step — a fake contractId adds the fresh passkey to an
-//    attacker's contract.
-let connected = try await kit.walletOperations.connectWallet(
-    options: OZConnectWalletOptions(
-        credentialId: reg.credentialId.base64URLEncodedString(),
-        contractId: knownContractId
-    )
-)
-guard case .connected? = connected else {   // connectWallet returns OZConnectWalletResult?
-    throw SmartAccountWalletException.notFound(identifier: knownContractId)
-}
+// 2. Connect to the known contract by address. connectWallet with the fresh
+//    credential ID and knownContractId throws ProvenanceUnverified
+//    (.notDerivedAddress) before any request: the new passkey has no stored
+//    credential and the contract is not derived from it. Verify knownContractId
+//    against independent channels (deterministic derivation + indexer) BEFORE
+//    this step: a fake contractId adds the fresh passkey to an attacker's contract.
+_ = try await kit.walletOperations.connectToContract(contractId: knownContractId)
 
 // 3. The backup signer (delegated G-address held by the user's external wallet).
 let backup = OZSelectedSigner.wallet(accountId: "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D")
 
-// 4. Add the new passkey on-chain, authorized by the backup signer. The
-//    non-empty selectedSigners is load-bearing: with [] the kit would try to
-//    sign with the (non-existent) new passkey and fail simulation.
+// 4. Add the new passkey on-chain, authorized by the backup signer. A
+//    connection from connectToContract holds no passkey, so selectedSigners
+//    must name the signers; with [] the call throws.
 let addResult = try await kit.signerManager.addPasskey(
     contextRuleId: 0,
     publicKey: reg.publicKey,
@@ -1354,6 +1370,8 @@ if let oldIdx = rule.signers.firstIndex(where: { signer in
 // CORRECT: pass selectedSigners: [backup] so the multi-signer pipeline routes
 //   auth to the backup signer through kit.externalSigners.
 ```
+
+The wallet stays on this path: no credential on this device records it as approved and `confirmPasskeySigner` refuses a `connectToContract` connection, so the new passkey signs through `connectToContract` with `OZSelectedSigner.passkey`.
 
 A raw-Ed25519 backup added via `addEd25519` uses the external-signer pipeline and is expressed as `OZSelectedSigner.ed25519(...)`, not `.wallet(...)`. To use the wallet path shown above, register the backup as a delegated `G-address`.
 
@@ -1461,7 +1479,7 @@ case .failure(let error):
 
 ## Contract Error Codes
 
-When the smart-account contract rejects a call, the on-chain error code is surfaced inside `SmartAccountTransactionException.SimulationFailed` (simulation) or `SmartAccountTransactionException.SubmissionFailed` (submit/poll). Look for `Error(Contract, #<code>)` in the message.
+When the smart-account contract rejects a call, the simulation throws `SmartAccountTransactionException.SimulationFailed`; decode it as in [Debugging failed `__check_auth`](#debugging-failed-__check_auth-via-contract-error-codes). A transaction that fails on chain returns `success == false`.
 
 > These on-chain codes overlap numerically with `SmartAccountErrorCode` but are a different channel — check the exception type first (see [Debugging failed `__check_auth`](#debugging-failed-__check_auth-via-contract-error-codes)).
 
@@ -1518,7 +1536,7 @@ When the smart-account contract rejects a call, the on-chain error code is surfa
 | 3224 | HistoryCapacityExceeded | Transfer history exceeds the per-account/rule cap |
 | 3225 | AlreadyInstalled | Policy already installed on this rule |
 | 3226 | LessThanZero | `transfer` amount argument is negative |
-| 3227 | OnlyCallContractAllowed | Policy installed on a Default or `createContract` rule; only `callContract` rules are supported |
+| 3227 | OnlyCallContractAllowed | Policy installed on a Default, `createContract`, or `createContractExternalRef` rule; only `callContract` rules are supported |
 
 ### Handling pattern
 
