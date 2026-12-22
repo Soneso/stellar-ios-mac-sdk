@@ -23,7 +23,7 @@ import AuthenticationServices
 ///
 /// The host application must declare an `Associated Domains` entitlement
 /// (`webcredentials:<rpId>`) and publish a matching AASA file.
-/// See `docs/smart-accounts/webauthn-ios.md` for setup details.
+/// See `docs/smart-accounts/webauthn-apple.md` for setup details.
 ///
 /// Example:
 /// ```swift
@@ -52,12 +52,13 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
     /// entitlement entry in the host application.
     public let rpId: String
 
-    /// Human-readable Relying Party name displayed during passkey prompts.
+    /// Human-readable Relying Party name. Apple's passkey requests take only the relying
+    /// party ID; `rpName` is not sent.
     public let rpName: String
 
     /// Operation timeout in milliseconds. Applied to both `register` and
-    /// `authenticate`; when exceeded, the call throws
-    /// `WebAuthnException.RegistrationFailed` or
+    /// `authenticate`; when exceeded, the provider dismisses the passkey sheet
+    /// and the call throws `WebAuthnException.RegistrationFailed` or
     /// `WebAuthnException.AuthenticationFailed` respectively.
     public let timeout: Int64
 
@@ -71,27 +72,35 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
     /// remain `nil`.
     ///
     /// The provider holds a strong reference; assign before invoking `register`
-    /// or `authenticate`. This property is not guarded by `delegateLock`, so
-    /// mutating it concurrently with an in-flight call is undefined behavior.
+    /// or `authenticate`. This property is not synchronized, so mutating it
+    /// concurrently with an in-flight call is undefined behavior.
     public var presentationContextProvider: ASAuthorizationControllerPresentationContextProviding?
 
     // ========================================================================
     // Internal State
     // ========================================================================
 
-    /// Strong reference to the active authorization delegate.
-    ///
-    /// `ASAuthorizationController` retains its delegate weakly, so the
-    /// provider must hold the delegate alive for the duration of the
-    /// in-flight request. Cleared in both the success and error paths to
-    /// avoid leaks. Mutation is serialized via `delegateLock`.
-    private var activeDelegate: AuthorizationDelegate?
+    /// Creates the controller for a request on the main queue. Unit tests
+    /// replace it with a controller that records `performRequests()` and
+    /// `cancel()` and shows no UI.
+    internal var makeAuthorizationController: @MainActor (ASAuthorizationRequest) -> ASAuthorizationController = {
+        ASAuthorizationController(authorizationRequests: [$0])
+    }
 
-    /// Lock guarding mutation of `activeDelegate`. The provider itself is
-    /// `@unchecked Sendable`; concurrent calls into `register` /
-    /// `authenticate` from different actors would otherwise race on the
-    /// stored property.
-    private let delegateLock = NSLock()
+    /// Arms the timeout of a request: calls `fire` after the given number of
+    /// milliseconds unless the returned task is cancelled first. Unit tests
+    /// replace it to fire the timeout themselves.
+    internal var armTimeout: @Sendable (Int64, @escaping @Sendable () -> Void) -> Task<Void, Never> = { milliseconds, fire in
+        Task.detached {
+            // `Task.sleep` throws when the request ends first and stops the watchdog.
+            do {
+                try await Task.sleep(nanoseconds: UInt64(milliseconds) * 1_000_000)
+            } catch {
+                return
+            }
+            fire()
+        }
+    }
 
     // ========================================================================
     // Initialization
@@ -101,8 +110,8 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
     ///
     /// - Parameters:
     ///   - rpId: WebAuthn Relying Party identifier. Must be non-blank.
-    ///   - rpName: Human-readable RP name shown during passkey prompts. Must
-    ///     be non-blank.
+    ///   - rpName: Human-readable RP name. Must be non-blank. Apple's passkey requests
+    ///     take only the relying party ID; `rpName` is not sent.
     ///   - timeout: Operation timeout in milliseconds. Must be strictly
     ///     positive. Defaults to `defaultTimeoutMs` (60000).
     /// - Throws: `SmartAccountConfigurationException.InvalidConfig` when any input fails
@@ -283,9 +292,10 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
     /// The controller is created and `performRequests()` is dispatched on the
     /// main queue — `ASAuthorizationController` rejects requests issued from
     /// background threads with ASAuthorizationError code 1004
-    /// ("Told not to present authorization sheet"). The active delegate is
-    /// retained via `activeDelegate` so the controller's weak reference does
-    /// not deallocate it mid-flight.
+    /// ("Told not to present authorization sheet"). The first of the delegate
+    /// callback, the timeout and the cancellation of the caller's task ends
+    /// the request; the timeout and the cancellation dismiss a presented
+    /// passkey sheet.
     ///
     /// - Parameters:
     ///   - request: The authorization request to perform.
@@ -294,75 +304,51 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
     ///     `WebAuthnException` subclass when mapping errors.
     /// - Returns: The successful `ASAuthorization` result.
     /// - Throws: A `WebAuthnException` subclass selected from the underlying
-    ///   `NSError` code, or a timeout-flavoured failure when the configured
-    ///   `timeout` elapses before any callback fires.
+    ///   `NSError` code, a timeout-flavoured failure when the configured
+    ///   `timeout` elapses before any callback fires, or `CancellationError`
+    ///   when the caller's task is cancelled.
     private func performAuthorizationRequest(
         request: ASAuthorizationRequest,
         isRegistration: Bool
     ) async throws -> ASAuthorization {
-        // Coordinate the delegate callbacks and the timeout through a single
-        // `AuthorizationContinuationHolder` so whichever event arrives first
-        // completes the request and any later event is dropped.
-        let holder = AuthorizationContinuationHolder()
+        let state = AuthorizationRequestState()
         let timeoutMs = self.timeout
+        let providerRef = self
 
-        let outcome = await withCheckedContinuation { (continuation: CheckedContinuation<AuthorizationOutcome, Never>) in
-            holder.set(continuation: continuation)
+        let outcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<AuthorizationOutcome, Never>) in
+                state.install(continuation)
 
-            // Arm the timeout watchdog. The holder ignores any second resume
-            // attempt, so the watchdog firing after a real callback is safe.
-            let watchdog = Task.detached { [weak holder] in
-                let nanos = UInt64(timeoutMs) * 1_000_000
-                // why: handle cancellation explicitly. `Task.sleep` throws
-                // `CancellationError` on cancel; bailing out on cancellation
-                // keeps the watchdog from racing the winning callback path
-                // when the holder cancels the task on completion.
-                do {
-                    try await Task.sleep(nanoseconds: nanos)
-                } catch {
-                    return
-                }
-                if Task.isCancelled { return }
-                holder?.complete(with: .timeout)
-            }
-            holder.setWatchdog(watchdog)
+                state.setWatchdog(providerRef.armTimeout(timeoutMs) { [weak state] in
+                    state?.terminate(with: .timeout)
+                })
 
-            // why: `AuthorizationDelegate` is `@MainActor` because
-            // `ASAuthorizationControllerDelegate` is itself main-actor
-            // isolated on Swift 6. Constructing both the delegate and the
-            // controller on the main thread matches Apple's threading
-            // contract for `ASAuthorizationController` and ensures the system
-            // delivers callbacks on the same actor.
-            let providerRef = self
-            DispatchQueue.main.async {
-                // why: the watchdog may have completed the holder before the
-                // main queue drained this work item. Skip activating the
-                // controller in that case so a late-arriving delegate setup
-                // does not overwrite the cleared `activeDelegate` slot.
-                if holder.isCompleted {
-                    providerRef.clearActiveDelegate()
-                    return
-                }
+                // why: `AuthorizationDelegate` is `@MainActor` because
+                // `ASAuthorizationControllerDelegate` is itself main-actor
+                // isolated on Swift 6. Constructing both the delegate and the
+                // controller on the main thread matches Apple's threading
+                // contract for `ASAuthorizationController` and ensures the system
+                // delivers callbacks on the same actor.
+                DispatchQueue.main.async {
+                    // The timeout or the caller's cancellation may have ended
+                    // the request before this block ran; no sheet is shown then.
+                    if state.isFinished { return }
 
-                let delegate = AuthorizationDelegate(
-                    onSuccess: { authorization in
-                        providerRef.clearActiveDelegate()
-                        holder.complete(with: .success(authorization))
-                    },
-                    onError: { error in
-                        providerRef.clearActiveDelegate()
-                        holder.complete(with: .failure(error))
+                    let delegate = AuthorizationDelegate(
+                        onSuccess: { state.complete(with: .success($0)) },
+                        onError: { state.complete(with: .failure($0)) }
+                    )
+                    let controller = providerRef.makeAuthorizationController(request)
+                    controller.delegate = delegate
+                    if let presentation = providerRef.presentationContextProvider {
+                        controller.presentationContextProvider = presentation
                     }
-                )
-                providerRef.setActiveDelegate(delegate)
-
-                let controller = ASAuthorizationController(authorizationRequests: [request])
-                controller.delegate = delegate
-                if let presentation = providerRef.presentationContextProvider {
-                    controller.presentationContextProvider = presentation
+                    state.attach(controller, delegate)
+                    controller.performRequests()
                 }
-                controller.performRequests()
             }
+        } onCancel: {
+            state.terminate(with: .cancelled)
         }
 
         switch outcome {
@@ -370,8 +356,9 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
             return authorization
         case .failure(let error):
             throw mapAuthorizationError(error, isRegistration: isRegistration)
+        case .cancelled:
+            throw CancellationError()
         case .timeout:
-            clearActiveDelegate()
             let message = "WebAuthn operation timed out after \(timeoutMs)ms"
             if isRegistration {
                 throw WebAuthnException.registrationFailed(reason: message)
@@ -379,28 +366,6 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
                 throw WebAuthnException.authenticationFailed(reason: message)
             }
         }
-    }
-
-    /// Sets `activeDelegate` under `delegateLock`.
-    private func setActiveDelegate(_ delegate: AuthorizationDelegate) {
-        delegateLock.lock()
-        activeDelegate = delegate
-        delegateLock.unlock()
-    }
-
-    /// Clears `activeDelegate` under `delegateLock`. Safe to call repeatedly.
-    private func clearActiveDelegate() {
-        delegateLock.lock()
-        activeDelegate = nil
-        delegateLock.unlock()
-    }
-
-    /// Returns the current `activeDelegate` reference under `delegateLock`.
-    /// Test-only accessor; production code does not need to read this.
-    internal func currentActiveDelegate() -> AuthorizationDelegate? {
-        delegateLock.lock()
-        defer { delegateLock.unlock() }
-        return activeDelegate
     }
 
     // ========================================================================
@@ -456,78 +421,108 @@ public final class AppleWebAuthnProvider: NSObject, WebAuthnProvider, @unchecked
 // AuthorizationOutcome
 // ============================================================================
 
-/// Internal sum type capturing one of the three terminal states of a
+/// Internal sum type capturing one of the four terminal states of a
 /// performed authorization request: a successful authorization, a delegate
-/// error, or a timeout.
+/// error, the cancellation of the caller's task, or a timeout.
 @available(iOS 16.0, macOS 13.0, *)
 private enum AuthorizationOutcome: @unchecked Sendable {
     case success(ASAuthorization)
     case failure(Error)
+    case cancelled
     case timeout
 }
 
 // ============================================================================
-// AuthorizationContinuationHolder
+// AuthorizationRequestState
 // ============================================================================
 
-/// Coordinates the single-resume contract for the authorization continuation.
+/// The state of one authorization request: its continuation, the outcome that
+/// ends it, the timeout watchdog, and the presented controller with its
+/// delegate.
 ///
-/// Both the `ASAuthorizationController` delegate callbacks and the timeout
-/// watchdog can attempt to resume the continuation; only the first attempt
-/// must take effect. The holder uses an internal lock to enforce that
-/// invariant atomically and to cancel the timeout watchdog when a real
-/// callback wins.
+/// The first event to claim the outcome ends the request; later events are
+/// ignored. The outcome and the continuation are guarded by `lock`. The
+/// controller and the delegate are read and written on the main queue only,
+/// so the presentation of a request and its dismissal run in order there.
+/// The delegate's callbacks hold the state, and the state holds the delegate
+/// until the request ends, because `ASAuthorizationController` retains its
+/// delegate weakly.
 @available(iOS 16.0, macOS 13.0, *)
-private final class AuthorizationContinuationHolder: @unchecked Sendable {
+private final class AuthorizationRequestState: @unchecked Sendable {
 
     private let lock = NSLock()
     private var continuation: CheckedContinuation<AuthorizationOutcome, Never>?
+    private var outcome: AuthorizationOutcome?
     private var watchdog: Task<Void, Never>?
-    private var completed: Bool = false
+    private var controller: ASAuthorizationController?
+    private var delegate: AuthorizationDelegate?
 
-    func set(continuation: CheckedContinuation<AuthorizationOutcome, Never>) {
-        lock.lock()
-        self.continuation = continuation
-        lock.unlock()
+    var isFinished: Bool {
+        lock.withLock { outcome != nil }
     }
 
-    func setWatchdog(_ task: Task<Void, Never>) {
-        lock.lock()
-        self.watchdog = task
-        lock.unlock()
-    }
-
-    /// Returns whether the holder has already been completed (delegate
-    /// callback or timeout). Used by the main-queue setup closure to skip
-    /// activating the controller when the watchdog has already won — without
-    /// this guard the controller would set `activeDelegate` after the
-    /// timeout path already cleared it.
-    var isCompleted: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return completed
-    }
-
-    func complete(with outcome: AuthorizationOutcome) {
-        lock.lock()
-        // LCOV_EXCL_START
-        if completed {
-            lock.unlock()
-            return
+    /// Installs the continuation, or resumes it at once when the caller's
+    /// cancellation ended the request before it was installed.
+    func install(_ continuation: CheckedContinuation<AuthorizationOutcome, Never>) {
+        let claimed: AuthorizationOutcome? = lock.withLock {
+            if outcome == nil { self.continuation = continuation }
+            return outcome
         }
-        // LCOV_EXCL_STOP
-        completed = true
-        let pending = continuation
-        continuation = nil
-        let pendingWatchdog = watchdog
-        watchdog = nil
-        lock.unlock()
+        if let claimed { continuation.resume(returning: claimed) }
+    }
 
-        // Cancel the watchdog when a delegate callback wins so the timer does
-        // not outlive the request. Cancellation is a no-op when the watchdog
-        // itself is the caller.
+    /// Keeps the watchdog until the request ends, or stops it at once when the
+    /// request has already ended.
+    func setWatchdog(_ task: Task<Void, Never>) {
+        let finished: Bool = lock.withLock {
+            if outcome == nil { watchdog = task }
+            return outcome != nil
+        }
+        if finished { task.cancel() }
+    }
+
+    @MainActor
+    func attach(_ controller: ASAuthorizationController, _ delegate: AuthorizationDelegate) {
+        self.controller = controller
+        self.delegate = delegate
+    }
+
+    /// Ends the request from the timeout or the caller's cancellation and
+    /// dismisses a presented passkey sheet on the main queue.
+    func terminate(with outcome: AuthorizationOutcome) {
+        guard claim(outcome) else { return }
+        DispatchQueue.main.async { self.finish(dismissingSheet: true) }
+    }
+
+    /// Ends the request from a delegate callback.
+    @MainActor
+    func complete(with outcome: AuthorizationOutcome) {
+        guard claim(outcome) else { return }
+        finish(dismissingSheet: false)
+    }
+
+    private func claim(_ outcome: AuthorizationOutcome) -> Bool {
+        lock.withLock {
+            guard self.outcome == nil else { return false }
+            self.outcome = outcome
+            return true
+        }
+    }
+
+    @MainActor
+    private func finish(dismissingSheet: Bool) {
+        // why: `cancel()` reports the cancellation to the delegate, possibly
+        // before it returns; the outcome is already claimed, so the request
+        // ignores that callback.
+        if dismissingSheet { controller?.cancel() }
+        controller = nil
+        delegate = nil
+        let (pending, pendingWatchdog, result) = lock.withLock {
+            defer { continuation = nil; watchdog = nil }
+            return (continuation, watchdog, outcome)
+        }
         pendingWatchdog?.cancel()
-        pending?.resume(returning: outcome)
+        if let pending, let result { pending.resume(returning: result) }
     }
 }
 
@@ -538,14 +533,12 @@ private final class AuthorizationContinuationHolder: @unchecked Sendable {
 /// Internal `ASAuthorizationControllerDelegate` adapter that forwards
 /// completion callbacks into Swift closures.
 ///
-/// `ASAuthorizationController` retains its delegate weakly so the surrounding
-/// provider must hold the delegate alive for the duration of the request.
-/// The provider stores instances of this class in `activeDelegate` and clears
-/// the reference once either callback fires.
+/// `ASAuthorizationController` retains its delegate weakly, so the request's
+/// `AuthorizationRequestState` holds the delegate until the request ends.
 // why: `ASAuthorizationControllerDelegate` inherits `@MainActor` isolation on
 // Swift 6 toolchains, so the class is annotated `@MainActor` to keep its
-// delegate-method conformance compatible; the surrounding async code uses
-// `MainActor.run` to instantiate it from main-actor isolation.
+// delegate-method conformance compatible; the provider instantiates it on the
+// main queue.
 @available(iOS 16.0, macOS 13.0, *)
 @MainActor
 internal final class AuthorizationDelegate: NSObject, ASAuthorizationControllerDelegate {
@@ -573,6 +566,6 @@ internal final class AuthorizationDelegate: NSObject, ASAuthorizationControllerD
         controller: ASAuthorizationController,
         didCompleteWithError error: Error
     ) {
-        onError(error) // LCOV_EXCL_LINE
+        onError(error)
     }
 }

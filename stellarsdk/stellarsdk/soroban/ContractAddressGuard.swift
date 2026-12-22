@@ -37,9 +37,10 @@ internal enum ContractAddressGuard {
     }
 
     /// The kind of address `strKey` is, with its article as refusal texts name it, e.g.
-    /// "a muxed contract (W...)"; nil for a contract (C...) strkey and for any other string.
-    private static func kindName(ofStrKey strKey: String) -> String? {
+    /// "a muxed contract (W...)"; nil for any other string.
+    internal static func kindName(ofStrKey strKey: String) -> String? {
         if strKey.isValidEd25519PublicKey() { return "an account (G...)" }
+        if strKey.isValidContractId() { return "a contract (C...)" }
         if strKey.isValidMed25519PublicKey() { return "a muxed account (M...)" }
         if strKey.isValidMuxedContractId() { return "a muxed contract (W...)" }
         if strKey.isValidClaimableBalanceId() { return "a claimable balance (B...)" }

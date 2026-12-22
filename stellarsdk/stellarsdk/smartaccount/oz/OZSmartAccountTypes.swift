@@ -71,7 +71,7 @@ public struct OZDelegatedSigner: OZSmartAccountSigner, Equatable, Hashable {
     public init(address: String) throws {
         if !address.isValidEd25519PublicKey() && !address.isValidContractId() {
             throw SmartAccountValidationException.invalidAddress(
-                address: "Address must be a valid Stellar address (G... or C...), got: \(address)"
+                address: "Address must be a valid Stellar address (G... or C...), got: \(SecretSeedRedaction.keyPositionText(address))"
             )
         }
         self.address = address
@@ -157,7 +157,7 @@ public struct OZExternalSigner: OZSmartAccountSigner, Equatable, Hashable {
         // directly without going through those paths.
         if !verifierAddress.isValidContractId() {
             throw SmartAccountValidationException.invalidAddress(
-                address: "Verifier address must be a valid contract address (C...), got: \(verifierAddress)"
+                address: "Verifier address must be a valid contract address (C...), got: \(SecretSeedRedaction.keyPositionText(verifierAddress))"
             )
         }
         if keyData.isEmpty {
@@ -282,8 +282,11 @@ public struct OZExternalSigner: OZSmartAccountSigner, Equatable, Hashable {
 /// Determines how a Smart Account transaction is submitted to the network.
 ///
 /// By default, the SDK submits via the relayer when one is configured and falls back to
-/// direct RPC submission otherwise. Pass an explicit `OZSubmissionMethod` to a transaction
-/// method's `forceMethod` parameter to override this default for a single call.
+/// direct RPC submission otherwise. Wallet funding through `fundWallet` and `autoFund` uses
+/// the RPC unless `forceMethod` is `.relayer`, also when a relayer is configured, because the
+/// relayer sponsors only calls from smart account wallets. Pass an explicit
+/// `OZSubmissionMethod` to a transaction method's `forceMethod` parameter to override this
+/// default for a single call.
 ///
 /// Example:
 /// ```swift

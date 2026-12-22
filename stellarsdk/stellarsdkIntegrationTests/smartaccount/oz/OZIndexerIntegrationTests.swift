@@ -23,6 +23,7 @@ final class OZIndexerIntegrationTests: XCTestCase {
     func testDefaultIndexerIsHealthy() async throws {
         let client = try makeClient()
         defer { client.close() }
+        try await requireTestnetIndexer()
         let healthy = await client.isHealthy()
         XCTAssertTrue(healthy, "the default testnet indexer must report healthy")
     }
@@ -30,6 +31,7 @@ final class OZIndexerIntegrationTests: XCTestCase {
     func testStatsReturnsLiveData() async throws {
         let client = try makeClient()
         defer { client.close() }
+        try await requireTestnetIndexer()
         let stats = try await client.getStats().stats
         XCTAssertGreaterThan(
             stats.totalEvents, 0,
@@ -44,6 +46,7 @@ final class OZIndexerIntegrationTests: XCTestCase {
     func testLookupByUnknownCredentialIdReturnsWellFormedEmptyResult() async throws {
         let client = try makeClient()
         defer { client.close() }
+        try await requireTestnetIndexer()
         // The client takes a base64url credential ID and queries the API by its hex form,
         // which the response echoes.
         let credentialBytes = randomBytes(count: 16)
@@ -56,11 +59,15 @@ final class OZIndexerIntegrationTests: XCTestCase {
         )
         XCTAssertEqual(0, response.count)
         XCTAssertTrue(response.contracts.isEmpty)
+        // The client accepts only a schema-2 answer.
+        XCTAssertEqual(2, response.schema)
+        XCTAssertGreaterThanOrEqual(response.indexedThroughLedger, 1)
     }
 
     func testLookupByUnknownAddressReturnsWellFormedEmptyResult() async throws {
         let client = try makeClient()
         defer { client.close() }
+        try await requireTestnetIndexer()
         let address = try KeyPair.generateRandomKeyPair().accountId
         let response = try await client.lookupByAddress(address: address)
         XCTAssertEqual(
@@ -74,6 +81,7 @@ final class OZIndexerIntegrationTests: XCTestCase {
     func testGetContractUnknownContractThrowsTyped() async throws {
         let client = try makeClient()
         defer { client.close() }
+        try await requireTestnetIndexer()
         // A fresh keypair's raw 32-byte public key encodes to a contract strkey that is
         // valid by construction and cannot collide with an indexed contract.
         let contractId = try Data(KeyPair.generateRandomKeyPair().publicKey.bytes).encodeContractId()

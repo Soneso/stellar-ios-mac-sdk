@@ -53,6 +53,17 @@ final class MockSorobanServerScript: @unchecked Sendable {
     private var sendDefault: [String: Any]?
     private var getTransactionResults: [[String: Any]] = []
     private var getTransactionDefault: [String: Any]?
+    private struct ConfirmingSubmissionConfig {
+        let ledger: Int
+        let network: Network
+        let reportedHashTransform: ((String) -> String)?
+        let confirmEnvelopeTransform: ((String) throws -> String)?
+        let confirmError: [String: Any]?
+    }
+
+    private var confirmingSubmission: ConfirmingSubmissionConfig?
+    private var _lastSubmittedEnvelopeXdr: String?
+    private var _lastSubmittedHash: String?
     private var getLatestLedgerResult: [String: Any]?
     private var getLedgerEntriesResult: [String: Any]?
     /// FIFO queue consulted before `getLedgerEntriesResult` for sequenced
@@ -111,6 +122,10 @@ final class MockSorobanServerScript: @unchecked Sendable {
     var getLedgerEntriesCalls: [Data] {
         scriptLock.lock(); defer { scriptLock.unlock() }
         return _getLedgerEntriesCalls
+    }
+    var lastSubmittedHash: String? {
+        scriptLock.lock(); defer { scriptLock.unlock() }
+        return _lastSubmittedHash
     }
 
     // MARK: - Script API
@@ -188,6 +203,58 @@ final class MockSorobanServerScript: @unchecked Sendable {
     func enqueueSendResponse(_ payload: [String: Any]) {
         scriptLock.lock(); defer { scriptLock.unlock() }
         sendResults.append(payload)
+    }
+
+    /// Configures `sendTransaction` to reply with the hash of the submitted
+    /// envelope on `network` and `getTransaction` to reply `SUCCESS` with that
+    /// envelope and `ledger` (when no queued response or `getTransactionDefault`
+    /// takes precedence).
+    func enableConfirmingSubmission(
+        ledger: Int = 4242,
+        network: Network = .testnet,
+        reportedHashTransform: ((String) -> String)? = nil,
+        confirmEnvelopeTransform: ((String) throws -> String)? = nil,
+        confirmError: [String: Any]? = nil
+    ) {
+        scriptLock.lock(); defer { scriptLock.unlock() }
+        confirmingSubmission = ConfirmingSubmissionConfig(
+            ledger: ledger,
+            network: network,
+            reportedHashTransform: reportedHashTransform,
+            confirmEnvelopeTransform: confirmEnvelopeTransform,
+            confirmError: confirmError
+        )
+    }
+
+    /// Computes the lower-case hex transaction hash of a Base64-encoded
+    /// transaction envelope on `network`, hashing each envelope variant
+    /// directly (including the outer transaction for a fee bump).
+    static func envelopeHashHex(envelopeXdr: String, network: Network = .testnet) throws -> String {
+        let envelope = try TransactionEnvelopeXDR(xdr: envelopeXdr)
+        let hashData: Data
+        switch envelope {
+        case .v0(let v0Envelope):
+            hashData = try v0Envelope.tx.hash(network: network)
+        case .v1(let v1Envelope):
+            hashData = try v1Envelope.tx.hash(network: network)
+        case .feeBump(let feeBumpEnvelope):
+            hashData = try feeBumpEnvelope.tx.hash(network: network)
+        }
+        return hashData.base16EncodedString()
+    }
+
+    /// The hash of the envelope in the first `sendTransaction` request, nil without one.
+    func sentEnvelopeHash(network: Network = .testnet) throws -> String? {
+        return try sendCalls.first.flatMap(Self.transactionEnvelopeXdr(fromSendBody:))
+            .map { try Self.envelopeHashHex(envelopeXdr: $0, network: network) }
+    }
+
+    private static func transactionEnvelopeXdr(fromSendBody body: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let params = json["params"] as? [String: Any] else {
+            return nil
+        }
+        return params["transaction"] as? String
     }
 
     /// Enqueues a `getTransaction` response. Multiple entries are consumed in
@@ -297,6 +364,17 @@ final class MockSorobanServerScript: @unchecked Sendable {
         if !sendResults.isEmpty {
             return sendResults.removeFirst()
         }
+        if let config = confirmingSubmission,
+           let envelopeXdr = Self.transactionEnvelopeXdr(fromSendBody: requestBody),
+           let hash = try? Self.envelopeHashHex(envelopeXdr: envelopeXdr, network: config.network) {
+            _lastSubmittedEnvelopeXdr = envelopeXdr
+            _lastSubmittedHash = hash
+            let reportedHash = config.reportedHashTransform?(hash) ?? hash
+            return OZPipelineFixtures.validSendTransactionResponse(
+                status: SendTransactionResponse.STATUS_PENDING,
+                hash: reportedHash
+            )
+        }
         return sendDefault
     }
 
@@ -306,7 +384,31 @@ final class MockSorobanServerScript: @unchecked Sendable {
         if !getTransactionResults.isEmpty {
             return getTransactionResults.removeFirst()
         }
-        return getTransactionDefault
+        if let defaultPayload = getTransactionDefault {
+            return defaultPayload
+        }
+        if let config = confirmingSubmission,
+           let submittedEnvelope = _lastSubmittedEnvelopeXdr {
+            let envelopeXdr: String
+            if let transform = config.confirmEnvelopeTransform {
+                guard let transformed = try? transform(submittedEnvelope) else {
+                    return nil
+                }
+                envelopeXdr = transformed
+            } else {
+                envelopeXdr = submittedEnvelope
+            }
+            var payload = OZPipelineFixtures.validGetTransactionResponse(
+                status: GetTransactionResponse.STATUS_SUCCESS,
+                ledger: config.ledger,
+                envelopeXdr: envelopeXdr
+            )
+            if let errorPayload = config.confirmError {
+                payload["error"] = errorPayload
+            }
+            return payload
+        }
+        return nil
     }
 
     /// Configures the default `getTransaction` response returned after the
@@ -451,7 +553,7 @@ enum MockSorobanServer {
         MockSorobanServerScript.current = nil
     }
 
-    private static func extractBody(from request: URLRequest) -> Data? {
+    static func extractBody(from request: URLRequest) -> Data? {
         if let body = request.httpBody { return body }
         guard let stream = request.httpBodyStream else { return nil }
         stream.open()
@@ -482,7 +584,7 @@ enum MockSorobanServer {
         return params[key] as? String
     }
 
-    private static func makeHttpResponse(url: URL?) -> HTTPURLResponse {
+    static func makeHttpResponse(url: URL?) -> HTTPURLResponse {
         return HTTPURLResponse(
             url: url ?? URL(string: "https://mock-rpc.invalid")!,
             statusCode: 200,

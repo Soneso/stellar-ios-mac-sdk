@@ -474,6 +474,49 @@ final class OZSmartAccountEventsTests: XCTestCase {
         )
     }
 
+    /// Registers a listener that emits each `walletDisconnected` event one more
+    /// time from its body, the first time it runs.
+    private func registerReemittingListener(on emitter: OZSmartAccountEventEmitter) {
+        let reemitted = AtomicBool()
+        emitter.on(.walletDisconnected) { [unowned emitter] event in
+            guard !reemitted.get() else { return }
+            reemitted.set(true)
+            emitter.emit(event)
+        }
+    }
+
+    func testOnce_nestedEmitFromEarlierListener_runsListenerOnce() {
+        let emitter = OZSmartAccountEventEmitter()
+        let callCount = Counter()
+        registerReemittingListener(on: emitter)
+        emitter.once(.walletDisconnected) { _ in callCount.increment() }
+
+        emitter.emit(.walletDisconnected(contractId: "C1"))
+
+        XCTAssertEqual(callCount.value, 1,
+            "once listener must run one time when an earlier listener emits the event again")
+    }
+
+    func testOnce_nestedEmitFromEarlierListener_throwingListenerRunsOnce() {
+        let emitter = OZSmartAccountEventEmitter()
+        let callCount = Counter()
+        let errorCount = Counter()
+        emitter.setErrorHandler { _, _ in errorCount.increment() }
+        registerReemittingListener(on: emitter)
+        let countBeforeOnce = emitter.listenerCount(eventType: "WalletDisconnected")
+        emitter.once(.walletDisconnected) { _ in
+            callCount.increment()
+            throw TestEventError(message: "Boom")
+        }
+
+        emitter.emit(.walletDisconnected(contractId: "C1"))
+
+        XCTAssertEqual(callCount.value, 1, "throwing once listener must run one time")
+        XCTAssertEqual(errorCount.value, 1, "error handler must receive one error")
+        XCTAssertEqual(emitter.listenerCount(eventType: "WalletDisconnected"), countBeforeOnce,
+            "throwing once listener must be removed")
+    }
+
     func testErrorHandler_failingTypedListenerDoesNotAffectGlobalListener() {
         let emitter = OZSmartAccountEventEmitter()
         let globalCalled = AtomicBool()

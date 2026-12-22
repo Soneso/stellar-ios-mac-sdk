@@ -139,7 +139,7 @@ public final actor OZUserDefaultsStorageAdapter: OZStorageAdapter {
             throw error
         } catch {
             throw SmartAccountStorageException.ReadFailed(
-                message: "Storage read failed for contract: \(contractId)",
+                message: "Storage read failed for contract: \(SecretSeedRedaction.keyPositionText(contractId))",
                 cause: error
             )
         }
@@ -210,21 +210,11 @@ public final actor OZUserDefaultsStorageAdapter: OZStorageAdapter {
     }
 
     public func clear() async throws {
-        do {
-            let index = try readIndex()
-            for id in index.ids {
-                defaults.removeObject(forKey: OZStorageKeys.credentialKeyPrefix + id)
-            }
-            defaults.removeObject(forKey: OZStorageKeys.credentialIndexKey)
-            defaults.removeObject(forKey: OZStorageKeys.sessionKey)
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.WriteFailed(
-                message: "Storage write failed for key: clear all",
-                cause: error
-            )
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(OZStorageKeys.credentialKeyPrefix) {
+            defaults.removeObject(forKey: key)
         }
+        defaults.removeObject(forKey: OZStorageKeys.credentialIndexKey)
+        defaults.removeObject(forKey: OZStorageKeys.sessionKey)
     }
 
     // ========================================================================
@@ -248,21 +238,11 @@ public final actor OZUserDefaultsStorageAdapter: OZStorageAdapter {
 
     public func getSession() async throws -> OZStoredSession? {
         do {
-            guard let jsonString = defaults.string(forKey: OZStorageKeys.sessionKey) else {
+            guard let jsonString = try readString(forKey: OZStorageKeys.sessionKey) else {
                 return nil
             }
             let serializable = try decodeFromString(SerializableSession.self, jsonString)
-            let session = serializable.toStoredSession()
-
-            // why: an expired session is treated as if no session exists; it is
-            // also dropped from storage on read so a subsequent read does not
-            // need to re-evaluate expiry against the same stale entry. Callers
-            // receive the simple "valid session OR nil" contract.
-            if session.isExpired {
-                defaults.removeObject(forKey: OZStorageKeys.sessionKey)
-                return nil
-            }
-            return session
+            return serializable.toStoredSession()
         } catch let error as SmartAccountStorageException {
             throw error
         } catch {
@@ -286,7 +266,7 @@ public final actor OZUserDefaultsStorageAdapter: OZStorageAdapter {
     /// serialized context.
     private func readCredential(_ credentialId: String) throws -> OZStoredCredential? {
         let key = OZStorageKeys.credentialKeyPrefix + credentialId
-        guard let jsonString = defaults.string(forKey: key) else {
+        guard let jsonString = try readString(forKey: key) else {
             return nil
         }
         let serializable = try decodeFromString(SerializableCredential.self, jsonString)
@@ -296,10 +276,26 @@ public final actor OZUserDefaultsStorageAdapter: OZStorageAdapter {
     /// Reads the credential ID index, returning an empty index when absent.
     /// Must be called from within the actor's serialized context.
     private func readIndex() throws -> CredentialIndex {
-        guard let jsonString = defaults.string(forKey: OZStorageKeys.credentialIndexKey) else {
+        guard let jsonString = try readString(forKey: OZStorageKeys.credentialIndexKey) else {
             return CredentialIndex(ids: [])
         }
         return try decodeFromString(CredentialIndex.self, jsonString)
+    }
+
+    /// Reads the string stored under `key`, or `nil` when the key holds nothing.
+    ///
+    /// - Throws: `SmartAccountStorageException.ReadFailed` when the key holds a value that is
+    ///   not a string.
+    private func readString(forKey key: String) throws -> String? {
+        guard let value = defaults.object(forKey: key) else {
+            return nil
+        }
+        guard let string = value as? String else {
+            throw SmartAccountStorageException.ReadFailed(
+                message: "Stored value for key '\(key)' is not a string"
+            )
+        }
+        return string
     }
 
     /// Persists the credential ID index. Must be called from within the actor's

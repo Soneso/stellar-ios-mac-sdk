@@ -10,6 +10,69 @@ import XCTest
 
 final class OZTransactionOperationsTests: XCTestCase {
 
+    func test_submit_cancelledLastUsedUpdate_stopsBeforeWriteOrSubmission() async throws {
+        try await assertCancelledLastUsedUpdate(multipleSigners: false)
+    }
+
+
+    func test_submit_cancelledDuringRuleResolution_doesNotPrompt() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        let fixture = try OZCancellationKitFixture()
+        let hostFunction = try await fixture.prepareSigning(script: script)
+        await assertThrowsCancellationError {
+            try await fixture.kit.transactionOperations.submit(hostFunction: hostFunction, auth: [],
+                resolveContextRuleIds: { _, _ in cancelCurrentTask(); return [0] })
+        }
+        XCTAssertTrue(fixture.provider.authenticateCalls.isEmpty)
+        await fixture.kit.close()
+    }
+
+
+    func test_submit_activeStorageCancellation_remainsBestEffort() async throws {
+        try await assertActiveLastUsedCancellationIsBestEffort(multipleSigners: false)
+    }
+
+    func test_cancellationBoundary_table() async throws {
+        URLProtocol.registerClass(MockURLProtocol.self)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return .success((response, Data()))
+        }
+        let fixture = try OZCancellationFixture()
+        let kit = fixture.kit
+        let target = OZCancellationFixture.target
+        let account = OZCancellationFixture.account
+        let hostFunction = HostFunctionXDR.invokeContract(InvokeContractArgsXDR(contractAddress: try SCAddressXDR(contractId: target), functionName: "noop", args: []))
+        let manager = OZTransactionOperations(kit: kit)
+        await assertCancelledCalls([
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("transfer", { _ = try await manager.transfer(tokenContract: target, recipient: account, amount: "1") }),
+            ("fetchTokenDecimals", { _ = try await manager.fetchTokenDecimals(tokenContract: target) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("contractCall", { _ = try await manager.contractCall(target: target, targetFn: "noop") }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("adminContractCall", { _ = try await manager.adminContractCall(target: target, targetFn: "noop") }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("executeAndSubmit", { _ = try await manager.executeAndSubmit(target: target, targetFn: "noop") }),
+            ("submit", { _ = try await manager.submit(hostFunction: hostFunction, auth: []) }),
+            ("fundWallet", { cancelCurrentTask(); _ = try await manager.fundWallet(nativeTokenContract: target) })
+        ])
+        await assertCancelledCalls([
+            ("transfer validation", { _ = try await manager.transfer(tokenContract: target, recipient: "invalid", amount: "1") })
+        ], onEntry: true)
+        try await fixture.assertNoWrites()
+        // Entry checks must win over the disconnected-kit error.
+        kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("contractCall disconnected", { _ = try await manager.contractCall(target: target, targetFn: "noop") }),
+            ("adminContractCall disconnected", { _ = try await manager.adminContractCall(target: target, targetFn: "noop") }),
+            ("executeAndSubmit disconnected", { _ = try await manager.executeAndSubmit(target: target, targetFn: "noop") })
+        ], onEntry: true)
+    }
+
     // MARK: - Fixtures
 
     private let validContractAddress =
@@ -25,7 +88,7 @@ final class OZTransactionOperationsTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "https://soroban-testnet.stellar.org",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validContractAddress
         )
     }
@@ -363,6 +426,41 @@ final class OZTransactionOperationsTests: XCTestCase {
         } catch is SmartAccountValidationException.InvalidInput {
             // expected
         }
+    }
+
+    func test_contractCallAndExecuteAndSubmit_functionNameOver32Bytes_throwsBeforeAnyRequest() async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        let fixture = try OZCancellationKitFixture()
+        fixture.kit.setConnectedState(credentialId: "Y3JlZA", contractId: OZCancellationFixture.contract)
+        script.setGetAccountResponse(accountId: fixture.deployer.accountId, sequence: 1)
+        let operations = fixture.kit.transactionOperations
+        let target = OZCancellationFixture.target
+        let calls: [(String, (String) async throws -> Void)] = [
+            ("contractCall", { _ = try await operations.contractCall(target: target, targetFn: $0) }),
+            ("executeAndSubmit", { _ = try await operations.executeAndSubmit(target: target, targetFn: $0) })
+        ]
+        for (name, call) in calls {
+            let requests = LockedBox(0)
+            MockURLProtocol.requestInspector = { _ in requests.modify { $0 += 1 } }
+            do {
+                try await call(String(repeating: "a", count: 33))
+                XCTFail("\(name): expected SmartAccountValidationException.InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertEqual(error.message, "Invalid input for targetFn: Function name cannot exceed 32 UTF-8 bytes, got: 33", name)
+            }
+            XCTAssertEqual(requests.get(), 0, name)
+            // A 32-byte name passes the check and reaches the simulation.
+            script.enqueueSimulateError("simulation reached")
+            do {
+                try await call(String(repeating: "a", count: 32))
+                XCTFail("\(name): expected SmartAccountTransactionException.SimulationFailed")
+            } catch let error as SmartAccountTransactionException.SimulationFailed {
+                XCTAssertTrue(error.message.contains("simulation reached"), "\(name): \(error.message)")
+            }
+        }
+        await fixture.kit.close()
     }
 
     func test_contractCall_validInputs_passesValidation() async throws {

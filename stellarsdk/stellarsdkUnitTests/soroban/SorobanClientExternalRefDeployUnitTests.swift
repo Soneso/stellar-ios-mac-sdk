@@ -46,7 +46,7 @@ final class SorobanClientExternalRefDeployUnitTests: XCTestCase {
         mockContractId = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
         ownerContractIdHex = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
         executableTag = "token-v1"
-        keyPair = try! KeyPair.generateRandomKeyPair()
+        keyPair = KeyPair(seed: try! Seed(bytes: [UInt8](repeating: 1, count: 32)))
         wasmHashBytes = Data(repeating: 3, count: 32)
         fixedSalt = WrappedData32(Data(repeating: 0x11, count: 32))
         requestLog = RequestLog()
@@ -75,18 +75,61 @@ final class SorobanClientExternalRefDeployUnitTests: XCTestCase {
         return try! ownerContractIdHex.encodeContractIdHex()
     }
 
-    private func tagKeyB64(tag: Data? = nil) -> String {
-        let key = LedgerKeyXDR.contractData(LedgerKeyContractDataXDR(
+    private func accountKey() -> LedgerKeyXDR {
+        return .account(LedgerKeyAccountXDR(accountID: keyPair.publicKey))
+    }
+
+    private func tagKey(tag: Data? = nil) -> LedgerKeyXDR {
+        return .contractData(LedgerKeyContractDataXDR(
             contract: ownerAddress(),
             key: SCValXDR.executableTag(tag ?? Data(executableTag.utf8)),
             durability: .persistent))
-        return key.xdrEncoded!
     }
 
-    private func codeKeyB64() -> String {
-        let key = LedgerKeyXDR.contractCode(LedgerKeyContractCodeXDR(
+    private func tagKeyB64(tag: Data? = nil) -> String {
+        return tagKey(tag: tag).xdrEncoded!
+    }
+
+    private func codeKey() -> LedgerKeyXDR {
+        return .contractCode(LedgerKeyContractCodeXDR(
             hash: WrappedData32(wasmHashBytes)))
-        return key.xdrEncoded!
+    }
+
+    private func instanceKey() -> LedgerKeyXDR {
+        return .contractData(LedgerKeyContractDataXDR(
+            contract: try! SCAddressXDR(contractId: mockContractId),
+            key: SCValXDR.ledgerKeyContractInstance,
+            durability: .persistent))
+    }
+
+    /// Compares two decoded ledger keys by their fields for the key shapes the
+    /// deploy flow requests. Tag and instance keys are both CONTRACT_DATA, so
+    /// matching compares the decoded key fields rather than the entry type
+    /// alone.
+    private static func ledgerKeysEqual(_ lhs: LedgerKeyXDR, _ rhs: LedgerKeyXDR) -> Bool {
+        switch (lhs, rhs) {
+        case (.account(let a), .account(let b)):
+            return a.accountID.bytes == b.accountID.bytes
+        case (.contractCode(let a), .contractCode(let b)):
+            return a.hash.wrapped == b.hash.wrapped
+        case (.contractData(let a), .contractData(let b)):
+            guard a.durability == b.durability,
+                  case .contract(let contractA) = a.contract,
+                  case .contract(let contractB) = b.contract,
+                  contractA.wrapped == contractB.wrapped else {
+                return false
+            }
+            switch (a.key, b.key) {
+            case (.executableTag(let tagA), .executableTag(let tagB)):
+                return tagA == tagB
+            case (.ledgerKeyContractInstance, .ledgerKeyContractInstance):
+                return true
+            default:
+                return false
+            }
+        default:
+            return false
+        }
     }
 
     private func tagEntry(tag: Data? = nil) -> LedgerEntryDataXDR {
@@ -138,10 +181,13 @@ final class SorobanClientExternalRefDeployUnitTests: XCTestCase {
     /// a non-nil [code] is served as the wasm code instead of the token
     /// contract. When [firstCodeMissing] is true, the first code read gets no
     /// entry and the contract instance read gets the deployed instance.
+    /// Malformed or unexpected JSON-RPC requests fail the test.
     private func setupDeployFlowMock(tagEntryExists: Bool = true, tag: Data? = nil, simulateBody: String? = nil, code: Data? = nil, firstCodeMissing: Bool = false) {
         let log = requestLog
-        let tagKey = tagKeyB64(tag: tag)
-        let codeKey = codeKeyB64()
+        let expectedTagKey = tagKey(tag: tag)
+        let expectedCodeKey = codeKey()
+        let expectedInstanceKey = instanceKey()
+        let expectedAccountKey = accountKey()
         let servedCode = code ?? tokenWasm!
         let mock = RequestMock(
             host: "soroban-testnet.stellar.org",
@@ -154,23 +200,24 @@ final class SorobanClientExternalRefDeployUnitTests: XCTestCase {
                 body = stream.readfully()
             }
             guard let bodyData = body,
-                  let rawBody = String(data: bodyData, encoding: .utf8) else {
+                  let json = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any],
+                  let method = json["method"] as? String else {
+                XCTFail("Malformed JSON-RPC request: expected a JSON object with a string method")
                 return nil
             }
-            // JSON serialization escapes "/" in the base64 keys as "\/".
-            let bodyString = rawBody.replacingOccurrences(of: "\\/", with: "/")
             mock.statusCode = 200
-            if bodyString.contains("simulateTransaction") {
+            switch method {
+            case "simulateTransaction":
                 log.entries.append("simulate")
                 return simulateBody ?? self.simulateResponseJson()
-            }
-            if bodyString.contains("sendTransaction") {
-                log.entries.append("send")
-                if let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any],
-                   let params = json["params"] as? [String: Any],
-                   let envelope = params["transaction"] as? String {
-                    log.envelopes.append(envelope)
+            case "sendTransaction":
+                guard let params = json["params"] as? [String: Any],
+                      let envelope = params["transaction"] as? String else {
+                    XCTFail("Malformed sendTransaction request: missing params.transaction")
+                    return nil
                 }
+                log.entries.append("send")
+                log.envelopes.append(envelope)
                 return """
                 {
                     "jsonrpc": "2.0",
@@ -183,38 +230,59 @@ final class SorobanClientExternalRefDeployUnitTests: XCTestCase {
                     }
                 }
                 """
-            }
-            if bodyString.contains("getTransaction") {
+            case "getTransaction":
                 log.entries.append("getTx")
                 return self.deploySuccessResponseJson()
-            }
-            if bodyString.contains("getLedgerEntries") {
-                if bodyString.contains(tagKey) {
+            case "getLedgerEntries":
+                // Require a single base64 key, decode it as LedgerKeyXDR and
+                // match the decoded key against the expected tag, code,
+                // instance or account key. Tag and instance entries are both
+                // CONTRACT_DATA, so matching compares decoded fields rather
+                // than the key type or raw request substrings.
+                guard let params = json["params"] as? [String: Any],
+                      let keys = params["keys"] as? [String] else {
+                    XCTFail("Malformed getLedgerEntries request: missing params.keys string array")
+                    return nil
+                }
+                guard keys.count == 1, let keyB64 = keys.first else {
+                    XCTFail("Expected a single key in getLedgerEntries, got \(keys.count)")
+                    return nil
+                }
+                let ledgerKey: LedgerKeyXDR
+                do {
+                    ledgerKey = try LedgerKeyXDR(fromBase64: keyB64)
+                } catch {
+                    XCTFail("Failed to decode LedgerKeyXDR from getLedgerEntries key '\(keyB64)': \(error)")
+                    return nil
+                }
+                if Self.ledgerKeysEqual(ledgerKey, expectedTagKey) {
                     log.entries.append("tag")
                     guard tagEntryExists else {
                         return self.emptyEntriesJson()
                     }
                     return self.ledgerEntryResponseJson(entryData: self.tagEntry(tag: tag))
                 }
-                // The code answer requires the exact CONTRACT_CODE key of the
-                // resolved wasm hash, so a preload from any other value gets
-                // no entry. CONTRACT_DATA keys encode with discriminant 6
-                // ("AAAABg"); anything else is the account fetch.
-                if bodyString.contains(codeKey) {
+                if Self.ledgerKeysEqual(ledgerKey, expectedCodeKey) {
                     let firstRead = !log.entries.contains("code")
                     log.entries.append("code")
                     if firstCodeMissing && firstRead { return self.emptyEntriesJson() }
                     return self.ledgerEntryResponseJson(entryData: self.contractCodeEntry(code: servedCode))
                 }
-                if bodyString.contains("AAAABg") {
+                if Self.ledgerKeysEqual(ledgerKey, expectedInstanceKey) {
                     log.entries.append("contractData")
                     guard firstCodeMissing else { return self.emptyEntriesJson() }
                     return self.ledgerEntryResponseJson(entryData: self.contractInstanceEntry())
                 }
-                log.entries.append("account")
-                return self.ledgerEntryResponseJson(entryData: self.accountEntry())
+                if Self.ledgerKeysEqual(ledgerKey, expectedAccountKey) {
+                    log.entries.append("account")
+                    return self.ledgerEntryResponseJson(entryData: self.accountEntry())
+                }
+                XCTFail("Unexpected getLedgerEntries ledger key: \(ledgerKey) (base64: \(keyB64))")
+                return nil
+            default:
+                XCTFail("Unexpected JSON-RPC method: \(method)")
+                return nil
             }
-            return nil
         }
         ServerMock.add(mock: mock)
     }
@@ -343,60 +411,86 @@ final class SorobanClientExternalRefDeployUnitTests: XCTestCase {
 
     /// The host function of the invoke host function operation in the
     /// submitted envelope.
-    private func submittedHostFunction() throws -> HostFunctionXDR? {
-        XCTAssertEqual(requestLog.envelopes.count, 1)
+    private func submittedHostFunction(
+        file: StaticString = #filePath, line: UInt = #line) throws -> HostFunctionXDR? {
+        XCTAssertEqual(requestLog.envelopes.count, 1, file: file, line: line)
         guard let envelopeB64 = requestLog.envelopes.first else {
             return nil
         }
         let envelope = try TransactionEnvelopeXDR(xdr: envelopeB64)
         guard case .v1(let env) = envelope,
               case .invokeHostFunctionOp(let invokeOp) = env.tx.operations.first?.body else {
-            XCTFail("expected a v1 envelope with an invoke host function operation")
+            XCTFail("expected a v1 envelope with an invoke host function operation",
+                    file: file, line: line)
             return nil
         }
         return invokeOp.hostFunction
     }
 
-    // MARK: - deployFromExternalRef
-
-    func testDeployResolvesAndPinsTheEnvelope() async throws {
+    /// Runs the external-ref deploy flow with a pinned constructor argument and
+    /// salt, asserting the returned client, request order and submitted
+    /// envelope.
+    private func assertDeployResolvesAndPinsTheEnvelope(
+        file: StaticString = #filePath, line: UInt = #line) async throws {
         setupDeployFlowMock()
 
         let client = try await SorobanClient.deployFromExternalRef(
             deployRequest: deployRequest(constructorArgs: [SCValXDR.u32(7)], salt: fixedSalt))
 
-        XCTAssertEqual(client.contractId, mockContractId)
-        XCTAssertTrue(client.methodNames.contains("transfer"))
+        XCTAssertEqual(client.contractId, mockContractId, file: file, line: line)
+        XCTAssertTrue(client.methodNames.contains("transfer"), file: file, line: line)
         // The reference resolves and the spec loads before submission; the
         // contract instance is never read.
-        XCTAssertFalse(requestLog.entries.contains("contractData"))
+        XCTAssertFalse(requestLog.entries.contains("contractData"), file: file, line: line)
         guard let tagIndex = requestLog.entries.firstIndex(of: "tag"),
               let codeIndex = requestLog.entries.firstIndex(of: "code"),
               let sendIndex = requestLog.entries.firstIndex(of: "send") else {
-            XCTFail("Expected tag, code and send requests, got: \(requestLog.entries)")
+            XCTFail("Expected tag, code and send requests, got: \(requestLog.entries)",
+                    file: file, line: line)
             return
         }
-        XCTAssertLessThan(tagIndex, codeIndex)
-        XCTAssertLessThan(codeIndex, sendIndex)
+        XCTAssertLessThan(tagIndex, codeIndex, file: file, line: line)
+        XCTAssertLessThan(codeIndex, sendIndex, file: file, line: line)
 
-        guard let hostFunction = try submittedHostFunction(),
+        guard let hostFunction = try submittedHostFunction(file: file, line: line),
               case .createContractV2(let createArgs) = hostFunction else {
-            XCTFail("expected a createContractV2 host function")
+            XCTFail("expected a createContractV2 host function", file: file, line: line)
             return
         }
         guard case .externalRef(let ref) = createArgs.executable else {
-            XCTFail("expected an external ref executable")
+            XCTFail("expected an external ref executable", file: file, line: line)
             return
         }
-        XCTAssertEqual(ref.executableOwner.contractId, ownerContractIdHex)
-        XCTAssertEqual(ref.tag, Data(executableTag.utf8))
+        XCTAssertEqual(ref.executableOwner.contractId, ownerContractIdHex, file: file, line: line)
+        XCTAssertEqual(ref.tag, Data(executableTag.utf8), file: file, line: line)
         guard case .fromAddress(let preimage) = createArgs.contractIDPreimage else {
-            XCTFail("expected a fromAddress preimage")
+            XCTFail("expected a fromAddress preimage", file: file, line: line)
             return
         }
-        XCTAssertEqual(preimage.salt.wrapped, fixedSalt.wrapped)
-        XCTAssertEqual(createArgs.constructorArgs.count, 1)
-        XCTAssertEqual(createArgs.constructorArgs.first?.u32, 7)
+        XCTAssertEqual(preimage.salt.wrapped, fixedSalt.wrapped, file: file, line: line)
+        XCTAssertEqual(createArgs.constructorArgs.count, 1, file: file, line: line)
+        XCTAssertEqual(createArgs.constructorArgs.first?.u32, 7, file: file, line: line)
+    }
+
+    // MARK: - deployFromExternalRef
+
+    func testDeployResolvesAndPinsTheEnvelope() async throws {
+        try await assertDeployResolvesAndPinsTheEnvelope()
+    }
+
+    func testDeployResolvesWhenAccountLedgerKeyContainsAAAABg() async throws {
+        // The public key starts with 0x60, so the eight zero header bytes of
+        // the account ledger key place "AAAABg" (the CONTRACT_DATA discriminant
+        // prefix) at base64 offset 6. Matching decoded keys keeps the account
+        // lookup routed to the account entry.
+        keyPair = KeyPair(seed: try Seed(bytes: [UInt8](repeating: 0xd8, count: 32)))
+        XCTAssertEqual(keyPair.publicKey.bytes.first, 0x60)
+        let accountKeyBase64 = try XCTUnwrap(accountKey().xdrEncoded)
+        XCTAssertTrue(accountKeyBase64.contains("AAAABg"),
+                      "expected account ledger key base64 to contain AAAABg, got \(accountKeyBase64)")
+
+        try await assertDeployResolvesAndPinsTheEnvelope()
+        XCTAssertTrue(requestLog.entries.contains("account"))
     }
 
     func testDeployWithoutConstructorArgsUsesCreateContractV2WithEmptyVector() async throws {
@@ -519,11 +613,10 @@ final class SorobanClientExternalRefDeployUnitTests: XCTestCase {
             deployRequest: deployRequest(salt: fixedSalt, tag: binaryTag))
 
         XCTAssertEqual(client.contractId, mockContractId)
-        // The mock serves the resolution only for the exact base64 ledger key
-        // built from the binary tag; any other CONTRACT_DATA key is logged as
-        // "contractData" and answered empty, which would fail the deploy. The
-        // "tag" entry therefore pins that the resolution request carried the
-        // executable-tag key of the exact bytes.
+        // The mock serves the resolution only for the decoded ledger key built
+        // from the exact binary tag bytes; a different executable-tag key fails the test.
+        // The "tag" entry therefore pins that the resolution request carried
+        // the executable-tag key of the exact bytes.
         XCTAssertTrue(requestLog.entries.contains("tag"), "resolution did not carry the binary-tag ledger key: \(requestLog.entries)")
 
         guard let hostFunction = try submittedHostFunction(),

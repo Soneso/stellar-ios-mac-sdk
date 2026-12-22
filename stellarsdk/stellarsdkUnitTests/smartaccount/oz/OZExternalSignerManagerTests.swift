@@ -10,6 +10,34 @@ import XCTest
 
 final class OZExternalSignerManagerTests: XCTestCase {
 
+    func test_cancellationBoundary_table() async throws {
+        let wallet = FakeExternalWalletAdapter()
+        wallet.onOperation = { cancelCurrentTask() }
+        let ed25519 = FakeEd25519SignerAdapter(canSign: true)
+        ed25519.onSign = { cancelCurrentTask() }
+        let manager = OZExternalSignerManager(networkPassphrase: Network.testnet.passphrase,
+                                               walletAdapter: wallet, ed25519Adapter: ed25519)
+        let keypair = try newKeypair()
+        let secret = try XCTUnwrap(keypair.secretSeed)
+        let account = keypair.accountId
+        wallet.preset(wallet: OZConnectedWallet(address: account, walletId: "cancel", walletName: "cancel"))
+        let contract = OZCancellationFixture.contract
+        await assertCancelledCalls([
+            ("addFromSecret", { cancelCurrentTask(); _ = try await manager.addFromSecret(secretKey: secret) }),
+            ("addEd25519FromRawKey", { cancelCurrentTask(); _ = try await manager.addEd25519FromRawKey(secretKeyBytes: Data(repeating: 1, count: 32), verifierAddress: contract) }),
+            ("signAuthEntry", { _ = try await manager.signAuthEntry(address: account, authEntry: "AA==") }),
+            ("signEd25519AuthDigest", { _ = try await manager.signEd25519AuthDigest(verifierAddress: contract, publicKey: Data(repeating: 1, count: 32), authDigest: Data(repeating: 2, count: 32)) }),
+            ("remove", { try await manager.remove(address: account) }),
+            ("removeAll", { try await manager.removeAll() })
+        ])
+        let signers = await manager.getAll()
+        XCTAssertTrue(signers.isEmpty)
+        XCTAssertEqual(wallet.signAuthCallCount, 1)
+        XCTAssertEqual(wallet.disconnectByAddressCalls, [account])
+        XCTAssertEqual(wallet.disconnectCallCount, 1)
+    }
+
+
     // ========================================================================
     // Constants
     // ========================================================================
@@ -337,6 +365,35 @@ final class OZExternalSignerManagerTests: XCTestCase {
             XCTAssertEqual(error.code, .signerNotFound)
             XCTAssertTrue(error.message.contains(validAddress3))
         }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        let adapterError = SmartAccountTransactionException.signingFailed(reason: "adapter refused")
+        let ed25519 = OZExternalSignerManager(networkPassphrase: testNetworkPassphrase,
+            ed25519Adapter: ThrowingEd25519SignerAdapter(error: adapterError))
+        let wallet = FakeExternalWalletAdapter()
+        wallet.preset(wallet: OZConnectedWallet(address: seed, walletId: "test", walletName: "test"))
+        let walletManager = makeManager(walletAdapter: wallet)
+        let sites: [(String, SmartAccountException.Type, () async throws -> Void)] = [
+            ("missing", SmartAccountSignerException.NotFound.self, { _ = try await manager.signAuthEntry(address: seed, authEntry: "AA==") }),
+            ("invalid verifier", SmartAccountValidationException.InvalidInput.self, { _ = try await manager.addEd25519FromRawKey(secretKeyBytes: Data(count: 32), verifierAddress: seed) }),
+            ("missing ed25519", SmartAccountValidationException.InvalidInput.self, { _ = try await manager.signEd25519AuthDigest(verifierAddress: seed, publicKey: Data(count: 32), authDigest: Data(count: 32)) }),
+            ("ed25519 adapter", SmartAccountTransactionException.SigningFailed.self, { _ = try await ed25519.signEd25519AuthDigest(verifierAddress: seed, publicKey: Data(count: 32), authDigest: Data(count: 32)) }),
+            ("wallet adapter", SmartAccountTransactionException.SigningFailed.self, { wallet.signAuthError = adapterError; _ = try await walletManager.signAuthEntry(address: seed, authEntry: "AA==") }),
+            ("signature", SmartAccountTransactionException.SigningFailed.self, { wallet.signAuthError = nil; wallet.nextSignAuthResult = OZSignAuthEntryResult(signedAuthEntry: "!", signerAddress: seed); _ = try await walletManager.signAuthEntry(address: seed, authEntry: "AA==") }),
+            ("wallet address", SmartAccountTransactionException.SigningFailed.self, { wallet.nextSignAuthResult = OZSignAuthEntryResult(signedAuthEntry: "AA==", signerAddress: seed); _ = try await walletManager.signAuthEntry(address: seed, authEntry: "AA==") })
+        ]
+        for (site, expectedType, call) in sites {
+            do {
+                try await call()
+                XCTFail("Expected failure at \(site)")
+            } catch let error as SmartAccountException {
+                XCTAssertTrue(type(of: error) == expectedType, site)
+                XCTAssertFalse(error.message.contains(seed), site)
+                XCTAssertTrue(error.message.contains("a secret seed (S...)"), site)
+            } catch {
+                XCTFail("Unexpected error type at \(site)")
+            }
+        }
     }
 
     func test_signAuthEntry_keypairFirst_walletNotConsulted() async throws {
@@ -633,6 +690,99 @@ final class OZExternalSignerManagerTests: XCTestCase {
                        "removeAll() must clear the wallet signer")
         XCTAssertFalse(canSignEd25519After,
                        "removeAll() must clear the Ed25519 signer from ed25519Signers")
+    }
+
+    private struct CancelledCallOutcome: Sendable {
+        let cancelledOnEntry: Bool
+        let error: Error?
+    }
+
+    private func runInAlreadyCancelledChild(
+        _ operation: @escaping @Sendable () async throws -> Void
+    ) async -> CancelledCallOutcome {
+        await withTaskGroup(of: CancelledCallOutcome.self, returning: CancelledCallOutcome.self) { group in
+            group.cancelAll()
+            group.addTask {
+                let cancelledOnEntry = Task.isCancelled
+                do {
+                    try await operation()
+                    return CancelledCallOutcome(cancelledOnEntry: cancelledOnEntry, error: nil)
+                } catch {
+                    return CancelledCallOutcome(cancelledOnEntry: cancelledOnEntry, error: error)
+                }
+            }
+            return await group.next() ?? CancelledCallOutcome(cancelledOnEntry: false, error: nil)
+        }
+    }
+
+    func test_remove_whenCallerAlreadyCancelled_clearsKeypairAndReportsCancellation() async throws {
+        let manager = makeManager()
+        let kp = try newKeypair()
+        let secret = try XCTUnwrap(kp.secretSeed)
+        let address = try await manager.addFromSecret(secretKey: secret)
+
+        let canSignBefore = await manager.canSignFor(address: address)
+        XCTAssertTrue(canSignBefore)
+
+        let outcome = await runInAlreadyCancelledChild {
+            try await manager.remove(address: address)
+        }
+
+        XCTAssertTrue(outcome.cancelledOnEntry, "child task must already be cancelled when remove(address:) starts")
+        XCTAssertTrue(
+            outcome.error is CancellationError,
+            "cancelled remove(address:) must report CancellationError, got: \(String(describing: outcome.error))"
+        )
+        XCTAssertFalse(Task.isCancelled, "parent task must remain active")
+
+        let canSignAfter = await manager.canSignFor(address: address)
+        let allAfter = await manager.getAll()
+        let hasSignersAfter = await manager.hasSigners()
+        XCTAssertFalse(canSignAfter, "remove(address:) must clear keypair signing material when cancelled")
+        XCTAssertTrue(allAfter.isEmpty, "getAll() must be empty after cancelled remove(address:)")
+        XCTAssertFalse(hasSignersAfter, "hasSigners() must be false after cancelled remove(address:)")
+    }
+
+    func test_removeAll_whenCallerAlreadyCancelled_clearsKeypairAndEd25519AndReportsCancellation() async throws {
+        let manager = makeManager()
+        let kp = try newKeypair()
+        let secret = try XCTUnwrap(kp.secretSeed)
+        let address = try await manager.addFromSecret(secretKey: secret)
+        let publicKey = try await manager.addEd25519FromRawKey(
+            secretKeyBytes: ed25519SecretBytes,
+            verifierAddress: ed25519VerifierAlpha
+        )
+
+        let canSignBefore = await manager.canSignFor(address: address)
+        let canSignEd25519Before = await manager.canSignEd25519For(
+            verifierAddress: ed25519VerifierAlpha,
+            publicKey: publicKey
+        )
+        XCTAssertTrue(canSignBefore)
+        XCTAssertTrue(canSignEd25519Before)
+
+        let outcome = await runInAlreadyCancelledChild {
+            try await manager.removeAll()
+        }
+
+        XCTAssertTrue(outcome.cancelledOnEntry, "child task must already be cancelled when removeAll() starts")
+        XCTAssertTrue(
+            outcome.error is CancellationError,
+            "cancelled removeAll() must report CancellationError, got: \(String(describing: outcome.error))"
+        )
+        XCTAssertFalse(Task.isCancelled, "parent task must remain active")
+
+        let canSignAfter = await manager.canSignFor(address: address)
+        let allAfter = await manager.getAll()
+        let hasSignersAfter = await manager.hasSigners()
+        let canSignEd25519After = await manager.canSignEd25519For(
+            verifierAddress: ed25519VerifierAlpha,
+            publicKey: publicKey
+        )
+        XCTAssertFalse(canSignAfter, "removeAll() must clear keypair signing material when cancelled")
+        XCTAssertTrue(allAfter.isEmpty, "getAll() must be empty after cancelled removeAll()")
+        XCTAssertFalse(hasSignersAfter, "hasSigners() must be false after cancelled removeAll()")
+        XCTAssertFalse(canSignEd25519After, "removeAll() must clear Ed25519 signing material when cancelled")
     }
 
     // ========================================================================
@@ -1212,6 +1362,48 @@ final class OZExternalSignerManagerTests: XCTestCase {
         }
     }
 
+    /// A digest of other than 32 bytes is refused before the adapter is asked.
+    func test_signEd25519AuthDigest_digestNot32Bytes_throwsInvalidInputBeforeAdapter() async throws {
+        let adapter = FakeEd25519SignerAdapter(canSign: true)
+        let manager = OZExternalSignerManager(networkPassphrase: testNetworkPassphrase, ed25519Adapter: adapter)
+        for length in [31, 33] {
+            do {
+                _ = try await manager.signEd25519AuthDigest(
+                    verifierAddress: ed25519VerifierAlpha,
+                    publicKey: Data(repeating: 0x01, count: 32),
+                    authDigest: Data(repeating: 0x42, count: length)
+                )
+                XCTFail("expected SmartAccountValidationException.InvalidInput for a \(length)-byte digest")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertEqual(error.code, .invalidInput)
+                XCTAssertEqual(error.message, "Invalid input for authDigest: The auth digest must be 32 bytes, got: \(length)")
+            }
+        }
+        XCTAssertEqual(adapter.canSignCallCount, 0)
+        XCTAssertEqual(adapter.signCallCount, 0)
+    }
+
+    /// An adapter signature of other than 64 bytes is a signing failure.
+    func test_signEd25519AuthDigest_adapterSignatureNot64Bytes_throwsSigningFailed() async throws {
+        for length in [63, 65] {
+            let manager = OZExternalSignerManager(
+                networkPassphrase: testNetworkPassphrase,
+                ed25519Adapter: FakeEd25519SignerAdapter(canSign: true, signatureLength: length)
+            )
+            do {
+                _ = try await manager.signEd25519AuthDigest(
+                    verifierAddress: ed25519VerifierAlpha,
+                    publicKey: Data(repeating: 0x01, count: 32),
+                    authDigest: Data(repeating: 0x42, count: 32)
+                )
+                XCTFail("expected SmartAccountTransactionException.SigningFailed for a \(length)-byte signature")
+            } catch let error as SmartAccountTransactionException.SigningFailed {
+                XCTAssertEqual(error.code, .transactionSigningFailed)
+                XCTAssertTrue(error.message.contains("Ed25519 adapter returned \(length) bytes for verifier"), error.message)
+            }
+        }
+    }
+
     // ========================================================================
     // E.13 — signEd25519AuthDigest adapter error path
     // ========================================================================
@@ -1330,17 +1522,25 @@ final class OZExternalSignerManagerTests: XCTestCase {
 private final class FakeEd25519SignerAdapter: OZExternalEd25519SignerAdapter, @unchecked Sendable {
 
     private let canSignResult: Bool
+    private let signatureLength: Int
+    var onSign: (@Sendable () -> Void)?
+    private(set) var signCallCount = 0
+    private(set) var canSignCallCount = 0
 
-    init(canSign: Bool) {
+    init(canSign: Bool, signatureLength: Int = 64) {
         self.canSignResult = canSign
+        self.signatureLength = signatureLength
     }
 
     func canSignFor(verifierAddress: String, publicKey: Data) -> Bool {
+        canSignCallCount += 1
         return canSignResult
     }
 
     func signAuthDigest(authDigest: Data, publicKey: Data) async throws -> Data {
-        return Data(repeating: 0x00, count: 64)
+        signCallCount += 1
+        onSign?()
+        return Data(repeating: 0x00, count: signatureLength)
     }
 }
 
@@ -1390,6 +1590,7 @@ private final class FakeExternalWalletAdapter: OZExternalWalletAdapter, @uncheck
     var nextConnect: OZConnectedWallet?
     var nextSignAuthResult: OZSignAuthEntryResult?
     var signAuthError: Error?
+    var onOperation: (@Sendable () -> Void)?
 
     private(set) var connectCallCount = 0
     private(set) var disconnectCallCount = 0
@@ -1420,6 +1621,7 @@ private final class FakeExternalWalletAdapter: OZExternalWalletAdapter, @uncheck
     }
 
     func disconnect() async throws {
+        onOperation?()
         // why: production adapters drop their per-wallet state when the kit
         // calls disconnect(); the fake mirrors that contract so `hasSigners()`
         // and `getConnectedWallets()` observe the cleared state immediately.
@@ -1430,6 +1632,7 @@ private final class FakeExternalWalletAdapter: OZExternalWalletAdapter, @uncheck
     }
 
     func disconnectByAddress(address: String) async throws {
+        onOperation?()
         queue.sync {
             disconnectByAddressCalls.append(address)
             presetWallets.removeValue(forKey: address)
@@ -1440,6 +1643,7 @@ private final class FakeExternalWalletAdapter: OZExternalWalletAdapter, @uncheck
         preimageXdr: String,
         options: OZSignAuthEntryOptions?
     ) async throws -> OZSignAuthEntryResult {
+        onOperation?()
         let snapshot: (Error?, OZSignAuthEntryResult?) = queue.sync {
             signAuthCallCount += 1
             lastSignAuthInvocation = SignAuthInvocation(preimageXdr: preimageXdr, options: options)

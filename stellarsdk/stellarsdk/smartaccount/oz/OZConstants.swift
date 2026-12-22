@@ -19,8 +19,10 @@ public enum OZConstants {
     /// Default HTTP timeout for relayer requests in milliseconds (6 minutes).
     public static let defaultRelayerTimeoutMs: Int64 = 360_000
 
-    /// XLM amount retained in the temporary account as minimum balance reserve when
-    /// transferring Friendbot funds to a smart account wallet.
+    /// XLM amount kept back in the temporary account, in addition to the estimated fee of the
+    /// transfer, when transferring Friendbot funds to a smart account wallet. It covers the minimum
+    /// balance of the account and a resource fee that rises between the two simulations of
+    /// the transfer.
     public static let friendbotReserveXlm: Int = 5
 
     /// Interval in milliseconds between Soroban RPC polls while waiting for a

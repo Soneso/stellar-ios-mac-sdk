@@ -21,7 +21,7 @@ final class OZValidationTests: XCTestCase {
         XCTAssertNoThrow(try requireContractAddress(validContractC, fieldName: "policyAddress"))
     }
 
-    func test_requireContractAddress_invalidAddress_throwsInvalidAddress7001() {
+    func test_requireContractAddress_invalidAddress_throwsInvalidAddress7001() throws {
         do {
             try requireContractAddress("not-a-valid-address", fieldName: "policyAddress")
             XCTFail("expected SmartAccountValidationException.InvalidAddress to be thrown")
@@ -34,6 +34,13 @@ final class OZValidationTests: XCTestCase {
             )
         } catch {
             XCTFail("unexpected error type: \(error)")
+        }
+        let seed = try Seed(bytes: [UInt8](repeating: 7, count: 32)).secret
+        XCTAssertThrowsError(try requireContractAddress(seed, fieldName: "policyAddress")) { error in
+            guard let invalid = error as? SmartAccountValidationException.InvalidAddress else {
+                return XCTFail("expected InvalidAddress")
+            }
+            XCTAssertEqual(invalid.message, "policyAddress must be a valid contract address (C...), got: a secret seed (S...)")
         }
     }
 
@@ -48,7 +55,7 @@ final class OZValidationTests: XCTestCase {
         XCTAssertNoThrow(try requireStellarAddress(validContractC, fieldName: "recipient"))
     }
 
-    func test_requireStellarAddress_muxedM_address_throwsInvalidAddress7001() {
+    func test_requireStellarAddress_muxedM_address_throwsInvalidAddress7001() throws {
         do {
             try requireStellarAddress(validMuxedM, fieldName: "recipient")
             XCTFail("expected SmartAccountValidationException.InvalidAddress to be thrown for M-address")
@@ -61,6 +68,17 @@ final class OZValidationTests: XCTestCase {
             )
         } catch {
             XCTFail("unexpected error type: \(error)")
+        }
+
+        let seed = try XCTUnwrap(KeyPair.generateRandomKeyPair().secretSeed)
+        do {
+            try requireStellarAddress(seed, fieldName: "recipient")
+            XCTFail("Expected InvalidAddress")
+        } catch let error as SmartAccountValidationException.InvalidAddress {
+            XCTAssertFalse(error.message.contains(seed))
+            XCTAssertTrue(error.message.contains("a secret seed (S...)"))
+        } catch {
+            XCTFail("Unexpected error type")
         }
     }
 
@@ -183,6 +201,22 @@ final class OZValidationTests: XCTestCase {
             )
         } catch {
             XCTFail("unexpected error type: \(error)")
+        }
+    }
+
+    // MARK: - requireNonBlankFunctionNameWithinSymbolLimit
+
+    func test_requireNonBlankFunctionNameWithinSymbolLimit_over32Utf8Bytes_throws() {
+        // 32 ASCII characters == 32 UTF-8 bytes: at the symbol limit, accepted.
+        XCTAssertNoThrow(try requireNonBlankFunctionNameWithinSymbolLimit(String(repeating: "a", count: 32)))
+        // 33 ASCII characters, and 11 characters of 3 UTF-8 bytes each ("€").
+        for name in [String(repeating: "a", count: 33), String(repeating: "€", count: 11)] {
+            XCTAssertThrowsError(try requireNonBlankFunctionNameWithinSymbolLimit(name)) { error in
+                XCTAssertEqual(
+                    (error as? SmartAccountValidationException.InvalidInput)?.message,
+                    "Invalid input for targetFn: Function name cannot exceed 32 UTF-8 bytes, got: 33"
+                )
+            }
         }
     }
 

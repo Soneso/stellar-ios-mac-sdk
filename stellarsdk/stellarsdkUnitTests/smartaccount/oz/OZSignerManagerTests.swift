@@ -5,6 +5,7 @@
 //  Copyright (c) 2026 Soneso. All rights reserved.
 //
 
+import CryptoKit
 import XCTest
 @testable import stellarsdk
 
@@ -21,6 +22,44 @@ import XCTest
 /// argument preparation, validation, routing decisions, and the value-based
 /// remove path's id-resolution algorithm.
 final class OZSignerManagerTests: XCTestCase {
+
+    func test_completedRegistrationInCancelledTask_keepsPendingCredential() async throws {
+        try await assertCompletedRegistrationSurvivesCancellation(creatingWallet: false)
+    }
+
+
+    func test_cancellationBoundary_table() async throws {
+        let fixture = try OZCancellationFixture()
+        let kit = fixture.kit
+        let target = OZCancellationFixture.target
+        let account = OZCancellationFixture.account
+        let signer = try OZDelegatedSigner(address: account)
+        let manager = OZSignerManager(kit: kit, contextRuleParser: OZContextRuleManager(kit: kit))
+        let approval = try await fixture.approveConnectedWallet()
+        await assertCancelledCalls([
+            ("addNewPasskeySigner", { _ = try await manager.addNewPasskeySigner(contextRuleId: 0, userName: "cancel") }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addPasskey", { _ = try await manager.addPasskey(contextRuleId: 0, publicKey: OZCancellationFixture.key, credentialId: Data([1])) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addDelegated", { _ = try await manager.addDelegated(contextRuleId: 0, address: account) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("addEd25519", { _ = try await manager.addEd25519(contextRuleId: 0, verifierAddress: target, publicKey: Data(repeating: 1, count: 32)) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("removeSigner", { _ = try await manager.removeSigner(contextRuleId: 0, signerId: 1) }),
+            // Guard: cancellation also propagates through the delegated boundary.
+            ("removeSignerBySigner", { _ = try await manager.removeSignerBySigner(contextRuleId: 0, signer: signer) })
+        ])
+        try await fixture.assertNoWrites(seeded: [approval])
+        // Entry checks must win over the disconnected-kit error.
+        kit.clearConnectedState()
+        await assertCancelledCalls([
+            ("removeSignerBySigner disconnected", { _ = try await manager.removeSignerBySigner(contextRuleId: 0, signer: signer) }),
+            ("addPasskey disconnected", { _ = try await manager.addPasskey(contextRuleId: 0, publicKey: OZCancellationFixture.key, credentialId: Data([1])) }),
+            ("addDelegated disconnected", { _ = try await manager.addDelegated(contextRuleId: 0, address: account) }),
+            ("addEd25519 disconnected", { _ = try await manager.addEd25519(contextRuleId: 0, verifierAddress: target, publicKey: Data(repeating: 1, count: 32)) }),
+            ("removeSigner disconnected", { _ = try await manager.removeSigner(contextRuleId: 0, signerId: 1) })
+        ], onEntry: true)
+    }
 
     // ========================================================================
     // MARK: - Fixtures
@@ -72,8 +111,9 @@ final class OZSignerManagerTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
-            webauthnVerifierAddress: validVerifier
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
+            webauthnVerifierAddress: validVerifier,
+            deployerKeypair: try KeyPair.generateRandomKeyPair()
         )
     }
 
@@ -517,6 +557,7 @@ final class OZSignerManagerTests: XCTestCase {
         XCTAssertEqual(parser.getContextRuleCalls, [0])
         XCTAssertEqual(parser.parseContextRuleCalls, 1)
         XCTAssertEqual(recorder.invocations.count, 1)
+        XCTAssertEqual(recorder.invocations[0].mutationIntent, .admin)
 
         let observed = recorder.invocations[0].hostFunction
         let expected = try OZSignerManager.buildRemoveSignerFunction(
@@ -662,21 +703,14 @@ final class OZSignerManagerTests: XCTestCase {
     // Task cancellation propagation
     // ========================================================================
 
-    /// `addNewPasskeySigner` performs WebAuthn registration first, then issues
-    /// a contract-level `add_signer` submission. Cancelling the parent task
-    /// after the WebAuthn step but before submission completes must surface
-    /// ``CancellationError`` rather than letting the on-chain submission fire.
-    /// The recording WebAuthn provider returns immediately so the cancellation
-    /// is observed at one of the manager's `Task.checkCancellation` points
-    /// (between WebAuthn and credential save, or between credential save and
-    /// the contract submit).
+    /// Cancellation on entry prevents registration and signer submission.
     func test_addNewPasskeySigner_cancellation_propagatesCancellationError() async throws {
         let provider = RecordingWebAuthnProvider()
         let storage = OZInMemoryStorageAdapter()
         let config = try OZSmartAccountConfig(
             rpcUrl: "http://127.0.0.1:1",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
             webauthnProvider: provider,
             storage: storage
@@ -689,23 +723,21 @@ final class OZSignerManagerTests: XCTestCase {
         let manager = OZSignerManager(kit: kit)
 
         let task = Task { [manager] in
+            cancelCurrentTask()
             return try await manager.addNewPasskeySigner(
                 contextRuleId: 1,
                 userName: "tester"
             )
         }
-        task.cancel()
 
         do {
             _ = try await task.value
-            XCTFail("expected cancellation or error before contract submission completes")
+            XCTFail("expected CancellationError")
         } catch is CancellationError {
-            // Expected: pipeline observed cancellation at one of its checkpoints.
         } catch {
-            // Acceptable alternative: an awaited dependency surfaced an error
-            // before the cancellation checkpoint fired. Any thrown error proves
-            // the pipeline did not silently submit on chain.
+            XCTFail("expected CancellationError, got \(error)")
         }
+        XCTAssertTrue(provider.registerCalls.isEmpty)
     }
 
     // ========================================================================
@@ -750,98 +782,8 @@ final class OZSignerManagerTests: XCTestCase {
     }
 
     // ========================================================================
-    // MARK: - addNewPasskeySigner error paths (Batch E)
+    // MARK: - addDelegated validation
     // ========================================================================
-
-    /// When no `WebAuthnProvider` is configured on the kit (and no override is
-    /// injected into the manager), `addNewPasskeySigner` must throw
-    /// `WebAuthnException.NotSupported` before touching any network resource.
-    func test_addNewPasskeySigner_noWebauthnProvider_throws() async throws {
-        let (_, manager) = try connectedKit()
-        do {
-            _ = try await manager.addNewPasskeySigner(contextRuleId: 0, userName: "alice")
-            XCTFail("expected WebAuthnException.NotSupported")
-        } catch is WebAuthnException.NotSupported {
-            // expected
-        }
-    }
-
-    /// When the WebAuthn provider returns a registration failure,
-    /// `addNewPasskeySigner` must surface the error as
-    /// `WebAuthnException.RegistrationFailed` and must not attempt any
-    /// credential-persistence or on-chain submission.
-    func test_addNewPasskeySigner_registrationFailed_throwsWebAuthnException() async throws {
-        let provider = RecordingWebAuthnProvider()
-        provider.enqueueRegisterError(
-            WebAuthnException.registrationFailed(reason: "Authenticator rejected registration")
-        )
-
-        let config = try OZSmartAccountConfig(
-            rpcUrl: "http://127.0.0.1:1",
-            networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
-            webauthnVerifierAddress: validVerifier,
-            webauthnProvider: provider
-        )
-        let kit = MockOZSmartAccountKit(config: config)
-        kit.setConnectedState(
-            credentialId: "existing-cred",
-            contractId: validContractC2
-        )
-        let manager = OZSignerManager(kit: kit)
-
-        do {
-            _ = try await manager.addNewPasskeySigner(contextRuleId: 0, userName: "bob")
-            XCTFail("expected WebAuthnException.RegistrationFailed")
-        } catch is WebAuthnException.RegistrationFailed {
-            XCTAssertEqual(1, provider.registerCalls.count, "register must be called exactly once")
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
-    }
-
-    /// When credential storage throws after a successful WebAuthn registration,
-    /// `addNewPasskeySigner` must surface `SmartAccountStorageException.WriteFailed`.
-    func test_addNewPasskeySigner_storageFails_throwsStorageException() async throws {
-        let provider = RecordingWebAuthnProvider()
-        provider.enqueueRegister(
-            MockWebAuthnProvider.defaultRegistrationResult()
-        )
-
-        let failingStorage = _FailingStorageAdapter(failOnWrite: true)
-        let config = try OZSmartAccountConfig(
-            rpcUrl: "http://127.0.0.1:1",
-            networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
-            webauthnVerifierAddress: validVerifier,
-            webauthnProvider: provider,
-            storage: failingStorage
-        )
-        let kit = MockOZSmartAccountKit(config: config)
-        kit.setConnectedState(
-            credentialId: "existing-cred",
-            contractId: validContractC2
-        )
-        let manager = OZSignerManager(kit: kit)
-
-        do {
-            _ = try await manager.addNewPasskeySigner(contextRuleId: 0, userName: "carol")
-            XCTFail("expected SmartAccountStorageException or related error")
-        } catch is SmartAccountStorageException {
-            // expected: storage write failed
-        } catch is SmartAccountCredentialException {
-            // also acceptable: the manager may surface SmartAccountCredentialException on
-            // a storage failure depending on the internal path taken.
-        } catch is WebAuthnException {
-            // also acceptable: the manager may rethrow a WebAuthn error from
-            // the inner registration flow when the public key extraction fails
-            // on a synthetic attestation object.
-        } catch {
-            // Any thrown error proves the manager did not silently proceed to
-            // on-chain submission when storage was broken.
-        }
-        XCTAssertEqual(1, provider.registerCalls.count, "register must be called exactly once before storage is attempted")
-    }
 
     /// `addDelegated` with an invalid address must throw
     /// `SmartAccountValidationException.InvalidAddress` before any network access.
@@ -896,183 +838,484 @@ final class OZSignerManagerTests: XCTestCase {
     }
 
     // ========================================================================
-    // MARK: - addNewPasskeySigner — non-WebAuthn registration error (lines 210-213)
+    // MARK: - Adding and confirming passkeys on an approved connection
     // ========================================================================
 
-    /// When the WebAuthn provider's `register` throws an error that is NOT a
-    /// ``WebAuthnException``, `addNewPasskeySigner` must wrap it in
-    /// ``WebAuthnException/RegistrationFailed`` (the generic-catch branch),
-    /// preserving the underlying cause.
-    func test_addNewPasskeySigner_nonWebAuthnRegistrationError_wrapsAsRegistrationFailed() async throws {
-        let provider = RecordingWebAuthnProvider()
-        provider.enqueueRegisterError(_PlainError(detail: "authenticator hardware fault"))
-
-        let config = try OZSmartAccountConfig(
-            rpcUrl: "http://127.0.0.1:1",
-            networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
-            webauthnVerifierAddress: validVerifier,
-            webauthnProvider: provider
-        )
-        let kit = MockOZSmartAccountKit(config: config)
-        kit.setConnectedState(
-            credentialId: "existing-cred",
-            contractId: validContractC2
-        )
-        let manager = OZSignerManager(kit: kit)
-
-        do {
-            _ = try await manager.addNewPasskeySigner(contextRuleId: 0, userName: "dave")
-            XCTFail("expected WebAuthnException.RegistrationFailed")
-        } catch is WebAuthnException.RegistrationFailed {
-            XCTAssertEqual(1, provider.registerCalls.count, "register must be called exactly once")
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
+    /// A kit connected with the passkey `Y3JlZA` to `validContractC`, whose record approves
+    /// the wallet; reads go through the active script, and the submission through `submitter`.
+    private struct ApprovedConnection {
+        let kit: MockOZSmartAccountKit
+        let manager: OZSignerManager
+        let storage: OZInMemoryStorageAdapter
+        let provider: RecordingWebAuthnProvider
+        let submitter: MockOZMultiSignerManager
+        let approval: OZStoredCredential
     }
 
-    // ========================================================================
-    // MARK: - addNewPasskeySigner — credential persistence error mapping (lines 237-245)
-    // ========================================================================
+    private let addedCredential = Data("added".utf8)
 
-    /// When `createPendingCredential` throws a ``SmartAccountCredentialException``
-    /// after a successful registration, `addNewPasskeySigner` must rethrow that
-    /// exception unchanged (the `catch let error as SmartAccountCredentialException`
-    /// branch) without proceeding to on-chain submission.
-    func test_addNewPasskeySigner_credentialExceptionFromCreatePending_rethrows() async throws {
-        let provider = RecordingWebAuthnProvider()
-        provider.enqueueRegister(MockWebAuthnProvider.defaultRegistrationResult())
-
-        let credentialManager = _ThrowingCredentialManager(
-            error: SmartAccountCredentialException.invalid(reason: "synthetic credential failure")
-        )
-        let (kit, _) = try connectedKit()
-        let manager = OZSignerManager(
-            kit: kit,
-            webauthnProvider: provider,
-            credentialManager: credentialManager
-        )
-
-        do {
-            _ = try await manager.addNewPasskeySigner(contextRuleId: 0, userName: "erin")
-            XCTFail("expected SmartAccountCredentialException")
-        } catch is SmartAccountCredentialException {
-            XCTAssertEqual(1, provider.registerCalls.count, "register must be called once before credential save")
-            XCTAssertEqual(1, credentialManager.createPendingCalls)
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
-    }
-
-    /// When `createPendingCredential` throws a ``SmartAccountStorageException``,
-    /// `addNewPasskeySigner` must rethrow it unchanged (the
-    /// `catch let error as SmartAccountStorageException` branch).
-    func test_addNewPasskeySigner_storageExceptionFromCreatePending_rethrows() async throws {
-        let provider = RecordingWebAuthnProvider()
-        provider.enqueueRegister(MockWebAuthnProvider.defaultRegistrationResult())
-
-        let credentialManager = _ThrowingCredentialManager(
-            error: SmartAccountStorageException.writeFailed(key: "synthetic-key")
-        )
-        let (kit, _) = try connectedKit()
-        let manager = OZSignerManager(
-            kit: kit,
-            webauthnProvider: provider,
-            credentialManager: credentialManager
-        )
-
-        do {
-            _ = try await manager.addNewPasskeySigner(contextRuleId: 0, userName: "frank")
-            XCTFail("expected SmartAccountStorageException")
-        } catch is SmartAccountStorageException {
-            XCTAssertEqual(1, credentialManager.createPendingCalls)
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
-    }
-
-    /// When `createPendingCredential` throws a non-SmartAccount error (an
-    /// arbitrary `Error`), `addNewPasskeySigner` must wrap it in
-    /// ``SmartAccountStorageException/WriteFailed`` keyed by the base64url
-    /// credential id (the generic catch branch).
-    func test_addNewPasskeySigner_genericErrorFromCreatePending_wrapsAsWriteFailed() async throws {
-        let provider = RecordingWebAuthnProvider()
-        provider.enqueueRegister(MockWebAuthnProvider.defaultRegistrationResult())
-
-        let credentialManager = _ThrowingCredentialManager(
-            error: _PlainError(detail: "keychain unavailable")
-        )
-        let (kit, _) = try connectedKit()
-        let manager = OZSignerManager(
-            kit: kit,
-            webauthnProvider: provider,
-            credentialManager: credentialManager
-        )
-
-        do {
-            _ = try await manager.addNewPasskeySigner(contextRuleId: 0, userName: "grace")
-            XCTFail("expected SmartAccountStorageException.WriteFailed")
-        } catch is SmartAccountStorageException.WriteFailed {
-            XCTAssertEqual(1, credentialManager.createPendingCalls)
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
-    }
-
-    // ========================================================================
-    // MARK: - addNewPasskeySigner — full success path (lines 248-264)
-    // ========================================================================
-
-    /// A registration that succeeds, persists, emits the credential-created
-    /// event, and submits on-chain through the multi-signer recorder must return
-    /// an ``OZAddPasskeySignerResult`` carrying the base64url credential id, the
-    /// 65-byte public key, and the recorded transaction result. This exercises
-    /// the post-registration body (event emit, `addPasskey` delegation, and the
-    /// result construction) end-to-end without live RPC.
-    func test_addNewPasskeySigner_fullSuccess_returnsResult() async throws {
-        let provider = RecordingWebAuthnProvider()
-        let registration = MockWebAuthnProvider.defaultRegistrationResult()
-        provider.enqueueRegister(registration)
-
+    private func approvedConnection(withProvider: Bool = true) async throws -> ApprovedConnection {
         let storage = OZInMemoryStorageAdapter()
+        let provider = RecordingWebAuthnProvider()
         let config = try OZSmartAccountConfig(
-            rpcUrl: "http://127.0.0.1:1",
+            rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: validVerifier,
-            webauthnProvider: provider,
+            deployerKeypair: try KeyPair.generateRandomKeyPair(),
+            webauthnProvider: withProvider ? provider : nil,
             storage: storage
         )
-        let kit = MockOZSmartAccountKit(config: config)
-        kit.setConnectedState(
-            credentialId: "existing-cred",
-            contractId: validContractC2
-        )
+        let kit = MockOZSmartAccountKit(
+            config: config, sorobanServer: MockSorobanServer.makeMockedSorobanServer(),
+            credentialManager: MockCredentialManager(storage: storage),
+            contextRuleManager: OZContextRuleManager(kit: MockOZSmartAccountKit(config: config)))
+        kit.setConnectedState(credentialId: "Y3JlZA", contractId: validContractC)
+        let approval = OZStoredCredential(
+            credentialId: "Y3JlZA", publicKey: generatorPointPublicKey(), contractId: validContractC,
+            deploymentStatus: .deployed, birthWasmHash: config.accountWasmHash, createdAt: 1)
+        try await storage.save(credential: approval)
+        let submitter = MockOZMultiSignerManager(kit: kit)
+        kit.multiSignerManagerOverride = submitter
+        return ApprovedConnection(kit: kit, manager: OZSignerManager(kit: kit), storage: storage,
+                                  provider: provider, submitter: submitter, approval: approval)
+    }
 
-        // Route the on-chain add-signer submission through the recorder so the
-        // success path completes without touching the network.
-        let recorder = MockOZMultiSignerManager(kit: kit)
-        recorder.defaultResult = OZTransactionResult(success: true, hash: "feedface")
-        kit.multiSignerManagerOverride = recorder
+    private func addedSigner() throws -> OZExternalSigner {
+        return try OZExternalSigner(verifierAddress: validVerifier, keyData: generatorPointPublicKey() + addedCredential)
+    }
 
-        let manager = OZSignerManager(kit: kit)
+    private func add(_ connection: ApprovedConnection) async throws -> OZAddPasskeySignerResult {
+        return try await connection.manager.addNewPasskeySigner(
+            contextRuleId: 1, userName: "added", selectedSigners: [.wallet(accountId: validGAddr1)])
+    }
 
-        let result = try await manager.addNewPasskeySigner(
-            contextRuleId: 2,
-            userName: "heidi",
-            selectedSigners: [.wallet(accountId: validGAddr1)]
-        )
+    private func withScript(_ body: (MockSorobanServerScript) async throws -> Void) async throws {
+        let script = MockSorobanServerScript()
+        MockSorobanServer.activate(script: script)
+        defer { MockSorobanServer.deactivate(); MockURLProtocol.reset() }
+        try await body(script)
+    }
 
-        XCTAssertEqual(
-            result.credentialId,
-            registration.credentialId.base64URLEncodedString(),
-            "result credentialId must be the base64url encoding of the registration credential id"
-        )
-        XCTAssertEqual(result.publicKey, registration.publicKey, "result must carry the registration public key")
-        XCTAssertTrue(result.transactionResult.success)
-        XCTAssertEqual(result.transactionResult.hash, "feedface")
-        XCTAssertEqual(recorder.invocations.count, 1, "on-chain add-signer must route through the multi-signer submitter once")
-        XCTAssertEqual(provider.registerCalls.count, 1)
+    func test_addNewPasskeySigner_checksTheConnectionAndTheRuleBeforeTheCeremony() async throws {
+        try await withScript { script in
+            let connection = try await approvedConnection()
+
+            connection.kit.setConnectedState(credentialId: nil, contractId: validContractC)
+            do {
+                _ = try await add(connection)
+                XCTFail("expected InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertTrue(error.message.contains("addPasskey"), error.message)
+            }
+
+            connection.kit.setConnectedState(credentialId: "Y3JlZA", contractId: validContractC2)
+            do {
+                _ = try await add(connection)
+                XCTFail("expected OwnershipUnverified")
+            } catch let error as SmartAccountWalletException.OwnershipUnverified {
+                XCTAssertTrue(error.message.contains("confirmPasskeySigner"), error.message)
+            }
+
+            connection.kit.setConnectedState(credentialId: "Y3JlZA", contractId: validContractC)
+            script.enqueueSimulateError("HostError: Error(Contract, #3000)")
+            do {
+                _ = try await add(connection)
+                XCTFail("expected InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertTrue(error.message.contains("Context rule 1 does not exist"), error.message)
+            }
+            XCTAssertTrue(connection.provider.registerCalls.isEmpty)
+            XCTAssertTrue(connection.submitter.invocations.isEmpty)
+        }
+    }
+
+    func test_addNewPasskeySigner_providerOrCeremonyFailure_writesNothing() async throws {
+        struct HardwareFault: Error {}
+        let cases: [(String, Bool, Error?, (Error) -> Bool)] = [
+            ("no provider", false, nil, { $0 is WebAuthnException.NotSupported }),
+            ("ceremony refused", true, WebAuthnException.registrationFailed(reason: "Authenticator rejected registration"),
+             { $0 is WebAuthnException.RegistrationFailed }),
+            ("other ceremony error", true, HardwareFault(), { $0 is WebAuthnException.RegistrationFailed })
+        ]
+        for (name, withProvider, registrationError, expected) in cases {
+            try await withScript { script in
+                let connection = try await approvedConnection(withProvider: withProvider)
+                if let registrationError {
+                    connection.provider.enqueueRegisterError(registrationError)
+                    try script.enqueueContextRule(signers: [])
+                }
+                do {
+                    _ = try await add(connection)
+                    XCTFail("expected a failure for \(name)")
+                } catch {
+                    XCTAssertTrue(expected(error), "\(name): \(error)")
+                }
+                let records = try await connection.storage.getAll()
+                XCTAssertEqual(records, [connection.approval], name)
+                XCTAssertTrue(connection.submitter.invocations.isEmpty, name)
+                XCTAssertEqual(script.simulateCallCount, withProvider ? 1 : 0, "\(name): the rule read follows the provider check")
+            }
+        }
+    }
+
+    func test_addNewPasskeySigner_refusesAnInvalidKeyOrAnApprovedCredential() async throws {
+        try await withScript { script in
+            let connection = try await approvedConnection()
+            var offCurve = Data(repeating: 1, count: 65)
+            offCurve[0] = 0x04
+            connection.provider.enqueueRegister(WebAuthnRegistrationResult(
+                credentialId: addedCredential, publicKey: offCurve, attestationObject: Data()))
+            try script.enqueueContextRule(signers: [])
+            do {
+                _ = try await add(connection)
+                XCTFail("expected InvalidInput")
+            } catch is SmartAccountValidationException.InvalidInput {}
+
+            connection.provider.enqueueRegister(registrationResult(credentialId: Data("cred".utf8)))
+            try script.enqueueContextRule(signers: [])
+            do {
+                _ = try await add(connection)
+                XCTFail("expected AlreadyExists")
+            } catch is SmartAccountCredentialException.AlreadyExists {}
+
+            let records = try await connection.storage.getAll()
+            XCTAssertEqual(records, [connection.approval])
+            XCTAssertTrue(connection.submitter.invocations.isEmpty)
+        }
+    }
+
+    func test_addNewPasskeySigner_readsTheKeyFromSpkiOrAttestation() async throws {
+        let point = generatorPointPublicKey()
+        let registrations = [
+            ("SubjectPublicKeyInfo", WebAuthnRegistrationResult(
+                credentialId: addedCredential, publicKey: p256Spki(point), attestationObject: Data())),
+            ("attestation object", WebAuthnRegistrationResult(
+                credentialId: addedCredential, publicKey: Data(), attestationObject: makeAttestationObject(publicKey: point)))
+        ]
+        for (name, registration) in registrations {
+            try await withScript { script in
+                let connection = try await approvedConnection()
+                connection.provider.enqueueRegister(registration)
+                try script.enqueueContextRule(signers: [])
+                connection.submitter.defaultResult = OZTransactionResult(success: false, error: "refused")
+
+                let added = try await add(connection)
+
+                XCTAssertEqual(added.publicKey, point, name)
+                let marker = try await connection.storage.get(credentialId: "YWRkZWQ")
+                XCTAssertEqual(marker?.publicKey, point, name)
+                let expected = try OZSignerManager.buildAddSignerFunction(
+                    contractId: validContractC, contextRuleId: 1, signer: try addedSigner())
+                XCTAssertEqual(connection.submitter.invocations.first?.hostFunction.xdrEncoded,
+                               try XCTUnwrap(expected.xdrEncoded), name)
+            }
+        }
+    }
+
+    func test_addNewPasskeySigner_unknownOutcome_keepsTheMarkerWithTheHashAndReturnsAFailedResult() async throws {
+        // A polling timeout, whose result names the hash, and a relayer success without a hash,
+        // whose result names none: the outcome's hash reaches the record and the result.
+        let polling = OZTransactionResult(success: false, hash: "added-hash", error: "Transaction not confirmed after 30 polling attempts")
+        let relayer = OZTransactionResult(success: false, error: "Relayer submission failed")
+        for pipelineResult in [polling, relayer] {
+            try await withScript { script in
+                let connection = try await approvedConnection()
+                connection.provider.enqueueRegister(registrationResult(credentialId: addedCredential))
+                try script.enqueueContextRule(signers: [])
+                connection.submitter.outcome = .uncertain(hash: "added-hash", reason: "Transaction status NOT_FOUND after polling")
+                connection.submitter.defaultResult = pipelineResult
+
+                let added = try await add(connection)
+
+                XCTAssertEqual(added.transactionResult, OZTransactionResult(success: false, hash: "added-hash", error: pipelineResult.error))
+                let marker = try await connection.storage.get(credentialId: "YWRkZWQ")
+                XCTAssertEqual(marker?.deploymentStatus, .pending)
+                XCTAssertEqual(marker?.contextRuleId, 1)
+                XCTAssertEqual(marker?.contractId, validContractC)
+                XCTAssertEqual(marker?.birthWasmHash, connection.approval.birthWasmHash)
+                XCTAssertEqual(marker?.deploymentTransactionHash, "added-hash")
+                XCTAssertFalse(marker?.isPrimary ?? true)
+                XCTAssertEqual(script.simulateCallCount, 1, "no rule read after an unknown outcome")
+            }
+        }
+    }
+
+    func test_addNewPasskeySigner_outcomes() async throws {
+        let success = GetTransactionResponse.STATUS_SUCCESS
+        let failure = GetTransactionResponse.STATUS_FAILED
+        let cases: [(String, OZSubmissionOutcome?, Bool?, OZCredentialDeploymentStatus)] = [
+            ("refused", .notSent(reason: "Transaction submission returned status ERROR"), nil, .failed),
+            ("before the send", nil, nil, .failed),
+            ("success, signer present", .known(hash: "h", response: try response(success)), true, .deployed),
+            ("success, signer absent", .known(hash: "h", response: try response(success)), false, .pending),
+            ("failure, signer present", .known(hash: "h", response: try response(failure)), true, .deployed),
+            ("failure, signer absent", .known(hash: "h", response: try response(failure)), false, .failed),
+            ("relayer on-chain failure", .failedOnChain(hash: "h", reason: "reverted"), false, .failed)
+        ]
+        for (name, outcome, signerPresent, status) in cases {
+            try await withScript { script in
+                let connection = try await approvedConnection()
+                connection.provider.enqueueRegister(registrationResult(credentialId: addedCredential))
+                try script.enqueueContextRule(signers: [])
+                if let signerPresent {
+                    try script.enqueueContextRule(signers: signerPresent ? [try addedSigner()] : [])
+                }
+                connection.submitter.outcome = outcome
+                connection.submitter.defaultResult = OZTransactionResult(success: false, error: "refused")
+
+                _ = try await add(connection)
+
+                let record = try await connection.storage.get(credentialId: "YWRkZWQ")
+                XCTAssertEqual(record?.deploymentStatus, status, name)
+                XCTAssertEqual(record?.deploymentTransactionHash, signerPresent == nil ? nil : "h", name)
+            }
+        }
+    }
+
+    func test_addNewPasskeySigner_everyPollFailed_throwsAndKeepsTheMarkerWithTheHash() async throws {
+        try await withScript { script in
+            let connection = try await approvedConnection()
+            connection.provider.enqueueRegister(registrationResult(credentialId: addedCredential))
+            try script.enqueueContextRule(signers: [])
+            let rpcError = NSError(domain: "Polling", code: 1)
+            connection.submitter.outcome = .uncertain(hash: "added-hash", reason: "Polling failed: offline")
+            connection.submitter.pollingFailure = rpcError
+            connection.submitter.defaultResult = OZTransactionResult(success: false, hash: "added-hash", error: "Polling failed: offline")
+
+            do {
+                _ = try await add(connection)
+                XCTFail("expected SubmissionFailed")
+            } catch let error as SmartAccountTransactionException.SubmissionFailed {
+                XCTAssertTrue(error.message.contains("Polling failed: offline"), error.message)
+                XCTAssertEqual(error.cause as NSError?, rpcError)
+            }
+
+            let marker = try await connection.storage.get(credentialId: "YWRkZWQ")
+            XCTAssertEqual(marker?.deploymentStatus, .pending)
+            XCTAssertEqual(marker?.deploymentTransactionHash, "added-hash")
+            XCTAssertEqual(script.simulateCallCount, 1, "no rule read after an unknown outcome")
+        }
+    }
+
+    func test_addNewPasskeySigner_thrownSubmission_recordsWhatTheSendReached() async throws {
+        // A throw before the send marks the record failed; a throw after an uncertain send
+        // keeps it pending with the hash. The submission's error is thrown either way.
+        let uncertain = OZSubmissionOutcome.uncertain(hash: "h", reason: "Failed to send transaction: timeout")
+        for (outcome, status, hash) in [(nil, .failed, nil), (uncertain, .pending, "h")]
+            as [(OZSubmissionOutcome?, OZCredentialDeploymentStatus, String?)] {
+            try await withScript { script in
+                let connection = try await approvedConnection()
+                connection.provider.enqueueRegister(registrationResult(credentialId: addedCredential))
+                try script.enqueueContextRule(signers: [])
+                connection.submitter.outcome = outcome
+                connection.submitter.throwOnSubmit = SmartAccountTransactionException.submissionFailed(
+                    reason: "Failed to send transaction: timeout")
+
+                do {
+                    _ = try await add(connection)
+                    XCTFail("expected SubmissionFailed")
+                } catch is SmartAccountTransactionException.SubmissionFailed {}
+
+                let record = try await connection.storage.get(credentialId: "YWRkZWQ")
+                XCTAssertEqual(record?.deploymentStatus, status)
+                XCTAssertEqual(record?.deploymentTransactionHash, hash)
+                XCTAssertEqual(record?.deploymentError?.contains("Failed to send transaction"), status == .failed ? true : nil)
+                XCTAssertEqual(script.simulateCallCount, 1, "no rule read after a thrown submission")
+            }
+        }
+    }
+
+    func test_addNewPasskeySigner_failedRuleReadAfterAKnownOutcome_keepsPendingAndThrows() async throws {
+        try await withScript { script in
+            let connection = try await approvedConnection()
+            connection.provider.enqueueRegister(registrationResult(credentialId: addedCredential))
+            try script.enqueueContextRule(signers: [])
+            script.enqueueSimulateError("HostError: Error(Storage, MissingValue)")
+            connection.submitter.outcome = .known(hash: "h", response: try response(GetTransactionResponse.STATUS_SUCCESS))
+
+            do {
+                _ = try await add(connection)
+                XCTFail("expected SimulationFailed")
+            } catch is SmartAccountTransactionException.SimulationFailed {}
+
+            let record = try await connection.storage.get(credentialId: "YWRkZWQ")
+            XCTAssertEqual(record?.deploymentStatus, .pending)
+            XCTAssertEqual(record?.deploymentTransactionHash, "h")
+        }
+    }
+
+    private func response(_ status: String) throws -> GetTransactionResponse {
+        let json = #"{"status": "\#(status)", "latestLedger": 10, "latestLedgerCloseTime": "0", "oldestLedger": 1, "oldestLedgerCloseTime": "0", "ledger": 9}"#
+        return try JSONDecoder().decode(GetTransactionResponse.self, from: Data(json.utf8))
+    }
+
+    private func confirm(_ connection: ApprovedConnection, ruleId: UInt32? = nil) async throws -> OZStoredCredential {
+        return try await connection.manager.confirmPasskeySigner(credentialId: "YWRkZWQ=", contextRuleId: ruleId)
+    }
+
+    func test_confirmPasskeySigner_storesTheApprovalOfTheLowestQualifyingRule() async throws {
+        try await withScript { script in
+            let connection = try await approvedConnection()
+            try await connection.storage.save(credential: OZStoredCredential(
+                credentialId: "YWRkZWQ", publicKey: generatorPointPublicKey(), contractId: validContractC2,
+                deploymentStatus: .deployed, birthWasmHash: "ab", createdAt: 1, nickname: "laptop"))
+            script.enqueueSimulate(resultXdr: SCValXDR.u32(3).xdrEncoded)
+            try script.enqueueContextRule(id: 0, signers: [try addedSigner()], validUntil: .u32(999))
+            try script.enqueueContextRule(id: 1, signers: [try addedSigner()])
+            try script.enqueueContextRule(id: 2, signers: [try addedSigner()])
+            connection.provider.enqueueAuthenticate(RecordingWebAuthnFixtures.authenticationResult(credentialId: addedCredential))
+            script.enqueueVerifierAnswer(true)
+
+            let confirmed = try await confirm(connection)
+
+            XCTAssertEqual(confirmed.credentialId, "YWRkZWQ")
+            XCTAssertEqual(confirmed.contractId, validContractC)
+            XCTAssertEqual(confirmed.deploymentStatus, .deployed)
+            XCTAssertEqual(confirmed.birthWasmHash, connection.approval.birthWasmHash)
+            XCTAssertEqual(confirmed.nickname, "laptop")
+            let stored = try await connection.storage.get(credentialId: "YWRkZWQ")
+            XCTAssertEqual(stored, confirmed)
+            XCTAssertEqual(connection.provider.authenticateCalls.first?.allowCredentials?.first?.id, addedCredential)
+            XCTAssertEqual(try verifiedKeyData(script), try addedSigner().keyData)
+            // The rule read with ID 0 expired; rules 1 and 2 qualify, the lowest is stored.
+            XCTAssertEqual(confirmed.contextRuleId, 1)
+        }
+    }
+
+    /// The key data the last simulation, the verifier's `verify`, checked the assertion against.
+    private func verifiedKeyData(_ script: MockSorobanServerScript) throws -> Data? {
+        let body = try XCTUnwrap(script.simulateCalls.last)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let envelope = try TransactionEnvelopeXDR(xdr: try XCTUnwrap((json["params"] as? [String: Any])?["transaction"] as? String))
+        guard case .invokeHostFunctionOp(let invoke)? = envelope.txOperations.first?.body,
+              case .invokeContract(let call) = invoke.hostFunction, call.functionNameString == "verify",
+              call.args.count == 3, case .bytes(let keyData) = call.args[1] else {
+            return nil
+        }
+        return keyData
+    }
+
+    func test_confirmPasskeySigner_refusals() async throws {
+        let other = try OZExternalSigner(
+            verifierAddress: validVerifier, keyData: P256.Signing.PrivateKey().publicKey.x963Representation + addedCredential)
+        var otherKey = Data(repeating: 1, count: 65)
+        otherKey[0] = 0x04
+        let offCurve = try OZExternalSigner(verifierAddress: validVerifier, keyData: otherKey + addedCredential)
+        let otherVerifier = try OZExternalSigner(verifierAddress: validContractC, keyData: generatorPointPublicKey() + addedCredential)
+        let cases: [(String, [[OZExternalSigner]], UInt32, (Error) -> Bool)] = [
+            ("two signers", [[try addedSigner(), other]], 1, { $0 is SmartAccountValidationException.InvalidInput }),
+            ("off curve", [[offCurve]], 1, { $0 is SmartAccountValidationException.InvalidInput }),
+            ("other verifier", [[otherVerifier]], 1, { $0 is SmartAccountValidationException.InvalidInput }),
+            ("not found", [[]], 1, { $0 is SmartAccountSignerException.NotFound }),
+            ("held twice", [[try addedSigner(), try addedSigner()]], 1, { $0 is SmartAccountWalletException.OwnershipUnverified })
+        ]
+        for (name, rules, count, expected) in cases {
+            try await withScript { script in
+                let connection = try await approvedConnection()
+                script.enqueueSimulate(resultXdr: SCValXDR.u32(count).xdrEncoded)
+                for signers in rules {
+                    try script.enqueueContextRule(signers: signers)
+                }
+                do {
+                    _ = try await confirm(connection)
+                    XCTFail("expected a refusal for \(name)")
+                } catch {
+                    XCTAssertTrue(expected(error), "\(name): \(error)")
+                }
+                XCTAssertTrue(connection.provider.authenticateCalls.isEmpty, name)
+            }
+        }
+    }
+
+    func test_confirmPasskeySigner_rulesBeyondTheBound_areNamed() async throws {
+        // The signer is not found, or found only in an expired rule, while rules beyond the bound remain.
+        for expiredSigner in [false, true] {
+            try await withScript { script in
+                let connection = try await approvedConnection()
+                script.enqueueSimulate(resultXdr: SCValXDR.u32(UInt32.max).xdrEncoded)
+                try script.enqueueContextRule(signers: expiredSigner ? [try addedSigner()] : [], validUntil: .u32(999))
+                for _ in 1..<connection.kit.config.maxContextRuleScanId {
+                    script.enqueueSimulateError("HostError: Error(Contract, #3000)")
+                }
+                do {
+                    _ = try await confirm(connection)
+                    XCTFail("expected NotFound")
+                } catch let error as SmartAccountSignerException.NotFound {
+                    XCTAssertTrue(error.message.contains("maxContextRuleScanId 50"), error.message)
+                }
+                XCTAssertTrue(connection.provider.authenticateCalls.isEmpty)
+            }
+        }
+    }
+
+    func test_confirmPasskeySigner_namedRuleOnly_andTheVerifierDecides() async throws {
+        for verified in [true, false] {
+            try await withScript { script in
+                let connection = try await approvedConnection()
+                try script.enqueueContextRule(id: 4, signers: [try addedSigner()])
+                connection.provider.enqueueAuthenticate(RecordingWebAuthnFixtures.authenticationResult(credentialId: addedCredential))
+                script.enqueueVerifierAnswer(verified)
+
+                do {
+                    let confirmed = try await confirm(connection, ruleId: 4)
+                    XCTAssertTrue(verified)
+                    XCTAssertEqual(confirmed.contextRuleId, 4)
+                } catch is SmartAccountWalletException.OwnershipUnverified {
+                    XCTAssertFalse(verified)
+                    let stored = try await connection.storage.get(credentialId: "YWRkZWQ")
+                    XCTAssertNil(stored)
+                }
+                XCTAssertEqual(script.simulateCallCount, 2, "the named rule and the verifier")
+            }
+        }
+        try await withScript { script in
+            let connection = try await approvedConnection()
+            script.enqueueSimulateError("HostError: Error(Contract, #3000)")
+            do {
+                _ = try await confirm(connection, ruleId: 4)
+                XCTFail("expected NotFound")
+            } catch let error as SmartAccountSignerException.NotFound {
+                XCTAssertTrue(error.message.contains("context rule 4 does not exist"), error.message)
+            }
+        }
+    }
+
+    func test_confirmPasskeySigner_refusesTheBirthSignerAndConnectionsWithoutApproval() async throws {
+        try await withScript { script in
+            let connection = try await approvedConnection()
+            let deployer = try await connection.kit.getDeployer()
+            let derived = try SmartAccountUtils.deriveContractAddress(
+                credentialId: addedCredential, deployerPublicKey: deployer.accountId,
+                networkPassphrase: Network.testnet.passphrase)
+            try await connection.storage.save(credential: OZStoredCredential(
+                credentialId: "Y3JlZA", publicKey: generatorPointPublicKey(), contractId: derived,
+                deploymentStatus: .deployed, birthWasmHash: connection.approval.birthWasmHash))
+            connection.kit.setConnectedState(credentialId: "Y3JlZA", contractId: derived)
+            do {
+                _ = try await confirm(connection)
+                XCTFail("expected InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertTrue(error.message.contains("created the connected wallet"), error.message)
+            }
+
+            connection.kit.setConnectedState(credentialId: nil, contractId: derived)
+            do {
+                _ = try await confirm(connection)
+                XCTFail("expected InvalidInput")
+            } catch let error as SmartAccountValidationException.InvalidInput {
+                XCTAssertFalse(error.message.contains("addPasskey"), error.message)
+            }
+
+            connection.kit.setConnectedState(credentialId: "Y3JlZA", contractId: validContractC2)
+            do {
+                _ = try await confirm(connection)
+                XCTFail("expected OwnershipUnverified")
+            } catch let error as SmartAccountWalletException.OwnershipUnverified {
+                XCTAssertFalse(error.message.contains("confirmPasskeySigner"), error.message)
+            }
+            XCTAssertEqual(script.simulateCallCount, 0)
+        }
     }
 }
 
@@ -1128,130 +1371,5 @@ private final class _StubContextRuleParser: OZContextRuleParser, @unchecked Send
         }
         return rule
     }
-}
-
-/// Storage adapter that always fails on write operations. Used by the
-/// `addNewPasskeySigner_storageFails` test to verify the manager surfaces
-/// a storage error rather than silently proceeding when persistence is broken.
-private final class _FailingStorageAdapter: OZStorageAdapter, @unchecked Sendable {
-
-    private let failOnWrite: Bool
-    private let failOnRead: Bool
-
-    init(failOnWrite: Bool = false, failOnRead: Bool = false) {
-        self.failOnWrite = failOnWrite
-        self.failOnRead = failOnRead
-    }
-
-    func save(credential: OZStoredCredential) async throws {
-        if failOnWrite {
-            throw SmartAccountStorageException.writeFailed(key: credential.credentialId)
-        }
-    }
-
-    func get(credentialId: String) async throws -> OZStoredCredential? {
-        if failOnRead {
-            throw SmartAccountStorageException.readFailed(key: credentialId)
-        }
-        return nil
-    }
-
-    func getByContract(contractId: String) async throws -> [OZStoredCredential] {
-        if failOnRead {
-            throw SmartAccountStorageException.readFailed(key: contractId)
-        }
-        return []
-    }
-
-    func getAll() async throws -> [OZStoredCredential] {
-        if failOnRead {
-            throw SmartAccountStorageException.readFailed(key: "all")
-        }
-        return []
-    }
-
-    func delete(credentialId: String) async throws {
-        if failOnWrite {
-            throw SmartAccountStorageException.writeFailed(key: credentialId)
-        }
-    }
-
-    func update(credentialId: String, updates: OZStoredCredentialUpdate) async throws {
-        if failOnWrite {
-            throw SmartAccountStorageException.writeFailed(key: credentialId)
-        }
-    }
-
-    func clear() async throws {
-        if failOnWrite {
-            throw SmartAccountStorageException.writeFailed(key: "all")
-        }
-    }
-
-    func saveSession(_ session: OZStoredSession) async throws {
-        if failOnWrite {
-            throw SmartAccountStorageException.writeFailed(key: "session")
-        }
-    }
-
-    func getSession() async throws -> OZStoredSession? {
-        if failOnRead {
-            throw SmartAccountStorageException.readFailed(key: "session")
-        }
-        return nil
-    }
-
-    func clearSession() async throws {
-        if failOnWrite {
-            throw SmartAccountStorageException.writeFailed(key: "session")
-        }
-    }
-}
-
-/// A plain `Error` that is not a ``SmartAccountException``. Used to drive the
-/// generic-catch branches in `addNewPasskeySigner` (non-WebAuthn registration
-/// error and non-SmartAccount credential-persistence error).
-private struct _PlainError: Error {
-    let detail: String
-}
-
-/// Credential manager double whose `createPendingCredential` always throws a
-/// configurable error. The remaining protocol methods are no-ops; the signer
-/// manager's new-passkey flow only reaches `createPendingCredential` before the
-/// failure surfaces. Records how many times `createPendingCredential` was
-/// invoked so tests can assert the failure originated there.
-private final class _ThrowingCredentialManager: OZCredentialManagerProtocol, @unchecked Sendable {
-
-    private let error: Error
-    private let lock = NSLock()
-    private var _createPendingCalls = 0
-
-    var createPendingCalls: Int {
-        lock.lock(); defer { lock.unlock() }
-        return _createPendingCalls
-    }
-
-    init(error: Error) {
-        self.error = error
-    }
-
-    func createPendingCredential(
-        credentialId: String,
-        publicKey: Data,
-        contractId: String,
-        nickname: String?,
-        transports: [String]?,
-        deviceType: String?,
-        backedUp: Bool?
-    ) async throws -> OZStoredCredential {
-        lock.withLock { _createPendingCalls += 1 }
-        throw error
-    }
-
-    func getCredential(credentialId: String) async throws -> OZStoredCredential? { nil }
-    func markDeploymentFailed(credentialId: String, error: String) async throws {}
-    func setPrimary(credentialId: String) async throws {}
-    func updateLastUsed(credentialId: String) async throws {}
-    func deleteCredential(credentialId: String) async throws {}
 }
 

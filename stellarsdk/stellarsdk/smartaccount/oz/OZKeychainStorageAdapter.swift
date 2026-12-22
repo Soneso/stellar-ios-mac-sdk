@@ -140,7 +140,7 @@ public final actor OZKeychainStorageAdapter: OZStorageAdapter {
             throw error
         } catch {
             throw SmartAccountStorageException.ReadFailed(
-                message: "Storage read failed for contract: \(contractId)",
+                message: "Storage read failed for contract: \(SecretSeedRedaction.keyPositionText(contractId))",
                 cause: error
             )
         }
@@ -211,21 +211,11 @@ public final actor OZKeychainStorageAdapter: OZStorageAdapter {
     }
 
     public func clear() async throws {
-        do {
-            let index = try readIndex()
-            for id in index.ids {
-                try keychainDelete(account: OZStorageKeys.credentialKeyPrefix + id)
-            }
-            try keychainDelete(account: OZStorageKeys.credentialIndexKey)
-            try keychainDelete(account: OZStorageKeys.sessionKey)
-        } catch let error as SmartAccountStorageException {
-            throw error
-        } catch {
-            throw SmartAccountStorageException.WriteFailed(
-                message: "Storage write failed for key: clear all",
-                cause: error
-            )
+        for account in try keychainAccounts() where account.hasPrefix(OZStorageKeys.credentialKeyPrefix) {
+            try keychainDelete(account: account)
         }
+        try keychainDelete(account: OZStorageKeys.credentialIndexKey)
+        try keychainDelete(account: OZStorageKeys.sessionKey)
     }
 
     // ========================================================================
@@ -253,17 +243,7 @@ public final actor OZKeychainStorageAdapter: OZStorageAdapter {
                 return nil
             }
             let serializable = try decodeFromString(SerializableSession.self, jsonString)
-            let session = serializable.toStoredSession()
-
-            // why: an expired session is treated as if no session exists; it is
-            // also dropped from storage on read so a subsequent read does not
-            // need to re-evaluate expiry against the same stale entry. Callers
-            // receive the simple "valid session OR nil" contract.
-            if session.isExpired {
-                try keychainDelete(account: OZStorageKeys.sessionKey)
-                return nil
-            }
-            return session
+            return serializable.toStoredSession()
         } catch let error as SmartAccountStorageException {
             throw error
         } catch {
@@ -339,7 +319,8 @@ public final actor OZKeychainStorageAdapter: OZStorageAdapter {
     /// - Throws: `SmartAccountStorageException.ReadFailed` for any non-success, non-not-found
     ///   `OSStatus`. This includes `errSecInteractionNotAllowed` (device
     ///   locked), `errSecMissingEntitlement` (CI / unsigned binary without
-    ///   Keychain entitlement), and other transport-level failures.
+    ///   Keychain entitlement), and other transport-level failures. Also for an entry
+    ///   whose value is not UTF-8 data.
     private func keychainRead(account: String) throws -> String? {
         var query = baseQuery(account: account)
         query[kSecReturnData] = true
@@ -353,15 +334,49 @@ public final actor OZKeychainStorageAdapter: OZStorageAdapter {
 
         switch status {
         case errSecSuccess:
-            guard let data = resultRef as? Data else {
-                return nil
+            guard let data = resultRef as? Data, let value = String(data: data, encoding: .utf8) else {
+                throw SmartAccountStorageException.ReadFailed(
+                    message: "Keychain entry for account '\(account)' is not UTF-8 data"
+                )
             }
-            return String(data: data, encoding: .utf8)
+            return value
         case errSecItemNotFound:
             return nil
         default:
             throw SmartAccountStorageException.ReadFailed(
                 message: "Keychain read failed for account '\(account)' with OSStatus: \(status)"
+            )
+        }
+    }
+
+    /// Lists the account names of every item stored under this adapter's service, without
+    /// reading their values.
+    ///
+    /// - Throws: `SmartAccountStorageException.ReadFailed` for any non-success, non-not-found
+    ///   `OSStatus`, and for a successful answer without an attribute list.
+    private func keychainAccounts() throws -> [String] {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: serviceName,
+            kSecReturnAttributes: true,
+            kSecMatchLimit: kSecMatchLimitAll,
+        ]
+
+        var resultRef: CFTypeRef?
+        let status = shim.copyMatching(query: query as CFDictionary, result: &resultRef)
+        switch status {
+        case errSecSuccess:
+            guard let items = resultRef as? [[String: Any]] else {
+                throw SmartAccountStorageException.ReadFailed(
+                    message: "Keychain listing for service '\(serviceName)' returned no attribute list"
+                )
+            }
+            return items.compactMap { $0[kSecAttrAccount as String] as? String }
+        case errSecItemNotFound:
+            return []
+        default:
+            throw SmartAccountStorageException.ReadFailed(
+                message: "Keychain listing failed for service '\(serviceName)' with OSStatus: \(status)"
             )
         }
     }

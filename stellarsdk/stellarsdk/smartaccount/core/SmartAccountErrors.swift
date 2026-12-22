@@ -33,6 +33,18 @@ public enum SmartAccountErrorCode: Int, Sendable, CaseIterable {
     case walletAlreadyExists = 2002
     case walletNotFound = 2003
 
+    /// The smart account runs code the config does not accept.
+    case walletCodeNotAccepted = 2005
+
+    /// The smart account's creation could not be verified against the accepted birth profile.
+    case walletProvenanceUnverified = 2006
+
+    /// The passkey could not prove that it controls a signer of the smart account.
+    case walletOwnershipUnverified = 2007
+
+    /// The indexer has not yet indexed the ledger that holds the smart account's creation.
+    case walletIndexerBehind = 2008
+
     // 3xxx: Credential errors
 
     case credentialNotFound = 3001
@@ -134,7 +146,7 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
     ///   - code: The stable numeric error code for the condition.
     ///   - message: Human-readable description of the condition.
     ///   - cause: Optional underlying error that triggered this exception.
-    fileprivate init(code: SmartAccountErrorCode, message: String, cause: Error? = nil) {
+    internal init(code: SmartAccountErrorCode, message: String, cause: Error? = nil) {
         self.code = code
         self.message = message
         self.cause = cause
@@ -144,7 +156,7 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
     /// message when one is present.
     public var description: String {
         var output = "SmartAccountException [\(code.code)]: \(message)"
-        if let causeMessage = SmartAccountException.message(of: cause) {
+        if let causeMessage = SmartAccountException.messageOf(cause) {
             output += " (caused by: \(causeMessage))"
         }
         return output
@@ -169,7 +181,7 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
         if let smartAccountError = err as? SmartAccountException {
             return smartAccountError
         }
-        let message = SmartAccountException.message(of: err) ?? String(describing: err)
+        let message = SmartAccountException.messageOf(err) ?? String(describing: err)
         switch defaultCode {
         case .invalidConfig:
             return SmartAccountConfigurationException.InvalidConfig(message: message, cause: err)
@@ -181,6 +193,14 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
             return SmartAccountWalletException.AlreadyExists(message: message, cause: err)
         case .walletNotFound:
             return SmartAccountWalletException.NotFound(message: message, cause: err)
+        case .walletCodeNotAccepted:
+            return SmartAccountWalletException.CodeNotAccepted(message: message, cause: err)
+        case .walletProvenanceUnverified:
+            return SmartAccountWalletException.ProvenanceUnverified(message: message, cause: err)
+        case .walletOwnershipUnverified:
+            return SmartAccountWalletException.OwnershipUnverified(message: message, cause: err)
+        case .walletIndexerBehind:
+            return SmartAccountWalletException.IndexerBehind(message: message, cause: err)
         case .credentialNotFound:
             return SmartAccountCredentialException.NotFound(message: message, cause: err)
         case .credentialAlreadyExists:
@@ -230,9 +250,9 @@ public class SmartAccountException: Error, CustomStringConvertible, @unchecked S
         }
     }
 
-    /// Best-effort message extraction for an arbitrary error, used when formatting `cause`
-    /// information without losing the underlying description.
-    private static func message(of error: Error?) -> String? {
+    /// Best-effort message of an arbitrary error: the message of a `SmartAccountException`,
+    /// else the `localizedDescription`, else `String(describing:)`; `nil` for no error.
+    internal static func messageOf(_ error: Error?) -> String? {
         guard let error = error else { return nil }
         if let smartAccountError = error as? SmartAccountException {
             return smartAccountError.message
@@ -300,6 +320,102 @@ public class SmartAccountWalletException: SmartAccountException, @unchecked Send
         }
     }
 
+    /// The smart account runs code that is not in `acceptedWasmHashes`, or no WASM code.
+    /// An instance made by `wrapError` carries no contract ID, no hash and an empty list.
+    public final class CodeNotAccepted: SmartAccountWalletException, @unchecked Sendable {
+
+        /// The refused smart account; `nil` for an instance made by `wrapError`.
+        public let contractId: String?
+
+        /// The WASM hash the account runs, in lowercase hex; `nil` when it runs no WASM code
+        /// or the instance was made by `wrapError`.
+        public let actualWasmHash: String?
+
+        /// The accepted hashes the check applied, in lowercase; empty for an instance made
+        /// by `wrapError`.
+        public let acceptedWasmHashes: [String]
+
+        /// Creates the error without a contract ID, a hash and a list; `wrapError` uses it.
+        public init(message: String, cause: Error? = nil) {
+            self.contractId = nil
+            self.actualWasmHash = nil
+            self.acceptedWasmHashes = []
+            super.init(code: .walletCodeNotAccepted, message: message, cause: cause)
+        }
+
+        fileprivate init(
+            message: String,
+            contractId: String?,
+            actualWasmHash: String?,
+            acceptedWasmHashes: [String],
+            cause: Error? = nil
+        ) {
+            self.contractId = contractId
+            self.actualWasmHash = actualWasmHash
+            self.acceptedWasmHashes = acceptedWasmHashes
+            super.init(code: .walletCodeNotAccepted, message: message, cause: cause)
+        }
+    }
+
+    /// A passkey could not prove that it controls a signer of a smart account. An instance
+    /// made by `wrapError` carries no contract ID and no credential ID.
+    public final class OwnershipUnverified: SmartAccountWalletException, @unchecked Sendable {
+
+        /// The smart account; `nil` for an instance made by `wrapError`.
+        public let contractId: String?
+
+        /// The credential ID of the passkey; `nil` for an instance made by `wrapError`.
+        public let credentialId: String?
+
+        /// Creates the error without a contract ID and a credential ID; `wrapError` uses it.
+        public init(message: String, cause: Error? = nil) {
+            self.contractId = nil
+            self.credentialId = nil
+            super.init(code: .walletOwnershipUnverified, message: message, cause: cause)
+        }
+
+        fileprivate init(message: String, contractId: String, credentialId: String, cause: Error?) {
+            self.contractId = contractId
+            self.credentialId = credentialId
+            super.init(code: .walletOwnershipUnverified, message: message, cause: cause)
+        }
+    }
+
+    /// The indexer answer does not list the smart account yet and has not indexed the
+    /// latest ledger. An instance made by `wrapError` carries no contract ID and no ledgers.
+    public final class IndexerBehind: SmartAccountWalletException, @unchecked Sendable {
+
+        /// The smart account; `nil` for an instance made by `wrapError`.
+        public let contractId: String?
+
+        /// The last ledger the indexer has indexed; `nil` for an instance made by `wrapError`.
+        public let indexedThroughLedger: Int?
+
+        /// The latest ledger the RPC reported; `nil` for an instance made by `wrapError`.
+        public let latestLedger: Int?
+
+        /// Creates the error without a contract ID and ledgers; `wrapError` uses it.
+        public init(message: String, cause: Error? = nil) {
+            self.contractId = nil
+            self.indexedThroughLedger = nil
+            self.latestLedger = nil
+            super.init(code: .walletIndexerBehind, message: message, cause: cause)
+        }
+
+        fileprivate init(
+            message: String,
+            contractId: String,
+            indexedThroughLedger: Int,
+            latestLedger: Int,
+            cause: Error?
+        ) {
+            self.contractId = contractId
+            self.indexedThroughLedger = indexedThroughLedger
+            self.latestLedger = latestLedger
+            super.init(code: .walletIndexerBehind, message: message, cause: cause)
+        }
+    }
+
     public static func notConnected(details: String? = nil, cause: Error? = nil) -> NotConnected {
         return NotConnected(message: details ?? "Wallet is not connected", cause: cause)
     }
@@ -310,6 +426,85 @@ public class SmartAccountWalletException: SmartAccountException, @unchecked Send
 
     public static func notFound(identifier: String, cause: Error? = nil) -> NotFound {
         return NotFound(message: "Wallet not found: \(identifier)", cause: cause)
+    }
+
+    /// Creates the code identity error for a smart account whose code the config does not
+    /// accept.
+    ///
+    /// - Parameters:
+    ///   - contractId: The refused smart account.
+    ///   - actualWasmHash: The WASM hash the account runs, or `nil` when it runs no WASM code.
+    ///   - acceptedWasmHashes: The accepted hashes the check applied.
+    ///   - cause: Optional underlying error that triggered this exception.
+    /// - Returns: The code identity error.
+    public static func codeNotAccepted(
+        contractId: String,
+        actualWasmHash: String?,
+        acceptedWasmHashes: [String],
+        cause: Error? = nil
+    ) -> CodeNotAccepted {
+        let normalizedActual = actualWasmHash?.lowercased()
+        let normalizedAccepted = acceptedWasmHashes.map { $0.lowercased() }
+        let message: String
+        if let actual = normalizedActual {
+            message = "Smart account \(contractId) runs code \(actual) that is not in acceptedWasmHashes. If the account was upgraded on purpose, add this hash to acceptedWasmHashes."
+        } else {
+            message = "Smart account \(contractId) runs no WASM code, so it cannot match acceptedWasmHashes."
+        }
+        return CodeNotAccepted(
+            message: message,
+            contractId: contractId,
+            actualWasmHash: normalizedActual,
+            acceptedWasmHashes: normalizedAccepted,
+            cause: cause
+        )
+    }
+
+    /// Creates the ownership error for a passkey that could not prove control of a signer of
+    /// a smart account.
+    ///
+    /// - Parameters:
+    ///   - contractId: The smart account.
+    ///   - credentialId: The credential ID of the passkey.
+    ///   - details: What the check found and how to proceed, appended to the message.
+    ///   - cause: Optional underlying error that triggered this exception.
+    /// - Returns: The ownership error.
+    public static func ownershipUnverified(
+        contractId: String,
+        credentialId: String,
+        details: String,
+        cause: Error? = nil
+    ) -> OwnershipUnverified {
+        return OwnershipUnverified(
+            message: "Passkey \(credentialId) does not prove control of smart account \(contractId): \(details)",
+            contractId: contractId,
+            credentialId: credentialId,
+            cause: cause
+        )
+    }
+
+    /// Creates the error for an indexer answer that does not list the smart account and has
+    /// not indexed the latest ledger.
+    ///
+    /// - Parameters:
+    ///   - contractId: The smart account.
+    ///   - indexedThroughLedger: The last ledger the indexer has indexed.
+    ///   - latestLedger: The latest ledger the RPC reported.
+    ///   - cause: Optional underlying error that triggered this exception.
+    /// - Returns: The indexer-behind error.
+    public static func indexerBehind(
+        contractId: String,
+        indexedThroughLedger: Int,
+        latestLedger: Int,
+        cause: Error? = nil
+    ) -> IndexerBehind {
+        return IndexerBehind(
+            message: "The indexer has indexed through ledger \(indexedThroughLedger), behind the latest ledger \(latestLedger), and does not list smart account \(contractId) yet; retry once it has caught up",
+            contractId: contractId,
+            indexedThroughLedger: indexedThroughLedger,
+            latestLedger: latestLedger,
+            cause: cause
+        )
     }
 }
 
@@ -349,7 +544,7 @@ public class SmartAccountCredentialException: SmartAccountException, @unchecked 
     }
 
     public static func notFound(credentialId: String, cause: Error? = nil) -> NotFound {
-        return NotFound(message: "Credential not found: \(credentialId)", cause: cause)
+        return NotFound(message: "Credential not found: \(SecretSeedRedaction.keyPositionText(credentialId))", cause: cause)
     }
 
     public static func alreadyExists(credentialId: String, cause: Error? = nil) -> AlreadyExists {
@@ -424,9 +619,8 @@ public class SmartAccountTransactionException: SmartAccountException, @unchecked
     ///
     /// A failure the RPC reports in its simulation response carries the response's diagnostic
     /// events in ``diagnosticEventsXdr`` and the contract error the response reports in
-    /// ``reportedContractError``; `OZContractErrorCodes.decodeFromSimulationFailure(_:)` names
-    /// a known code. Transport, JSON-RPC and parsing failures and the kit's own checks carry
-    /// `[]` and `nil`.
+    /// ``reportedContractError``. Transport, JSON-RPC and parsing failures and the kit's own
+    /// checks carry `[]` and `nil`.
     public final class SimulationFailed: SmartAccountTransactionException, @unchecked Sendable {
 
         /// The diagnostic events of the failed simulation response as base64

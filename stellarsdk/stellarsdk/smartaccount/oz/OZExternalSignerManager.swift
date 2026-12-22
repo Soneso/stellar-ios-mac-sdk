@@ -143,6 +143,12 @@ public struct OZExternalSignerInfo: Sendable, Codable, Equatable, Hashable {
 /// ```swift
 /// let address = try await manager.addFromSecret(secretKey: "SCZANGBA5YHT...")
 /// ```
+///
+/// Public async throwing calls and `addEd25519FromRawKey` end with `CancellationError`
+/// when the caller's task is cancelled; `remove(address:)` and `removeAll()` still clear
+/// their in-memory signing material before throwing `CancellationError`. The nonthrowing
+/// `canSignFor`, `get`, `getAll`, `hasSigners` and `canSignEd25519For` keep their return
+/// values; `removeEd25519` completes normally.
 public actor OZExternalSignerManager {
 
     private let addressLogPrefixCount = 8
@@ -220,6 +226,12 @@ public actor OZExternalSignerManager {
     /// - Throws: ``SmartAccountSignerException/Invalid`` when the secret key is malformed
     ///           or keypair creation otherwise fails.
     public func addFromSecret(secretKey: String) async throws -> String {
+        return try await endingCancelledCallAsCancellation {
+            try await performAddFromSecret(secretKey: secretKey)
+        }
+    }
+
+    private func performAddFromSecret(secretKey: String) async throws -> String {
 
         let keypair: KeyPair
         do {
@@ -337,6 +349,9 @@ public actor OZExternalSignerManager {
     /// the same address; the wallet adapter is only consulted when no keypair
     /// signer matches.
     ///
+    /// This method does not check whether the entry changes the smart account; the signing
+    /// pipelines of the kit make that check.
+    ///
     /// - Parameters:
     ///   - address: The G-address identifying which signer to use.
     ///   - authEntry: Base64-encoded `HashIDPreimage` XDR to sign.
@@ -347,6 +362,15 @@ public actor OZExternalSignerManager {
     ///           address is a muxed account (M...) or muxed contract (W...) address, which
     ///           Soroban auth never takes, or when the signing operation fails.
     public func signAuthEntry(
+        address: String,
+        authEntry: String
+    ) async throws -> OZSignAuthEntryResult {
+        return try await endingCancelledCallAsCancellation {
+            try await performSignAuthEntry(address: address, authEntry: authEntry)
+        }
+    }
+
+    private func performSignAuthEntry(
         address: String,
         authEntry: String
     ) async throws -> OZSignAuthEntryResult {
@@ -374,7 +398,7 @@ public actor OZExternalSignerManager {
                 )
             } catch {
                 throw SmartAccountTransactionException.signingFailed(
-                    reason: "External wallet signing failed for \(address): \(describe(error))",
+                    reason: "External wallet signing failed for \(SecretSeedRedaction.keyPositionText(address)): \(describe(error))",
                     cause: error
                 )
             }
@@ -394,7 +418,7 @@ public actor OZExternalSignerManager {
             )
         }
 
-        throw SmartAccountSignerException.notFound(signerId: address)
+        throw SmartAccountSignerException.notFound(signerId: SecretSeedRedaction.keyPositionText(address))
     }
 
     /// Verifies an external-wallet adapter's signature against the supplied
@@ -417,7 +441,7 @@ public actor OZExternalSignerManager {
         }
         guard let signatureBytes = Data(base64Encoded: signatureBase64) else {
             throw SmartAccountTransactionException.signingFailed(
-                reason: "Wallet adapter returned non-base64 signature for \(expectedSignerAddress)"
+                reason: "Wallet adapter returned non-base64 signature for \(SecretSeedRedaction.keyPositionText(expectedSignerAddress))"
             )
         }
 
@@ -426,7 +450,7 @@ public actor OZExternalSignerManager {
             signerKeyPair = try KeyPair(accountId: expectedSignerAddress)
         } catch {
             throw SmartAccountTransactionException.signingFailed(
-                reason: "Failed to derive public key from wallet signer address \(expectedSignerAddress): \(describe(error))",
+                reason: "Failed to derive public key from wallet signer address \(SecretSeedRedaction.keyPositionText(expectedSignerAddress)): \(describe(error))",
                 cause: error
             )
         }
@@ -459,24 +483,47 @@ public actor OZExternalSignerManager {
     /// address that is somehow registered as both a keypair and a wallet is fully
     /// cleared.
     ///
+    /// When the caller's task is already cancelled, the in-memory keypair for
+    /// `address` is still removed before the call throws `CancellationError`;
+    /// disconnecting the external wallet adapter stops on cancellation only after
+    /// the in-memory keypair has been cleared.
+    ///
     /// - Parameter address: The G-address of the signer to remove.
-    /// - Throws: Rethrows any error raised by the adapter.
+    /// - Throws: `CancellationError` when the caller's task is cancelled (after
+    ///           clearing the in-memory keypair); otherwise rethrows any error
+    ///           raised by the adapter.
     public func remove(address: String) async throws {
-
         keypairSigners.removeValue(forKey: address)
-
-        try await walletAdapter?.disconnectByAddress(address: address)
+        try Task.checkCancellation()
+        guard let adapter = walletAdapter else {
+            return
+        }
+        return try await endingCancelledCallAsCancellation {
+            try await adapter.disconnectByAddress(address: address)
+        }
     }
 
     /// Removes all signers. Clears in-memory keypair signers, in-memory Ed25519
-    /// keypairs, and disconnects all external wallets. Failures propagate to the
-    /// caller.
+    /// keypairs, and disconnects all external wallets.
+    ///
+    /// When the caller's task is already cancelled, all in-memory keypair and
+    /// Ed25519 signing material is still cleared before the call throws
+    /// `CancellationError`; disconnecting the external wallet adapter stops on
+    /// cancellation only after the in-memory material has been cleared.
+    ///
+    /// - Throws: `CancellationError` when the caller's task is cancelled (after
+    ///           clearing in-memory signing material); otherwise rethrows any
+    ///           error raised by the adapter.
     public func removeAll() async throws {
-
         keypairSigners.removeAll()
         ed25519Signers.removeAll()
-
-        try await walletAdapter?.disconnect()
+        try Task.checkCancellation()
+        guard let adapter = walletAdapter else {
+            return
+        }
+        return try await endingCancelledCallAsCancellation {
+            try await adapter.disconnect()
+        }
     }
 
     /// Drops in-memory keypair and Ed25519 signing secrets only. Unlike
@@ -509,10 +556,11 @@ public actor OZExternalSignerManager {
     ///   contract strkey or when `secretKeyBytes` is not exactly 32 bytes;
     ///   ``SmartAccountSignerException/Invalid`` when keypair construction fails.
     public func addEd25519FromRawKey(secretKeyBytes: Data, verifierAddress: String) throws -> Data {
+        try Task.checkCancellation()
         if !verifierAddress.isValidContractId() {
             throw SmartAccountValidationException.invalidInput(
                 field: "verifierAddress",
-                reason: "Ed25519 signer has an invalid verifier address (must be a C... contract strkey): \(verifierAddress)"
+                reason: "Ed25519 signer has an invalid verifier address (must be a C... contract strkey): \(SecretSeedRedaction.keyPositionText(verifierAddress))"
             )
         }
         guard secretKeyBytes.count == SmartAccountConstants.ed25519SecretSeedSize else {
@@ -568,18 +616,42 @@ public actor OZExternalSignerManager {
     /// ``OZExternalEd25519SignerAdapter/signAuthDigest(authDigest:publicKey:)``. Otherwise
     /// the in-memory keypair registry is used. Throws when neither source is available.
     ///
+    /// This method does not check whether the entry changes the smart account; the signing
+    /// pipelines of the kit make that check. It does not verify the signature; the
+    /// multi-signer submission does.
+    ///
     /// - Parameters:
     ///   - verifierAddress: Contract address (`C…` strkey) of the Ed25519 verifier contract.
     ///   - publicKey: 32-byte Ed25519 public key identifying the signer slot.
     ///   - authDigest: 32-byte auth digest to sign.
     /// - Returns: 64-byte raw Ed25519 signature over `authDigest`.
-    /// - Throws: ``SmartAccountValidationException/InvalidInput`` when no signing source is registered;
-    ///   ``SmartAccountTransactionException/SigningFailed`` when the adapter or in-memory keypair fails.
+    /// - Throws: ``SmartAccountValidationException/InvalidInput`` (code 7003) when `authDigest`
+    ///   is not 32 bytes, before the adapter is called, and when no signing source is registered;
+    ///   ``SmartAccountTransactionException/SigningFailed`` (code 5002) when the adapter's
+    ///   `signAuthDigest` throws, with that error as cause, and when it returns other than 64
+    ///   bytes. A cancelled task ends with `CancellationError`.
     public func signEd25519AuthDigest(
         verifierAddress: String,
         publicKey: Data,
         authDigest: Data
     ) async throws -> Data {
+        return try await endingCancelledCallAsCancellation {
+            try await performSignEd25519AuthDigest(verifierAddress: verifierAddress, publicKey: publicKey, authDigest: authDigest)
+        }
+    }
+
+    private func performSignEd25519AuthDigest(
+        verifierAddress: String,
+        publicKey: Data,
+        authDigest: Data
+    ) async throws -> Data {
+        // The auth digest is a SHA-256 hash.
+        guard authDigest.count == 32 else {
+            throw SmartAccountValidationException.invalidInput(
+                field: "authDigest",
+                reason: "The auth digest must be 32 bytes, got: \(authDigest.count)"
+            )
+        }
         if let adapter = ed25519Adapter, adapter.canSignFor(verifierAddress: verifierAddress, publicKey: publicKey) {
             // Exit actor isolation for the potentially long-running adapter call.
             let rawSignature: Data
@@ -587,8 +659,14 @@ public actor OZExternalSignerManager {
                 rawSignature = try await adapter.signAuthDigest(authDigest: authDigest, publicKey: publicKey)
             } catch {
                 throw SmartAccountTransactionException.signingFailed(
-                    reason: "Ed25519 adapter signing failed for verifier \(verifierAddress): \(SmartAccountException.messageOf(error) ?? "adapter signing failed")",
+                    reason: "Ed25519 adapter signing failed for verifier \(SecretSeedRedaction.keyPositionText(verifierAddress)): \(SmartAccountException.messageOf(error) ?? "adapter signing failed")",
                     cause: error
+                )
+            }
+            guard rawSignature.count == SmartAccountConstants.ed25519SignatureSize else {
+                throw SmartAccountTransactionException.signingFailed(
+                    reason: "Ed25519 adapter returned \(rawSignature.count) bytes for verifier " +
+                        "\(SecretSeedRedaction.keyPositionText(verifierAddress)); expected \(SmartAccountConstants.ed25519SignatureSize)"
                 )
             }
             return rawSignature
@@ -597,10 +675,11 @@ public actor OZExternalSignerManager {
         // Snapshot the in-memory keypair from actor-isolated state (no await needed here).
         let storeKey = Ed25519SignerKey(verifierAddress: verifierAddress, publicKey: publicKey)
         guard let keypair = ed25519Signers[storeKey] else {
-            let prefix = String(verifierAddress.prefix(addressLogPrefixCount))
+            let verifierText = SecretSeedRedaction.seedKind(of: verifierAddress)
+                ?? (String(verifierAddress.prefix(addressLogPrefixCount)) + "...")
             throw SmartAccountValidationException.invalidInput(
                 field: "selectedSigners",
-                reason: "Ed25519 signer (verifier=\(prefix)...) has no signing source. " +
+                reason: "Ed25519 signer (verifier=\(verifierText)) has no signing source. " +
                     "Register a keypair via addEd25519FromRawKey(...), " +
                     "or supply an Ed25519 adapter via config.externalEd25519Adapter at kit construction."
             )

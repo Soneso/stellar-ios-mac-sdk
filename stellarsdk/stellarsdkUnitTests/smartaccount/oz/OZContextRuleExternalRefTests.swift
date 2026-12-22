@@ -36,7 +36,7 @@ final class OZContextRuleExternalRefTests: XCTestCase {
         return try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: owner
         )
     }
@@ -127,7 +127,7 @@ final class OZContextRuleExternalRefTests: XCTestCase {
         _ entry: SorobanAuthorizationEntryXDR,
         rules: [OZParsedContextRule]
     ) async throws -> [UInt32] {
-        return try await manager().resolveContextRuleIdsForEntry(entry: entry, signers: [], contextRules: rules)
+        return try await manager().resolveContextRuleIdsForEntry(entry: entry, signers: [], contextRules: rules, latestLedger: nil)
     }
 
     private func assertNoRuleMatches(
@@ -371,13 +371,26 @@ final class OZContextRuleExternalRefTests: XCTestCase {
         XCTAssertEqual(decomposedIds, [11])
     }
 
-    func test_resolve_malformedUtf8Tag_isReadWithReplacementCharacters() async throws {
+    /// Tag bytes that are not UTF-8 match no external-reference rule, as the contract compares
+    /// tag bytes; a Default rule still takes the deployment.
+    func test_resolve_malformedUtf8Tag_matchesOnlyADefaultRule() async throws {
         let entry = try createEntry(executable: try externalRefExecutable(owner: owner, tagBytes: Data([0x76, 0xFF, 0x31])))
-        let ids = try await resolve(entry, rules: [
+        let externalRefRules = [
             rule(12, .createContractExternalRef(owner: owner, tag: "v1")),
             rule(13, .createContractExternalRef(owner: owner, tag: "v\u{FFFD}1"))
-        ])
-        XCTAssertEqual(ids, [13])
+        ]
+        let ids = try await resolve(entry, rules: externalRefRules + [rule(0, .defaultRule)])
+        XCTAssertEqual(ids, [0])
+
+        do {
+            _ = try await resolve(entry, rules: externalRefRules)
+            XCTFail("expected no rule to match")
+        } catch let error as SmartAccountValidationException.InvalidInput {
+            XCTAssertTrue(
+                error.message.contains("No context rule matches CreateContractExternalRef:\(owner):invalid UTF-8 tag 76ff31."),
+                "unexpected message: \(error.message)"
+            )
+        }
     }
 
     func test_resolve_otherOwnerOrTagOnly_matchesNoRule() async throws {
@@ -433,11 +446,12 @@ final class OZContextRuleExternalRefTests: XCTestCase {
         let config = try OZSmartAccountConfig(
             rpcUrl: "https://mock-rpc.invalid/rpc",
             networkPassphrase: Network.testnet.passphrase,
-            accountWasmHash: "a" + String(repeating: "0", count: 63),
+            accountWasmHash: "1b5f4534a76322da2ad7c745f6900857a6802b0ca79850c35a03561df997785a",
             webauthnVerifierAddress: owner,
             deployerKeypair: deployer,
             webauthnProvider: provider,
-            storage: storage
+            storage: storage,
+            acceptedWasmHashes: [OZAuthDigestWasm.defaultLegacyHex, OZAuthDigestWasm.v080Hex]
         )
         let kit = OZSmartAccountKit(
             config: config,

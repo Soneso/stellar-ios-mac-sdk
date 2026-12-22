@@ -74,6 +74,8 @@ MEMBER_FIELDS = (
 # access keyword is public/open; the setter restriction does not change that.
 ACCESS = r'(?:public|open)(?:\((?:set)\))?(?:\s+(?:private|fileprivate|internal|public)\(set\))?'
 GENERICS = r'(?:<[^>]+>)?'
+# A declared name; backticks escape a keyword (`func`) and stay in the output.
+IDENT = r'(?:`\w+`|\w+)'
 
 # Modifiers that may appear (in any order) alongside the access keyword on a
 # stored/computed property or a static constant.
@@ -88,14 +90,22 @@ _INIT_OTHER_MODS = ('convenience', 'required', 'override')
 # Declaration attributes precede the declaration; attributes within types stay.
 RE_ATTRIBUTE = re.compile(r'^(?:@\w+(?:\([^)]*\))?\s*)+')
 RE_EXPLICIT_NONPUBLIC = re.compile(r'^(?:private|fileprivate|internal)\b')
-RE_HAS_PUBLIC = re.compile(r'\b(?:public|open)\b')
+# Words that may precede a member's declaration keyword. The access check reads
+# only this prefix, so a backtick name such as `public` is never taken for one.
+DECL_MODIFIERS = frozenset((
+    'public', 'open', 'private', 'fileprivate', 'internal', 'package',
+    'static', 'class', 'final', 'override', 'lazy', 'weak', 'unowned',
+    'convenience', 'required', 'mutating', 'nonmutating', 'indirect',
+    'dynamic', 'optional', 'prefix', 'postfix', 'infix', 'nonisolated',
+    'isolated', 'borrowing', 'consuming', 'distributed',
+))
 
-RE_TYPEALIAS = re.compile(r'(?:typealias)\s+(\w+)\s*=\s*(.+)')
+RE_TYPEALIAS = re.compile(r'(?:typealias)\s+(' + IDENT + r')\s*=\s*(.+)')
 
 # Static/class constant. The `let`/`var` group is captured deliberately so the
 # storage keyword survives into the output; do NOT collapse `let` into `var`.
 RE_STATIC_CONST = re.compile(
-    r'(?:static|class)\s+(let|var)\s+(\w+)\s*'
+    r'(?:static|class)\s+(let|var)\s+(' + IDENT + r')\s*'
     r'(?::\s*([^=]+?))?'          # optional explicit type
     r'(?:\s*=\s*(.*))?$'          # optional initializer RHS (may be empty when a
                                   # closure body was split off as a member block)
@@ -103,7 +113,7 @@ RE_STATIC_CONST = re.compile(
 
 RE_PROPERTY = re.compile(
     r'((?:(?:' + '|'.join(_PROP_OTHER_MODS) + r')\s+)*)'
-    r'(?:var|let)\s+(\w+)\s*'
+    r'(?:var|let)\s+(' + IDENT + r')\s*'
     r'(?::\s*([^=\{]+?))?'        # optional explicit type
     r'(?:\s*=\s*[^\{]+)?'         # optional initializer RHS
     r'(\{.*)?$'                   # optional computed-property accessor block
@@ -116,7 +126,7 @@ RE_INIT = re.compile(
 
 RE_FUNC = re.compile(
     r'((?:(?:' + '|'.join(_METHOD_OTHER_MODS) + r')\s+)*)'
-    r'func\s+([\w+\-*/%<>=!&|^~]+)(' + GENERICS + r')\s*\('
+    r'func\s+(`\w+`|[\w+\-*/%<>=!&|^~]+)(' + GENERICS + r')\s*\('
 )
 
 RE_SUBSCRIPT = re.compile(
@@ -126,7 +136,7 @@ RE_SUBSCRIPT = re.compile(
 
 RE_NESTED_TYPE = re.compile(
     r'((?:final|open)\s+)?'
-    r'(class|struct|enum|protocol|actor)\s+(\w+)'
+    r'(class|struct|enum|protocol|actor)\s+(' + IDENT + r')'
 )
 
 # Enum case declaration (the `case` keyword inside an enum body).
@@ -137,7 +147,7 @@ RE_TYPE_DECL = re.compile(
     r'\b(?:(public|open)\s+)?'
     r'((?:final|open)\s+)?'
     r'(class|struct|enum|protocol|actor|extension)\s+'
-    r'(\w+)'
+    r'(' + IDENT + r')'
     r'(<[^>{]*>)?'
     r'((?:\s*:\s*[\w<>,\s&@]+)?)'  # @ supports @unchecked, @retroactive, etc.
     r'(?:\s+(where\s+[^{]+))?'
@@ -343,8 +353,12 @@ def member_is_public(decl: str, ctx_kind: str, ctx_access: str) -> bool:
     """
     if RE_EXPLICIT_NONPUBLIC.match(decl):
         return False
-    if RE_HAS_PUBLIC.search(decl):
-        return True
+    for token in decl.split(' '):
+        base = token.split('(')[0]
+        if base not in DECL_MODIFIERS:
+            break
+        if base in ('public', 'open'):
+            return True
     # No explicit access modifier: public only by virtue of the context.
     if ctx_kind == "protocol":
         return True

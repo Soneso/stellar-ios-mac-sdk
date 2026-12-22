@@ -49,10 +49,17 @@ public enum OZSmartAccountEvent: Sendable, Equatable, Hashable {
     /// - Parameter contractId: The smart account contract address (`C…` strkey).
     case walletConnectedHeadless(contractId: String)
 
-    /// Emitted when a wallet is disconnected.
+    /// Emitted when the kit's connection to a wallet ends.
     ///
-    /// This event is fired when `disconnect()` is called. The session is cleared,
-    /// but stored credentials remain for future reconnection.
+    /// Fired by `disconnect()`, which clears the session and keeps the stored credentials,
+    /// and by ``OZCredentialManager/clearAll()``, which also removes the credentials. Also
+    /// fired when a connect refuses the wallet the kit is connected to. A session restore ends
+    /// a connection made with the stored session's credential and contract, then fires this
+    /// event, when it ends the stored session or keeps a session that lacks this device's
+    /// approval or addition marker. When that connection changed after the restore began, the
+    /// restore ends nothing and fires no event. A restore ends the stored session when the
+    /// session has expired and its credential has this device's approval or addition marker
+    /// for its wallet, when the kit refuses that wallet or when it finds none.
     ///
     /// - Parameter contractId: The smart account contract address that was disconnected.
     case walletDisconnected(contractId: String)
@@ -77,7 +84,9 @@ public enum OZSmartAccountEvent: Sendable, Equatable, Hashable {
 
     /// Emitted when a session expires during a connection attempt.
     ///
-    /// This event is fired when attempting to restore a session that has expired.
+    /// This event is fired when a restore ends an expired session whose credential has this
+    /// device's approval or addition marker. A restore that keeps an expired session emits no
+    /// `sessionExpired` event.
     /// The application should prompt the user to reconnect.
     ///
     /// - Parameters:
@@ -108,18 +117,13 @@ public enum OZSmartAccountEvent: Sendable, Equatable, Hashable {
     ///   - success: `true` if submitted successfully, `false` if submission failed.
     case transactionSubmitted(hash: String, success: Bool)
 
-    /// Emitted when ``OZCredentialManager/sync(credentialId:)`` cannot reach
-    /// the RPC endpoint and the credential could not be reconciled with
-    /// on-chain state.
-    ///
-    /// The credential is retained in local storage so a subsequent sync
-    /// attempt can retry the on-chain check. The payload identifies which
-    /// credential was being synced and the underlying error that prevented
-    /// the check.
+    /// Emitted when ``OZCredentialManager/sync(credentialId:)`` fails: a request fails or the
+    /// wallet's creation cannot be checked. The sync then throws the same error and leaves the
+    /// record unchanged, so a later sync can check again.
     ///
     /// - Parameters:
     ///   - credentialId: Base64URL-encoded credential identifier being synced.
-    ///   - error: The underlying RPC error that prevented the on-chain check.
+    ///   - error: The error the sync throws.
     case credentialSyncFailed(credentialId: String, error: Error)
 
     // MARK: - Type tag
@@ -444,10 +448,11 @@ public final class OZSmartAccountEventEmitter: @unchecked Sendable {
 
     /// Subscribes to an event of a specific type, but only triggers once.
     ///
-    /// The listener is automatically unsubscribed before its body runs, so even
-    /// if the listener throws, the once-subscription is still removed. The
-    /// returned closure unsubscribes the listener before it ever fires; calling
-    /// it after the event has already fired is a no-op.
+    /// The listener runs for one event only, also when two events of the type
+    /// are emitted at the same time, and is removed before its body runs, so a
+    /// throwing listener is removed too. The returned closure unsubscribes the
+    /// listener: called before an event reaches the listener, it keeps the
+    /// listener from running; called after the event fired, it is a no-op.
     ///
     /// - Parameters:
     ///   - eventType: The ``OZSmartAccountEventType`` tag identifying which event
@@ -460,21 +465,21 @@ public final class OZSmartAccountEventEmitter: @unchecked Sendable {
         _ eventType: OZSmartAccountEventType,
         listener: @escaping OZSmartAccountEventListener
     ) -> OZSmartAccountEventUnsubscribe {
-        // why: the wrapper invokes the unsubscribe closure BEFORE the user
-        // listener body so that a throwing listener still gets removed exactly
-        // once. Calling unsubscribe afterwards would leak the listener whenever
-        // the body raised on its first invocation.
+        // why: `emit` calls a copy of the listener list outside its lock, so
+        // the wrapper can run more than once. Only the event that claims the
+        // box first runs the listener, and the returned closure claims the box
+        // too. The claim unsubscribes, so a throwing listener is removed as well.
         let unsubscribeBox = UnsubscribeBox()
         let unsub = self.on(eventType) { event in
-            unsubscribeBox.callOnce()
+            guard unsubscribeBox.callOnce() else { return }
             try listener(event)
         }
         unsubscribeBox.set(unsub)
-        return { unsubscribeBox.callOnce() }
+        return { _ = unsubscribeBox.callOnce() }
     }
 
-    /// Holds a single unsubscribe closure and ensures it is invoked at most
-    /// once, regardless of how many times callers fire it.
+    /// Holds a single unsubscribe closure and invokes it at most once. The
+    /// first call claims the subscription and returns `true`.
     private final class UnsubscribeBox: @unchecked Sendable {
         private let lock = NSLock()
         private var unsubscribe: OZSmartAccountEventUnsubscribe? = nil
@@ -491,17 +496,18 @@ public final class OZSmartAccountEventEmitter: @unchecked Sendable {
             lock.unlock()
         }
 
-        func callOnce() {
+        func callOnce() -> Bool {
             lock.lock()
             if fired {
                 lock.unlock()
-                return
+                return false
             }
             fired = true
             let captured = unsubscribe
             unsubscribe = nil
             lock.unlock()
             captured?()
+            return true
         }
     }
 
