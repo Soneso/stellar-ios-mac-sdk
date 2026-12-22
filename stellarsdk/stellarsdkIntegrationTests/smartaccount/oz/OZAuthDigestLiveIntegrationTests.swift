@@ -918,7 +918,7 @@ final class OZAuthDigestLiveIntegrationTests: XCTestCase {
         func isMultiSignature(_ account: AccountResponse) -> Bool {
             func weight(_ key: String) -> Int? { account.signers.first { $0.key == key }?.weight }
             return (weight(deployer.accountId) ?? 0) == 0 && signers.allSatisfy { weight($0.accountId) == 1 }
-                && [account.thresholds.lowThreshold, account.thresholds.medThreshold, account.thresholds.highThreshold] == [2, 2, 2]
+                && [account.thresholds.lowThreshold, account.thresholds.medThreshold, account.thresholds.highThreshold] == ([2, 2, 2] as [Int])
         }
         if await account() == nil {
             try await fundTestAccountAndAwaitVisibility(accountId: deployer.accountId, horizon: horizon)
