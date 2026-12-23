@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2355,8 +2385,11 @@
             <p>Determines how a Smart Account transaction is submitted to the network.</p>
 
 <p>By default, the SDK submits via the relayer when one is configured and falls back to
-direct RPC submission otherwise. Pass an explicit <code>OZSubmissionMethod</code> to a transaction
-method&rsquo;s <code>forceMethod</code> parameter to override this default for a single call.</p>
+direct RPC submission otherwise. Wallet funding through <code>fundWallet</code> and <code>autoFund</code> uses
+the RPC unless <code>forceMethod</code> is <code>.relayer</code>, also when a relayer is configured, because the
+relayer sponsors only calls from smart account wallets. Pass an explicit
+<code>OZSubmissionMethod</code> to a transaction method&rsquo;s <code>forceMethod</code> parameter to override this
+default for a single call.</p>
 
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">txOps</span><span class="o">.</span><span class="nf">transfer</span><span class="p">(</span>
@@ -2368,7 +2401,7 @@ method&rsquo;s <code>forceMethod</code> parameter to override this default for a
 </code></pre>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountTypes.swift#L297-L300">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountTypes.swift#L300-L303">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2402,7 +2435,7 @@ method&rsquo;s <code>forceMethod</code> parameter to override this default for a
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountTypes.swift#L298">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountTypes.swift#L301">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2432,7 +2465,7 @@ method&rsquo;s <code>forceMethod</code> parameter to override this default for a
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountTypes.swift#L299">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountTypes.swift#L302">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

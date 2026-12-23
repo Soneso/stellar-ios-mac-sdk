@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2354,8 +2384,11 @@
               </div>
             <p>Result of deploying a pending credential when retrying a failed or deferred wallet deployment.</p>
 
+<p>When auto-submitted, it also carries the transaction hash and the write error of the
+session save.</p>
+
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L81-L102">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L161-L222">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2389,7 +2422,7 @@
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L84">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L164">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2397,9 +2430,9 @@
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk21OZDeployPendingResultV20signedTransactionXdrSSvp"></a>
+                    <a name="/s:10stellarsdk21OZDeployPendingResultV20signedTransactionXdrSSSgvp"></a>
                     <a name="//apple_ref/swift/Property/signedTransactionXdr" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk21OZDeployPendingResultV20signedTransactionXdrSSvp">signedTransactionXdr</a>
+                    <a class="token" href="#/s:10stellarsdk21OZDeployPendingResultV20signedTransactionXdrSSSgvp">signedTransactionXdr</a>
                     </code>
                   </div>
                   <div class="height-container">
@@ -2407,19 +2440,79 @@
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Base64-encoded signed deploy transaction envelope.</p>
+                        <p>Signed deploy envelope for a non-shared deployer keypair with a secret; nil for the shared default deployer or a <code>deployerSigner</code>.</p>
 
                       </div>
                       <div class="declaration">
                         <h4>Declaration</h4>
                         <div class="language">
                           <p class="aside-title">Swift</p>
-                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">signedTransactionXdr</span><span class="p">:</span> <span class="kt">String</span></code></pre>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">signedTransactionXdr</span><span class="p">:</span> <span class="kt">String</span><span class="p">?</span></code></pre>
 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L87">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L167">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk21OZDeployPendingResultV14relayerPayloadAA019OZRelayerDeploymentF0VSgvp"></a>
+                    <a name="//apple_ref/swift/Property/relayerPayload" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk21OZDeployPendingResultV14relayerPayloadAA019OZRelayerDeploymentF0VSgvp">relayerPayload</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Signed authorization payload for the shared default deployer or a <code>deployerSigner</code>; nil for a non-shared deployer keypair with a secret.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">relayerPayload</span><span class="p">:</span> <span class="kt"><a href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a></span><span class="p">?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L170">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk21OZDeployPendingResultV04fundD0AA012OZFundWalletD0VSgvp"></a>
+                    <a name="//apple_ref/swift/Property/fundResult" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk21OZDeployPendingResultV04fundD0AA012OZFundWalletD0VSgvp">fundResult</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Funding outcome after confirmed deployment; nil when funding was not attempted.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">fundResult</span><span class="p">:</span> <span class="kt"><a href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a></span><span class="p">?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L173">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2450,7 +2543,7 @@ was <code>false</code>.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L91">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L177">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2458,9 +2551,44 @@ was <code>false</code>.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk21OZDeployPendingResultV10contractId20signedTransactionXdr15transactionHashACSS_S2SSgtcfc"></a>
-                    <a name="//apple_ref/swift/Method/init(contractId:signedTransactionXdr:transactionHash:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk21OZDeployPendingResultV10contractId20signedTransactionXdr15transactionHashACSS_S2SSgtcfc">init(contractId:<wbr>signedTransactionXdr:<wbr>transactionHash:<wbr>)</a>
+                    <a name="/s:10stellarsdk21OZDeployPendingResultV16sessionSaveErrorAA28SmartAccountStorageExceptionCSgvp"></a>
+                    <a name="//apple_ref/swift/Property/sessionSaveError" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk21OZDeployPendingResultV16sessionSaveErrorAA28SmartAccountStorageExceptionCSgvp">sessionSaveError</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>The <code><a href="../Classes/SmartAccountStorageException/WriteFailed.html">WriteFailed</a></code> that the session save threw after the
+confirmed creation, compared by code and message; nil when the save returned without an
+error or no save was due (<code>autoSubmit</code> false). After a confirmed creation with
+<code>autoSubmit</code>, the kit stays connected to the new wallet whether the save succeeds or
+fails. A non-nil error means the session was not confirmed as saved: the wallet stays
+usable in this process, but the next app start may not restore it by itself.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">sessionSaveError</span><span class="p">:</span> <span class="kt"><a href="../Classes/SmartAccountStorageException.html">SmartAccountStorageException</a></span><span class="p">?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L185">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk21OZDeployPendingResultV10contractId20signedTransactionXdr14relayerPayload04fundD015transactionHash16sessionSaveErrorACSS_SSSgAA019OZRelayerDeploymentK0VSgAA012OZFundWalletD0VSgAjA28SmartAccountStorageExceptionCSgtcfc"></a>
+                    <a name="//apple_ref/swift/Method/init(contractId:signedTransactionXdr:relayerPayload:fundResult:transactionHash:sessionSaveError:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk21OZDeployPendingResultV10contractId20signedTransactionXdr14relayerPayload04fundD015transactionHash16sessionSaveErrorACSS_SSSgAA019OZRelayerDeploymentK0VSgAA012OZFundWalletD0VSgAjA28SmartAccountStorageExceptionCSgtcfc">init(contractId:<wbr>signedTransactionXdr:<wbr>relayerPayload:<wbr>fundResult:<wbr>transactionHash:<wbr>sessionSaveError:<wbr>)</a>
                     </code>
                   </div>
                   <div class="height-container">
@@ -2477,14 +2605,77 @@ was <code>false</code>.</p>
                           <p class="aside-title">Swift</p>
                           <pre class="highlight swift"><code><span class="kd">public</span> <span class="nf">init</span><span class="p">(</span>
     <span class="nv">contractId</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
-    <span class="nv">signedTransactionXdr</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
-    <span class="nv">transactionHash</span><span class="p">:</span> <span class="kt">String</span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">signedTransactionXdr</span><span class="p">:</span> <span class="kt">String</span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">relayerPayload</span><span class="p">:</span> <span class="kt"><a href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">fundResult</span><span class="p">:</span> <span class="kt"><a href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">transactionHash</span><span class="p">:</span> <span class="kt">String</span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">sessionSaveError</span><span class="p">:</span> <span class="kt"><a href="../Classes/SmartAccountStorageException.html">SmartAccountStorageException</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span></code></pre>
 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L93-L101">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L187-L201">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk21OZDeployPendingResultV2eeoiySbAC_ACtFZ"></a>
+                    <a name="//apple_ref/swift/Method/==(_:_:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk21OZDeployPendingResultV2eeoiySbAC_ACtFZ">==(_:<wbr>_:<wbr>)</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Compares every field, the session save error by code and message.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">static</span> <span class="kd">func</span> <span class="o">==</span> <span class="p">(</span><span class="nv">lhs</span><span class="p">:</span> <span class="p">`</span><span class="nv">Self</span><span class="p">`,</span> <span class="nv">rhs</span><span class="p">:</span> <span class="p">`</span><span class="nv">Self</span><span class="p">`)</span> <span class="o">-&gt;</span> <span class="kt">Bool</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L204-L210">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk21OZDeployPendingResultV4hash4intoys6HasherVz_tF"></a>
+                    <a name="//apple_ref/swift/Method/hash(into:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk21OZDeployPendingResultV4hash4intoys6HasherVz_tF">hash(into:<wbr>)</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Hashes every field, the session save error by code and message.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">func</span> <span class="nf">hash</span><span class="p">(</span><span class="n">into</span> <span class="nv">hasher</span><span class="p">:</span> <span class="k">inout</span> <span class="kt">Hasher</span><span class="p">)</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L213-L221">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2365,7 +2395,7 @@ higher-level smart-account managers. Includes:</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L18-L256">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L18-L242">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2954,12 +2984,12 @@ given raw <code>credentialId</code> bytes.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Returns <code>true</code> when <code>signer</code> is a WebAuthn signer whose credential ID, encoded as
-Base64URL, equals <code>credentialId</code>.</p>
+                        <p>Returns <code>true</code> when <code>signer</code> is a WebAuthn signer whose credential ID is the one
+<code>credentialId</code> spells.</p>
 
-<p>The caller-supplied <code>credentialId</code> is normalised by stripping trailing <code>=</code> padding
-before comparison so padded and unpadded Base64URL spellings of the same credential
-match. The signer-derived id is already unpadded.</p>
+<p><code>credentialId</code> may be padded or unpadded and use the base64url or the standard base64
+alphabet; every spelling of one credential matches. An empty <code>credentialId</code>, pure
+padding and a string that is no base64url match no signer.</p>
 
                       </div>
                       <div class="declaration">
@@ -2974,7 +3004,7 @@ match. The signer-derived id is already unpadded.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L176-L184">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L176-L185">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3007,7 +3037,7 @@ match. The signer-derived id is already unpadded.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L202-L208">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L188-L194">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3043,7 +3073,7 @@ verifier address and the byte content of the key data.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L218-L230">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L204-L216">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3073,7 +3103,7 @@ verifier address and the byte content of the key data.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L233-L235">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L219-L221">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3130,7 +3160,7 @@ verifier address and the byte content of the key data.</p>
                         <p>List of unique signers in insertion order.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L243-L255">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountBuilders.swift#L229-L241">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

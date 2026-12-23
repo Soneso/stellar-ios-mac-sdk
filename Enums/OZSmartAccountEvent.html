@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2368,7 +2398,7 @@
 </code></pre>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L29-L220">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L29-L224">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2509,10 +2539,17 @@ contract id, so listeners never receive a meaningless empty credential.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Emitted when a wallet is disconnected.</p>
+                        <p>Emitted when the kit&rsquo;s connection to a wallet ends.</p>
 
-<p>This event is fired when <code>disconnect()</code> is called. The session is cleared,
-but stored credentials remain for future reconnection.</p>
+<p>Fired by <code>disconnect()</code>, which clears the session and keeps the stored credentials,
+and by <code><a href="../Classes/OZCredentialManager.html#/s:10stellarsdk19OZCredentialManagerC8clearAllyyYaKF">clearAll()</a></code>, which also removes the credentials. Also
+fired when a connect refuses the wallet the kit is connected to. A session restore ends
+a connection made with the stored session&rsquo;s credential and contract, then fires this
+event, when it ends the stored session or keeps a session that lacks this device&rsquo;s
+approval or addition marker. When that connection changed after the restore began, the
+restore ends nothing and fires no event. A restore ends the stored session when the
+session has expired and its credential has this device&rsquo;s approval or addition marker
+for its wallet, when the kit refuses that wallet or when it finds none.</p>
 
                       </div>
                       <div class="declaration">
@@ -2543,7 +2580,7 @@ but stored credentials remain for future reconnection.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L58">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L65">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2596,7 +2633,7 @@ Note that the wallet may not be deployed yet.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L67">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L74">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2649,7 +2686,7 @@ disconnected first.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L76">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L83">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2669,7 +2706,9 @@ disconnected first.</p>
                       <div class="abstract">
                         <p>Emitted when a session expires during a connection attempt.</p>
 
-<p>This event is fired when attempting to restore a session that has expired.
+<p>This event is fired when a restore ends an expired session whose credential has this
+device&rsquo;s approval or addition marker. A restore that keeps an expired session emits no
+<code>sessionExpired</code> event.
 The application should prompt the user to reconnect.</p>
 
                       </div>
@@ -2713,7 +2752,7 @@ The application should prompt the user to reconnect.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L86">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L95">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2778,7 +2817,7 @@ signers contributed).</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L97">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L106">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2844,7 +2883,7 @@ ledger.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L109">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L118">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2862,14 +2901,9 @@ ledger.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Emitted when <code><a href="../Classes/OZCredentialManager.html#/s:10stellarsdk19OZCredentialManagerC4sync12credentialIdSbSS_tYaKF">sync(credentialId:)</a></code> cannot reach
-the RPC endpoint and the credential could not be reconciled with
-on-chain state.</p>
-
-<p>The credential is retained in local storage so a subsequent sync
-attempt can retry the on-chain check. The payload identifies which
-credential was being synced and the underlying error that prevented
-the check.</p>
+                        <p>Emitted when <code><a href="../Classes/OZCredentialManager.html#/s:10stellarsdk19OZCredentialManagerC4sync12credentialIdSbSS_tYaKF">sync(credentialId:)</a></code> fails: a request fails or the
+wallet&rsquo;s creation cannot be checked. The sync then throws the same error and leaves the
+record unchanged, so a later sync can check again.</p>
 
                       </div>
                       <div class="declaration">
@@ -2904,7 +2938,7 @@ the check.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>The underlying RPC error that prevented the on-chain check.</p>
+                                  <p>The error the sync throws.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2912,7 +2946,7 @@ the check.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L123">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L127">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2959,7 +2993,7 @@ and <code><a href="../Classes/OZSmartAccountEventEmitter.html#/s:10stellarsdk26O
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L132-L153">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L136-L157">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3005,7 +3039,7 @@ are compared because <code>Error</code> does not conform to <code>Equatable</cod
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L161-L184">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L165-L188">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3051,7 +3085,7 @@ are compared because <code>Error</code> does not conform to <code>Equatable</cod
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L192-L219">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L196-L223">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -792,6 +792,18 @@
                 <a class="nav-group-task-link" href="../../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1216,7 +1228,13 @@
                 <a class="nav-group-task-link" href="../../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1370,6 +1388,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1574,6 +1595,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1929,6 +1953,9 @@
                 <a class="nav-group-task-link" href="../../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1954,6 +1981,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2358,12 +2388,11 @@
 
 <p>A failure the RPC reports in its simulation response carries the response&rsquo;s diagnostic
 events in <code>diagnosticEventsXdr</code> and the contract error the response reports in
-<code>reportedContractError</code>; <code><a href="../../Enums/OZContractErrorCodes.html#/s:10stellarsdk20OZContractErrorCodesO27decodeFromSimulationFailureyAA0bC0VSgAA32SmartAccountTransactionExceptionC0G6FailedCFZ">OZContractErrorCodes.decodeFromSimulationFailure(_:)</a></code> names
-a known code. Transport, JSON-RPC and parsing failures and the kit&rsquo;s own checks carry
-<code>[]</code> and <code>nil</code>.</p>
+<code>reportedContractError</code>. Transport, JSON-RPC and parsing failures and the kit&rsquo;s own
+checks carry <code>[]</code> and <code>nil</code>.</p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L430-L465">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L624-L659">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2399,7 +2428,7 @@ simulation response or the response has no events.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L435">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L629">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2430,7 +2459,7 @@ simulation response or the response has no events.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L439">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L633">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2460,7 +2489,7 @@ simulation response or the response has no events.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L441-L445">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L635-L639">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2551,7 +2580,7 @@ error. The message is used as given.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L455-L464">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L649-L658">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2367,8 +2397,14 @@ of the running process.</li>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">address</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="nf">addFromSecret</span><span class="p">(</span><span class="nv">secretKey</span><span class="p">:</span> <span class="s">"SCZANGBA5YHT..."</span><span class="p">)</span>
 </code></pre>
 
+<p>Public async throwing calls and <code>addEd25519FromRawKey</code> end with <code>CancellationError</code>
+when the caller&rsquo;s task is cancelled; <code>remove(address:)</code> and <code>removeAll()</code> still clear
+their in-memory signing material before throwing <code>CancellationError</code>. The nonthrowing
+<code>canSignFor</code>, <code>get</code>, <code>getAll</code>, <code>hasSigners</code> and <code>canSignEd25519For</code> keep their return
+values; <code>removeEd25519</code> completes normally.</p>
+
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L146-L682">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L152-L761">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2463,7 +2499,7 @@ every <code><a href="../Actors/OZExternalSignerManager.html#/s:10stellarsdk23OZE
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L188-L196">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L194-L202">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2496,7 +2532,7 @@ every <code><a href="../Actors/OZExternalSignerManager.html#/s:10stellarsdk23OZE
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L202-L204">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L208-L210">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2579,7 +2615,7 @@ entry.</p>
                         <p>The derived G-address of the signer.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L222-L238">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L228-L232">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2625,7 +2661,7 @@ entry.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L243-L254">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L255-L266">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2683,7 +2719,7 @@ entry.</p>
                         <p>The signer info, or <code>nil</code> when no signer exists for this address.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L262-L279">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L274-L291">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2724,7 +2760,7 @@ keypair signer and a wallet signer, only the keypair entry is returned
                         <p>All managed external signer info objects.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L288-L312">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L300-L324">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2761,7 +2797,7 @@ keypair signer and a wallet signer, only the keypair entry is returned
                         <p><code>true</code> when at least one signer is managed.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L317-L325">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L329-L337">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2805,6 +2841,9 @@ wallet signers, signing is delegated to
 <p>Keypair signers take precedence over wallet signers when both exist for
 the same address; the wallet adapter is only consulted when no keypair
 signer matches.</p>
+
+<p>This method does not check whether the entry changes the smart account; the signing
+pipelines of the kit make that check.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountSignerException/NotFound.html">NotFound</a></code> when no signer is available for
@@ -2863,7 +2902,7 @@ signer matches.</p>
        signature and the signer address that produced it.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L349-L398">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L364-L371">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2891,9 +2930,16 @@ signers, calls <code><a href="../Protocols/OZExternalWalletAdapter.html#/s:10ste
 to release the adapter&rsquo;s runtime state. Both paths run when present, so an
 address that is somehow registered as both a keypair and a wallet is fully
 cleared.</p>
+
+<p>When the caller&rsquo;s task is already cancelled, the in-memory keypair for
+<code>address</code> is still removed before the call throws <code>CancellationError</code>;
+disconnecting the external wallet adapter stops on cancellation only after
+the in-memory keypair has been cleared.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
-    Rethrows any error raised by the adapter.
+    <code>CancellationError</code> when the caller&rsquo;s task is cancelled (after
+      clearing the in-memory keypair); otherwise rethrows any error
+      raised by the adapter.
 
 </div>
 
@@ -2926,7 +2972,7 @@ cleared.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L464-L469">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L495-L504">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2948,8 +2994,19 @@ cleared.</p>
                       <div class="pointer"></div>
                       <div class="abstract">
                         <p>Removes all signers. Clears in-memory keypair signers, in-memory Ed25519
-keypairs, and disconnects all external wallets. Failures propagate to the
-caller.</p>
+keypairs, and disconnects all external wallets.</p>
+
+<p>When the caller&rsquo;s task is already cancelled, all in-memory keypair and
+Ed25519 signing material is still cleared before the call throws
+<code>CancellationError</code>; disconnecting the external wallet adapter stops on
+cancellation only after the in-memory material has been cleared.</p>
+<div class="aside aside-throws">
+    <p class="aside-title">Throws</p>
+    <code>CancellationError</code> when the caller&rsquo;s task is cancelled (after
+      clearing in-memory signing material); otherwise rethrows any
+      error raised by the adapter.
+
+</div>
 
                       </div>
                       <div class="declaration">
@@ -2961,7 +3018,7 @@ caller.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L474-L480">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L517-L527">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3055,7 +3112,7 @@ under which the signer is registered on-chain.</p>
                         <p>The derived 32-byte Ed25519 public key.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L511-L541">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L558-L589">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3126,7 +3183,7 @@ checking whether an in-memory keypair is registered for <code>(verifierAddress, 
 this <code>(verifierAddress, publicKey)</code> pair.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L555-L561">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L603-L609">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3154,10 +3211,17 @@ consulted first via <code><a href="../Protocols/OZExternalEd25519SignerAdapter.h
 If the adapter claims it can sign, it is invoked via
 <code><a href="../Protocols/OZExternalEd25519SignerAdapter.html#/s:10stellarsdk30OZExternalEd25519SignerAdapterP14signAuthDigest04authH09publicKey10Foundation4DataVAI_AItYaKF">signAuthDigest(authDigest:publicKey:)</a></code>. Otherwise
 the in-memory keypair registry is used. Throws when neither source is available.</p>
+
+<p>This method does not check whether the entry changes the smart account; the signing
+pipelines of the kit make that check. It does not verify the signature; the
+multi-signer submission does.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
-    <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code> when no signing source is registered;
-<code><a href="../Classes/SmartAccountTransactionException/SigningFailed.html">SigningFailed</a></code> when the adapter or in-memory keypair fails.
+    <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code> (code 7003) when <code>authDigest</code>
+is not 32 bytes, before the adapter is called, and when no signing source is registered;
+<code><a href="../Classes/SmartAccountTransactionException/SigningFailed.html">SigningFailed</a></code> (code 5002) when the adapter&rsquo;s
+<code>signAuthDigest</code> throws, with that error as cause, and when it returns other than 64
+bytes. A cancelled task ends with <code>CancellationError</code>.
 
 </div>
 
@@ -3222,7 +3286,7 @@ the in-memory keypair registry is used. Throws when neither source is available.
                         <p>64-byte raw Ed25519 signature over <code>authDigest</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L578-L611">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L633-L641">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3286,7 +3350,7 @@ keypair is registered for that pair. The adapter is not affected by this call.</
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L621-L624">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZExternalSignerManager.swift#L700-L703">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

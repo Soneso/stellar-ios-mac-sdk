@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2357,11 +2387,16 @@
 <p>Storage adapters provide a pluggable persistence layer for credentials and sessions.
 Implementations must be thread-safe and support concurrent access.</p>
 
+<p>An implementation persists every field of <code><a href="../Structs/OZStoredCredential.html">OZStoredCredential</a></code>, <code>contextRuleId</code>,
+<code>birthWasmHash</code> and every <code><a href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a></code> value included: the kit
+decides from them whether this device verified a wallet. A read that fails, or finds
+data it cannot decode, throws; returning <code>nil</code> would read as &ldquo;no record&rdquo;.</p>
+
 <p>The default implementation is <code><a href="../Actors/OZInMemoryStorageAdapter.html">OZInMemoryStorageAdapter</a></code>, which stores data in memory
 only. Platform-specific implementations can provide persistent storage.</p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L301-L370">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L351-L434">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2424,7 +2459,7 @@ only. Platform-specific implementations can provide persistent storage.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L309">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L359">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2485,7 +2520,7 @@ only. Platform-specific implementations can provide persistent storage.</p>
                         <p>The credential, or <code>nil</code> if not found.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L316">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L366">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2546,7 +2581,7 @@ only. Platform-specific implementations can provide persistent storage.</p>
                         <p>List of credentials (empty if none found).</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L323">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L373">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2588,7 +2623,7 @@ only. Platform-specific implementations can provide persistent storage.</p>
                         <p>List of all credentials.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L329">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L379">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2612,7 +2647,8 @@ only. Platform-specific implementations can provide persistent storage.</p>
                         <p>Deletes a credential by its ID. Does nothing if the credential does not exist.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
-    <code><a href="../Classes/SmartAccountStorageException/WriteFailed.html">SmartAccountStorageException.WriteFailed</a></code> if deletion fails.
+    <code><a href="../Classes/SmartAccountStorageException/ReadFailed.html">SmartAccountStorageException.ReadFailed</a></code> if the storage access to the
+credential index fails; <code><a href="../Classes/SmartAccountStorageException/WriteFailed.html">SmartAccountStorageException.WriteFailed</a></code> if deletion fails.
 
 </div>
 
@@ -2645,7 +2681,7 @@ only. Platform-specific implementations can provide persistent storage.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L335">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L386">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2716,7 +2752,7 @@ are applied.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L345">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L396">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2738,10 +2774,12 @@ are applied.</p>
                       <div class="pointer"></div>
                       <div class="abstract">
                         <p>Clears all credentials AND the stored session from storage. Equivalent
-to a hard reset of the adapter&rsquo;s contents.</p>
+to a hard reset of the adapter&rsquo;s contents. Works on stored data the adapter cannot
+decode.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
-    <code><a href="../Classes/SmartAccountStorageException/WriteFailed.html">SmartAccountStorageException.WriteFailed</a></code> if clearing fails.
+    <code><a href="../Classes/SmartAccountStorageException/ReadFailed.html">SmartAccountStorageException.ReadFailed</a></code> if listing the stored entries
+fails; <code><a href="../Classes/SmartAccountStorageException/WriteFailed.html">SmartAccountStorageException.WriteFailed</a></code> if removing them fails.
 
 </div>
 
@@ -2755,7 +2793,7 @@ to a hard reset of the adapter&rsquo;s contents.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L351">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L404">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2812,7 +2850,7 @@ to a hard reset of the adapter&rsquo;s contents.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L357">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L410">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2833,8 +2871,19 @@ to a hard reset of the adapter&rsquo;s contents.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Retrieves the current session, returning <code>nil</code> when no session exists or when
-the stored session has expired. Expired sessions are auto-cleared on read.</p>
+                        <p>Retrieves the stored session, an expired one included.</p>
+
+<p>A session restore clears an expired session whose credential has this device&rsquo;s approval
+or addition marker for the session&rsquo;s contract, ends a connection made with it, and emits
+<code><a href="../Enums/OZSmartAccountEvent.html#/s:10stellarsdk19OZSmartAccountEventO14sessionExpiredyACSS_SStcACmF">sessionExpired(contractId:credentialId:)</a></code>, then
+<code><a href="../Enums/OZSmartAccountEvent.html#/s:10stellarsdk19OZSmartAccountEventO18walletDisconnectedyACSS_tcACmF">walletDisconnected(contractId:)</a></code> when it ended a connection. An
+adapter therefore returns the stored session, an expired one included, and never clears
+it on read. Returning <code>nil</code> for an expired session hides the expiry: a connection made
+with that session stays and the kit emits no event.</p>
+
+<p>A returned session is no proof of a connection. A session whose credential has neither
+this device&rsquo;s approval nor an addition marker stays stored, expired or not, until a
+successful connect replaces it or it is cleared.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountStorageException/ReadFailed.html">SmartAccountStorageException.ReadFailed</a></code> if reading fails.
@@ -2852,10 +2901,10 @@ the stored session has expired. Expired sessions are auto-cleared on read.</p>
                       </div>
                       <div>
                         <h4>Return Value</h4>
-                        <p>The session, or <code>nil</code> if no session exists or the session is expired.</p>
+                        <p>The session, or <code>nil</code> if no session exists.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L364">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L428">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2893,7 +2942,7 @@ the stored session has expired. Expired sessions are auto-cleared on read.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L369">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZStorageAdapter.swift#L433">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2358,7 +2388,7 @@
 kinds (passkey-backed external signers, Stellar G-address wallet signers, and Ed25519 external signers).
 <code>OZSelectedSigner</code> is the single tagged-union shape passed by callers to manager
 methods that take a <code>selectedSigners</code> parameter (for example
-<code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPolicyManagerC9addPolicy13contextRuleId13policyAddress13installParams15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SSAA8SCValXDROSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgtYaKF">addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:)</a></code>).</p>
+<code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPolicyManagerC9addPolicy13contextRuleId13policyAddress13installParams15selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_SSAA8SCValXDROSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgSayANGAA025SorobanAuthorizationEntryX0V_SitYaYbKcSgtYaKF">addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>).</p>
 
 <p>When the supplied list is empty, manager methods route through the single-signer
 submission path bound to the connected passkey credential. When the list is
@@ -2449,10 +2479,10 @@ the authenticator falls back to its default credential discovery.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional pre-fetched secp256r1 public key plus credential id
-bytes (<code>publicKey || credentialId</code>). Supplying this avoids an indexer
-lookup during signature collection. May be <code>nil</code> when the manager
-should resolve the key data on demand.</p>
+                                  <p>The secp256r1 public key plus credential id bytes
+(<code>publicKey || credentialId</code>), as the on-chain signer stores it. Required:
+a signer with <code>nil</code> key data throws <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code>
+before any prompt, because context-rule resolution needs the key.</p>
                                 </div>
                               </td>
                             </tr>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2357,17 +2387,16 @@
 <p>Contains the public key and credential information needed to deploy a smart-account
 contract, plus optional metadata about the authenticator and passkey characteristics.</p>
 
-<p><strong>Primary path:</strong> providers populate <code>publicKey</code> directly with the 65-byte uncompressed
-secp256r1 key (<code>0x04 || X || Y</code>). Most platform WebAuthn APIs expose the public key via
-<code>getPublicKey()</code> or equivalent.</p>
+<p><strong>Primary path:</strong> providers populate <code>publicKey</code> with the 65-byte uncompressed secp256r1
+key (<code>0x04 || X || Y</code>) or the P-256 SubjectPublicKeyInfo that most platform WebAuthn APIs
+return from <code>getPublicKey()</code> or equivalent.</p>
 
-<p><strong>Fallback:</strong> if the provider cannot extract the public key directly, supply the raw bytes
-in <code>publicKey</code> along with <code>attestationObject</code>. Pass the result to
-<code>SmartAccountUtils.extractPublicKeyFromRegistration</code>, which tries direct validation,
-authenticator-data parsing, and attestation-object pattern matching in order.</p>
+<p><strong>Fallback:</strong> a provider that has only the attestation object leaves <code>publicKey</code> empty.
+<code>SmartAccountUtils.extractPublicKeyFromRegistration</code> then parses the COSE key in the
+attestation object&rsquo;s authenticator data.</p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L93-L155">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L92-L154">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2401,7 +2430,7 @@ authenticator-data parsing, and attestation-object pattern matching in order.</p
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L96">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L95">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2419,8 +2448,8 @@ authenticator-data parsing, and attestation-object pattern matching in order.</p
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Uncompressed secp256r1 public key (65 bytes, starting with <code>0x04</code>), or the raw bytes
-returned by the platform WebAuthn API when direct extraction is not possible.</p>
+                        <p>Uncompressed secp256r1 public key (65 bytes, starting with <code>0x04</code>), a P-256
+SubjectPublicKeyInfo, or empty when only <code><a href="../Structs/WebAuthnRegistrationResult.html#/s:10stellarsdk26WebAuthnRegistrationResultV17attestationObject10Foundation4DataVvp">attestationObject</a></code> holds the key.</p>
 
                       </div>
                       <div class="declaration">
@@ -2432,7 +2461,7 @@ returned by the platform WebAuthn API when direct extraction is not possible.</p
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L100">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L99">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2462,7 +2491,7 @@ returned by the platform WebAuthn API when direct extraction is not possible.</p
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L103">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L102">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2492,7 +2521,7 @@ returned by the platform WebAuthn API when direct extraction is not possible.</p
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L106">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L105">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2523,7 +2552,7 @@ passkeys. <code>nil</code> when device type cannot be determined.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L110">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L109">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2554,7 +2583,7 @@ state cannot be determined.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L114">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L113">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2591,7 +2620,7 @@ state cannot be determined.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L116-L130">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L115-L129">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2623,7 +2652,7 @@ ordinary value equality. See that extension for the timing-attack rationale.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L135-L144">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L134-L143">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2653,7 +2682,7 @@ ordinary value equality. See that extension for the timing-attack rationale.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L147-L154">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/WebAuthnProvider.swift#L146-L153">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

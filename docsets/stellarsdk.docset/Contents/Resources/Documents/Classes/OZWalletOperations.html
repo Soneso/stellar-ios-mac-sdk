@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2356,15 +2386,16 @@
 
 <p>Handles wallet creation (WebAuthn registration + deterministic contract
 derivation + deploy-transaction build and submission), wallet connection
-(session restore, storage → derivation → indexer cascade, ambiguous-multi-
-contract handling), standalone passkey authentication, and retry of a
-previously deferred or failed deployment.</p>
+(session restore and the verified passkey connect), standalone passkey
+authentication, and retry of a previously deferred or failed deployment.</p>
 
 <p>Instances are constructed by <code><a href="../Classes/OZSmartAccountKit.html">OZSmartAccountKit</a></code> and accessed through
 <code>kit.walletOperations</code>.</p>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.</p>
+
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L246-L1705">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L371-L2051">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2401,12 +2432,35 @@ previously deferred or failed deployment.</p>
                         <p>Creates a new smart-account wallet backed by a fresh WebAuthn credential.</p>
 
 <p>Registers a passkey, derives the deterministic contract address, builds
-and signs the deploy transaction, and optionally submits it. The signed
-deploy XDR is always present in the result for deferred submission.</p>
+and signs the deployment, and optionally submits it. A non-shared deployer keypair with
+a secret returns a signed envelope; the shared default deployer and a <code>deployerSigner</code>
+return a signed authorization payload and require a relayer for auto-submission.</p>
+
+<p>The stored credential is written once, as primary. Once the network confirms that
+the submitted transaction holds exactly this wallet creation, in a ledger, the record
+becomes this device&rsquo;s approval of the wallet (<code>.deployed</code> with <code>birthWasmHash</code>);
+only then does the kit connect, emit
+<code><a href="../Enums/OZSmartAccountEvent.html#/s:10stellarsdk19OZSmartAccountEventO15walletConnectedyACSS_SStcACmF">walletConnected(contractId:credentialId:)</a></code>, save a session and
+fund. When the session save throws <code><a href="../Classes/SmartAccountStorageException/WriteFailed.html">WriteFailed</a></code>, the call
+still funds and returns, and <code>sessionSaveError</code> holds that error; an adapter error that is
+not a storage exception arrives there as <code>WriteFailed</code> with the adapter error as <code>cause</code>. A
+failed approval write, a <code><a href="../Classes/SmartAccountStorageException/ReadFailed.html">ReadFailed</a></code> of the save and a
+cancellation still throw. A non-nil <code>sessionSaveError</code> means the session was not confirmed
+as saved: the wallet stays usable in this process, but the next app start may not restore
+it by itself. With <code>autoSubmit: false</code> the kit does not connect,
+and the record holds the hash of a returned signed envelope.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code>, <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code>,
-<code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>, <code><a href="../Classes/SmartAccountCredentialException.html">SmartAccountCredentialException</a></code>, <code><a href="../Classes/SmartAccountStorageException.html">SmartAccountStorageException</a></code>.
+<code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>, <code><a href="../Classes/SmartAccountCredentialException.html">SmartAccountCredentialException</a></code>,
+<code><a href="../Classes/SmartAccountStorageException.html">SmartAccountStorageException</a></code>. <code><a href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">CodeNotAccepted</a></code>
+if the deployed account runs code that is not in
+<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a></code>; checked when funding waits for the
+deployed instance.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> if the confirmed
+transaction does not hold exactly the wallet creation this call built, and before
+the passkey ceremony if the deployer holds no secret key and no <code>deployerSigner</code> is set.
+<code>CancellationError</code> when the surrounding task is cancelled, in place of any other error.
 
 </div>
 
@@ -2451,8 +2505,8 @@ deploy XDR is always present in the result for deferred submission.</p>
                               <td>
                                 <div>
                                   <p>When <code>true</code>, submits the deploy transaction immediately
-(default <code>false</code>). The <code>signedTransactionXdr</code> field of the result
-carries the signed envelope for later external submission regardless.</p>
+(default <code>false</code>). The result carries either <code>signedTransactionXdr</code> or
+<code>relayerPayload</code> for external submission when false.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2465,7 +2519,8 @@ carries the signed envelope for later external submission regardless.</p>
                               <td>
                                 <div>
                                   <p>Fund the freshly deployed wallet via Friendbot (testnet
-only). Requires <code>autoSubmit = true</code> and <code>nativeTokenContract != nil</code>.</p>
+only). Requires <code>nativeTokenContract != nil</code>; runs only with <code>autoSubmit</code>.
+Failures are returned in <code>fundResult</code>, except cancellation and refused code.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2506,8 +2561,9 @@ when <code>autoFund = true</code>.</p>
 rule at deploy time, keyed by policy contract address with the
 install-param ScVal as the value. <code>nil</code> (default) uses
 <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15defaultPoliciesSDySSAA8SCValXDROGvp">defaultPolicies</a></code>; a non-<code>nil</code> map overrides
-it. Validated before the passkey ceremony. Maximum
-<code><a href="../Enums/OZConstants.html#/s:10stellarsdk11OZConstantsO11maxPoliciesSivpZ">maxPolicies</a></code>.</p>
+it and must be <code>defaultPolicies</code> or one of
+<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedPolicySetsSaySDySSAA8SCValXDROGGvp">acceptedPolicySets</a></code>. Validated before the passkey
+ceremony. Maximum <code><a href="../Enums/OZConstants.html#/s:10stellarsdk11OZConstantsO11maxPoliciesSivpZ">maxPolicies</a></code>.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2519,7 +2575,7 @@ it. Validated before the passkey ceremony. Maximum
                         <p><code><a href="../Structs/OZCreateWalletResult.html">OZCreateWalletResult</a></code> describing the new wallet.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L289-L444">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L444-L462">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2542,19 +2598,55 @@ it. Validated before the passkey ceremony. Maximum
                       <div class="abstract">
                         <p>Connects to an existing smart-account wallet.</p>
 
-<p>Returns <code><a href="../Enums/OZConnectWalletResult.html">OZConnectWalletResult</a></code> on success, or <code>nil</code> when no valid
-session exists and <code>options.prompt == false</code>. The non-<code>nil</code> result is
-either an <code><a href="../Enums/OZConnectWalletResult.html#/s:10stellarsdk21OZConnectWalletResultO9connectedyACSS_SSSbtcACmF">connected(credentialId:contractId:restoredFromSession:)</a></code>
-arm (single contract resolved, kit state set, session saved) or a
-<code><a href="../Enums/OZConnectWalletResult.html#/s:10stellarsdk21OZConnectWalletResultO9ambiguousyACSS_SaySSGtcACmF">ambiguous(credentialId:candidates:)</a></code> arm (indexer
-reported multiple contracts — kit state NOT set, caller must let the
-user pick).</p>
+<p>Returns <code><a href="../Enums/OZConnectWalletResult.html">OZConnectWalletResult</a></code> on success, or <code>nil</code> when no session restores and
+<code>options.prompt == false</code>. The non-<code>nil</code> result is either an
+<code><a href="../Enums/OZConnectWalletResult.html#/s:10stellarsdk21OZConnectWalletResultO9connectedyACSS_SSSbtcACmF">connected(credentialId:contractId:restoredFromSession:)</a></code> arm
+(kit state set) or an <code><a href="../Enums/OZConnectWalletResult.html#/s:10stellarsdk21OZConnectWalletResultO9ambiguousyACSS_SaySSGtcACmF">ambiguous(credentialId:candidates:)</a></code>
+arm (several addresses derived from the passkey hold a wallet; kit state NOT set, the
+caller lets the user pick).</p>
+
+<p>Every passkey connect checks the wallet: its code against
+<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a></code>, its birth, and the passkey&rsquo;s context rule
+on chain (rule 0 for the passkey that created the wallet, the stored rule for an added
+one), which must be unexpired and hold the passkey exactly once. When this device holds
+its approval of the wallet, or the marker of a passkey it added, no history is read and
+no assertion is needed. Otherwise the wallet&rsquo;s creation transaction is verified against
+the accepted deployers, <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV23acceptedBirthWasmHashesSaySSGvp">acceptedBirthWasmHashes</a></code> and policy
+sets, the hash coming from the stored record or the indexer, and a fresh passkey
+assertion is verified by simulating the configured WebAuthn verifier; a verified connect
+stores the approval. A connect by credential ID prompts the passkey only then, or with
+<code>fresh</code>.</p>
+
+<p>A session without the approval or the marker stays stored, expired or not, and the
+restore makes no network read: a connection with its credential and contract ends, then
+<code>walletDisconnected</code> is emitted; without <code>prompt</code> the call then returns <code>nil</code>. An
+expired session with the approval or the marker, and a restore that ends with
+<code>ProvenanceUnverified</code>, <code>OwnershipUnverified</code>, <code>CodeNotAccepted</code> or <code>NotFound</code> end the
+session: it is cleared, a connection with its credential and contract ends, then
+<code>sessionExpired</code> is emitted for an expired session and <code>walletDisconnected</code> when the
+connection ended; without <code>prompt</code> the call then returns <code>nil</code>. A connection that
+replaced the restored one while the restore ran stays, as does a stored session
+replaced before the restore reads it a second time; a session saved after that read
+can be cleared. Other errors propagate without this
+cleanup, and a failed storage call leaves the stored session as the adapter left it.
+A connect by prompt or by IDs refused for a wallet ends the connection to that wallet
+and removes its session.</p>
+
+<p>A connect saves the session before it connects the kit and emits <code>walletConnected</code>; a
+cancellation that arrives after the session write ends the call once the kit is
+connected and the event emitted. A connect that keeps an approved record of another
+wallet clears the session and connects without saving one.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
-    <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code> (prompt path), <code><a href="../Classes/SmartAccountWalletException.html">SmartAccountWalletException</a></code> (no
-contract resolved), <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code> (options validation),
-<code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> (RPC failure), <code><a href="../Classes/SmartAccountIndexerException.html">SmartAccountIndexerException</a></code> (indexer
-transport failure).
+    <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code> (passkey ceremony),
+<code><a href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">ProvenanceUnverified</a></code> (birth not verified),
+<code><a href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">OwnershipUnverified</a></code> (passkey not proven),
+<code><a href="../Classes/SmartAccountWalletException/IndexerBehind.html">IndexerBehind</a></code>, <code><a href="../Classes/SmartAccountWalletException/NotFound.html">NotFound</a></code>,
+<code><a href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">CodeNotAccepted</a></code>, <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code>
+(options validation), <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> (RPC failure),
+<code><a href="../Classes/SmartAccountIndexerException.html">SmartAccountIndexerException</a></code> (indexer request failure),
+<code><a href="../Classes/SmartAccountStorageException.html">SmartAccountStorageException</a></code> (storage failure; a failed session write or clear
+keeps the previous connection and emits no event). A failed request keeps the session.
 
 </div>
 
@@ -2594,7 +2686,7 @@ session-only restore.</p>
                         <p><code><a href="../Enums/OZConnectWalletResult.html">OZConnectWalletResult</a></code> or <code>nil</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L593-L778">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L785-L791">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2628,7 +2720,7 @@ reconnect cannot resurrect a stale passkey session.</p>
 
 <p>After a headless connect the single-passkey paths
 (<code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC6submit12hostFunction4auth11forceMethod21resolveContextRuleIdsAA0B6ResultVAA04HostF3XDRO_SayAA025SorobanAuthorizationEntryP0VGAA012OZSubmissionI0OSgSays6UInt32VGAN_SitYaYbKcSgtYaKF">submit(hostFunction:auth:forceMethod:resolveContextRuleIds:)</a></code>,
-<code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC8transfer13tokenContract9recipient6amount8decimals11forceMethodAA0B6ResultVSS_S2SSiSgAA012OZSubmissionK0OSgtYaKF">transfer(tokenContract:recipient:amount:decimals:forceMethod:)</a></code>,
+<code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC8transfer13tokenContract9recipient6amount8decimals11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_S2SSiSgAA012OZSubmissionK0OSgSays6UInt32VGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">transfer(tokenContract:recipient:amount:decimals:forceMethod:resolveContextRuleIds:)</a></code>,
 <code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC12contractCall6target0F2Fn0F4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionJ0OSgSays6UInt32VGAA025SorobanAuthorizationEntryQ0V_SitYaYbKcSgtYaKF">contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)</a></code>,
 <code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC16executeAndSubmit6target0G2Fn0G4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionK0OSgSays6UInt32VGAA025SorobanAuthorizationEntryR0V_SitYaYbKcSgtYaKF">executeAndSubmit(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)</a></code>,
 and any manager call left at the default empty <code>selectedSigners</code>) are NOT
@@ -2636,15 +2728,22 @@ usable: they require a passkey credential and throw a clear error from the
 headless guard. Operate through <code>kit.multiSignerManager</code> or the sibling
 managers with an explicit non-empty <code>selectedSigners</code> list.</p>
 
-<p>The contract address is validated and its on-chain existence is verified
-before the connected state is set.</p>
+<p>The contract address is validated. Its on-chain existence and its code are
+verified before the connected state is set. Nothing else is verified: not the
+wallet&rsquo;s creation and not who controls it. Do not show such a wallet as a verified
+deposit address. A passkey that signs through this connection with
+<code>selectedSigners</code> passed no connect check. This connection is the only access to a
+wallet that a passkey connect refuses. <code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC19addNewPasskeySigner13contextRuleId8userName15selectedSigners11forceMethod014resolveContextI3IdsAA05OZAddfG6ResultVs6UInt32V_SSSayAA010OZSelectedG0OGAA012OZSubmissionP0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addNewPasskeySigner(contextRuleId:userName:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>
+and <code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC20confirmPasskeySigner12credentialId011contextRuleH0AA18OZStoredCredentialVSS_s6UInt32VSgtYaKF">confirmPasskeySigner(credentialId:contextRuleId:)</a></code> refuse it.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountValidationException/InvalidAddress.html">InvalidAddress</a></code> when <code>contractId</code>
 is not a valid contract address; <code><a href="../Classes/SmartAccountWalletException/NotFound.html">NotFound</a></code>
 when no contract instance exists at the address;
-<code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> when the RPC existence check fails for
-transport reasons.
+<code><a href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">CodeNotAccepted</a></code> if the smart account runs
+code that is not in <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a></code>, or no WASM
+code; <code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> for any RPC
+failure of the existence check.
 
 </div>
 
@@ -2681,7 +2780,7 @@ transport reasons.
                         <p><code><a href="../Structs/OZConnectToContractResult.html">OZConnectToContractResult</a></code> carrying the verified <code>contractId</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L811-L828">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L1153-L1157">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2704,13 +2803,12 @@ transport reasons.
                       <div class="abstract">
                         <p>Authenticates with a passkey without connecting to a wallet.</p>
 
-<p>Used to authenticate the user before contract selection (for example to
-discover deployed contracts via the indexer) or for multi-signer
-operations that do not require a fully-connected kit state.</p>
+<p>Used for multi-signer operations that do not require a fully-connected kit state.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code> (authentication failure / no provider),
-<code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code> (signature normalisation failure).
+<code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code> (signature normalisation failure),
+<code><a href="../Classes/SmartAccountStorageException/ReadFailed.html">ReadFailed</a></code> when reading a stored credential fails.
 
 </div>
 
@@ -2766,7 +2864,7 @@ used by the authenticator.</p>
 normalised signature, and stored public key (when available).</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L846-L944">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L1197-L1204">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2790,12 +2888,32 @@ normalised signature, and stored public key (when available).</p>
                         <p>Deploys a wallet from a previously created pending credential.</p>
 
 <p>Used to retry a failed deployment or to submit a wallet created with
-<code>createWallet(autoSubmit: false)</code>. The credential must exist in storage
-with a valid <code>publicKey</code> and <code>contractId</code>.</p>
+<code>createWallet(autoSubmit: false)</code>. The credential must exist in storage with a valid
+public key, without this device&rsquo;s approval of a wallet and without a context rule.</p>
+
+<p>The stored <code>contractId</code>, when the record names one, must equal the address derived
+from the credential ID and the configured deployer. The kit connects only after the
+network confirms the wallet creation, which approves the record; with
+<code>autoSubmit: false</code> it does not connect.</p>
+
+<p>After the connection the kit saves a session. When the save throws
+<code><a href="../Classes/SmartAccountStorageException/WriteFailed.html">WriteFailed</a></code>, the call still funds and returns, and
+<code>sessionSaveError</code> holds that error; an adapter error that is not a storage exception
+arrives there as <code>WriteFailed</code> with the adapter error as <code>cause</code>. A failed approval write,
+a <code><a href="../Classes/SmartAccountStorageException/ReadFailed.html">ReadFailed</a></code> of the save and a cancellation still throw.
+A non-nil <code>sessionSaveError</code> means the session was not confirmed as saved: the
+wallet stays usable in this process, but the next app start may not restore it by itself.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountCredentialException.html">SmartAccountCredentialException</a></code>, <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code>,
-<code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>.
+<code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>. <code><a href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">CodeNotAccepted</a></code>
+if the deployed account runs code that is not in
+<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a></code>; checked when funding waits for the
+deployed instance.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> if the confirmed
+transaction does not hold exactly the wallet creation this call built, and before
+any build if the deployer holds no secret key and no <code>deployerSigner</code> is set.
+<code>CancellationError</code> when the surrounding task is cancelled, in place of any other error.
 
 </div>
 
@@ -2896,7 +3014,8 @@ Friendbot (testnet only). Requires <code>autoSubmit = true</code>.</p>
 time, keyed by policy contract address with the install-param ScVal
 as the value. <code>nil</code> (default) uses
 <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15defaultPoliciesSDySSAA8SCValXDROGvp">defaultPolicies</a></code>; a non-<code>nil</code> map overrides
-it. Maximum <code><a href="../Enums/OZConstants.html#/s:10stellarsdk11OZConstantsO11maxPoliciesSivpZ">maxPolicies</a></code>.</p>
+it and must be <code>defaultPolicies</code> or one of
+<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedPolicySetsSaySDySSAA8SCValXDROGGvp">acceptedPolicySets</a></code>. Maximum <code><a href="../Enums/OZConstants.html#/s:10stellarsdk11OZConstantsO11maxPoliciesSivpZ">maxPolicies</a></code>.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2908,7 +3027,7 @@ it. Maximum <code><a href="../Enums/OZConstants.html#/s:10stellarsdk11OZConstant
                         <p><code><a href="../Structs/OZDeployPendingResult.html">OZDeployPendingResult</a></code> describing the deployment.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L971-L1135">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L1294-L1312">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

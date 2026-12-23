@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2356,7 +2386,8 @@
 
 <p>Context rules define authorization requirements per operation category. Each
 rule specifies a context type (default, <code>callContract</code>, <code>createContract</code>, or
-<code>createContractExternalRef</code>), a name, signers, optional policies, and an optional expiration ledger. The
+<code>createContractExternalRef</code>), a name, signers, optional policies, and an optional last
+ledger at which the rule applies. The
 smart-account contract evaluates inbound transactions against the rule set to
 determine which signers must sign and which policy contracts must approve.</p>
 
@@ -2376,8 +2407,12 @@ through the kit&rsquo;s multi-signer manager.</p>
 <span class="p">)</span>
 </code></pre>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+A transaction already submitted stays submitted; the <code>transactionSubmitted</code> event
+carries its hash even if the call subsequently ends with cancellation.</p>
+
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L73-L724">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L81-L799">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2398,9 +2433,9 @@ through the kit&rsquo;s multi-signer manager.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk20OZContextRuleManagerC010addContextC011contextType4name10validUntil7signers8policies15selectedSigners11forceMethodAA19OZTransactionResultVAA0bcH0O_SSs6UInt32VSgSayAA20OZSmartAccountSigner_pGSDySSAA8SCValXDROGSayAA010OZSelectedW0OGAA012OZSubmissionQ0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/addContextRule(contextType:name:validUntil:signers:policies:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk20OZContextRuleManagerC010addContextC011contextType4name10validUntil7signers8policies15selectedSigners11forceMethodAA19OZTransactionResultVAA0bcH0O_SSs6UInt32VSgSayAA20OZSmartAccountSigner_pGSDySSAA8SCValXDROGSayAA010OZSelectedW0OGAA012OZSubmissionQ0OSgtYaKF">addContextRule(contextType:<wbr>name:<wbr>validUntil:<wbr>signers:<wbr>policies:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk20OZContextRuleManagerC010addContextC011contextType4name10validUntil7signers8policies15selectedSigners11forceMethod07resolvefC3IdsAA19OZTransactionResultVAA0bcH0O_SSs6UInt32VSgSayAA20OZSmartAccountSigner_pGSDySSAA8SCValXDROGSayAA010OZSelectedY0OGAA012OZSubmissionQ0OSgSayARGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/addContextRule(contextType:name:validUntil:signers:policies:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZContextRuleManagerC010addContextC011contextType4name10validUntil7signers8policies15selectedSigners11forceMethod07resolvefC3IdsAA19OZTransactionResultVAA0bcH0O_SSs6UInt32VSgSayAA20OZSmartAccountSigner_pGSDySSAA8SCValXDROGSayAA010OZSelectedY0OGAA012OZSubmissionQ0OSgSayARGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addContextRule(contextType:<wbr>name:<wbr>validUntil:<wbr>signers:<wbr>policies:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -2435,9 +2470,12 @@ external signer.</li>
 including a Delegated signer that is the shared default deployer or the
 wallet itself.</li>
 <li><code><a href="../Classes/SmartAccountValidationException/InvalidAddress.html">InvalidAddress</a></code> when a policy address is
-malformed or a Delegated signer is not a <code>G…</code> address.</li>
+malformed, a Delegated signer is not a <code>G…</code> address, or the contract address or
+external-reference owner of <code>contextType</code> is not a valid address.</li>
 <li><code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> for simulation, signing, or submission
 failures.</li>
+<li><code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.</li>
 </ul>
 
 </div>
@@ -2454,7 +2492,8 @@ failures.</li>
     <span class="nv">signers</span><span class="p">:</span> <span class="p">[</span><span class="kd">any</span> <span class="kt"><a href="../Protocols/OZSmartAccountSigner.html">OZSmartAccountSigner</a></span><span class="p">],</span>
     <span class="nv">policies</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">:</span> <span class="kt">SCValXDR</span><span class="p">]</span> <span class="o">=</span> <span class="p">[:],</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -2496,7 +2535,7 @@ failures.</li>
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional ledger number when this rule expires; <code>nil</code>
+                                  <p>The last ledger at which the rule applies; <code>nil</code>
 means the rule never expires.</p>
                                 </div>
                               </td>
@@ -2557,6 +2596,18 @@ the multi-signer collaborator.</p>
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -2565,7 +2616,7 @@ the multi-signer collaborator.</p>
                         <p>An <code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L129-L204">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L141-L154">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2627,7 +2678,7 @@ For a typed view, parse with <code>parseContextRule(scVal:)</code> or use <code>
                         <p>The raw <code>SCValXDR</code> returned by the contract.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L212-L225">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L242-L246">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2675,10 +2726,10 @@ not a <code>U32</code>.</li>
                       </div>
                       <div>
                         <h4>Return Value</h4>
-                        <p>The active rule count parsed as <code>UInt32</code>.</p>
+                        <p>The stored rule count, expired rules included, parsed as <code>UInt32</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L239-L260">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L275-L279">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2699,7 +2750,7 @@ not a <code>U32</code>.</li>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Retrieves every active context rule on the connected contract as raw
+                        <p>Retrieves the stored context rules of the connected contract as raw
 <code>SCValXDR</code> map payloads, with an optional per-call scan upper bound
 override.</p>
 
@@ -2711,14 +2762,13 @@ kit default.</p>
 <p>The contract assigns monotonically increasing identifiers; when a rule
 is removed its slot becomes empty but the identifier is never reused,
 creating gaps. This method iterates identifiers from zero upward,
-skipping gaps reported as <code><a href="../Classes/SmartAccountTransactionException/SimulationFailed.html">SimulationFailed</a></code> by
-the underlying simulation, until either the active rule count has been
-collected or the effective scan upper bound is reached.</p>
+skipping gaps, which the contract reports as error #3000, until either the stored
+rule count has been collected or the effective scan upper bound is reached.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <ul>
 <li><code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code> when no wallet is connected.</li>
-<li><code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> for non-gap simulation failures.</li>
+<li><code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> for every simulation failure other than a gap.</li>
 <li><code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code> when <code><a href="../Classes/OZContextRuleManager.html#/s:10stellarsdk20OZContextRuleManagerC20getContextRulesCounts6UInt32VyYaKF">getContextRulesCount()</a></code> returns a
 non-<code>U32</code> value.</li>
 </ul>
@@ -2757,11 +2807,11 @@ is used.</p>
                       </div>
                       <div>
                         <h4>Return Value</h4>
-                        <p>One raw <code>SCValXDR</code> per active context rule in ascending id
+                        <p>One raw <code>SCValXDR</code> per collected context rule in ascending id
 order.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L288-L316">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L311-L318">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2782,7 +2832,7 @@ order.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Returns the parsed view of every active context rule on the connected
+                        <p>Returns the parsed view of the stored context rules on the connected
 smart account contract, with an optional per-call scan upper bound
 override.</p>
 
@@ -2839,7 +2889,7 @@ is used.</p>
                         <p>Parsed context rules in ascending rule-id order.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L339-L347">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L341-L349">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2860,9 +2910,9 @@ is used.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk20OZContextRuleManagerC10updateName2id4name15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SSSayAA16OZSelectedSignerOGAA012OZSubmissionL0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/updateName(id:name:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk20OZContextRuleManagerC10updateName2id4name15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SSSayAA16OZSelectedSignerOGAA012OZSubmissionL0OSgtYaKF">updateName(id:<wbr>name:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk20OZContextRuleManagerC10updateName2id4name15selectedSigners11forceMethod014resolveContextC3IdsAA19OZTransactionResultVs6UInt32V_SSSayAA16OZSelectedSignerOGAA012OZSubmissionL0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/updateName(id:name:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZContextRuleManagerC10updateName2id4name15selectedSigners11forceMethod014resolveContextC3IdsAA19OZTransactionResultVs6UInt32V_SSSayAA16OZSelectedSignerOGAA012OZSubmissionL0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">updateName(id:<wbr>name:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -2881,6 +2931,8 @@ matching or enforcement.</p>
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code>,
 <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code>, <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -2893,7 +2945,8 @@ matching or enforcement.</p>
     <span class="nv">id</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">,</span>
     <span class="nv">name</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -2951,6 +3004,18 @@ matching or enforcement.</p>
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -2959,7 +3024,7 @@ matching or enforcement.</p>
                         <p>An <code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L620-L645">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L677-L706">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2967,9 +3032,9 @@ matching or enforcement.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk20OZContextRuleManagerC16updateValidUntil2id05validG015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_ALSgSayAA16OZSelectedSignerOGAA012OZSubmissionM0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/updateValidUntil(id:validUntil:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk20OZContextRuleManagerC16updateValidUntil2id05validG015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_ALSgSayAA16OZSelectedSignerOGAA012OZSubmissionM0OSgtYaKF">updateValidUntil(id:<wbr>validUntil:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk20OZContextRuleManagerC16updateValidUntil2id05validG015selectedSigners11forceMethod014resolveContextC3IdsAA19OZTransactionResultVs6UInt32V_AMSgSayAA16OZSelectedSignerOGAA012OZSubmissionM0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/updateValidUntil(id:validUntil:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZContextRuleManagerC16updateValidUntil2id05validG015selectedSigners11forceMethod014resolveContextC3IdsAA19OZTransactionResultVs6UInt32V_AMSgSayAA16OZSelectedSignerOGAA012OZSubmissionM0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">updateValidUntil(id:<wbr>validUntil:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -2980,7 +3045,7 @@ matching or enforcement.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Updates the expiration ledger of an existing context rule.</p>
+                        <p>Updates the last ledger at which an existing context rule applies.</p>
 
 <p>Pass <code>nil</code> to clear the expiration (the rule becomes non-expiring).
 On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</code> for <code>None</code> and
@@ -2988,6 +3053,8 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code>, <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -3000,7 +3067,8 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
     <span class="nv">id</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">,</span>
     <span class="nv">validUntil</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">?,</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -3029,7 +3097,7 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
                               </td>
                               <td>
                                 <div>
-                                  <p>The new expiration ledger, or <code>nil</code> to clear.</p>
+                                  <p>The last ledger at which the rule applies, or <code>nil</code> to clear.</p>
                                 </div>
                               </td>
                             </tr>
@@ -3057,6 +3125,18 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -3065,7 +3145,7 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
                         <p>An <code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L660-L690">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L724-L758">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3073,9 +3153,9 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk20OZContextRuleManagerC013removeContextC02id15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SayAA16OZSelectedSignerOGAA012OZSubmissionK0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/removeContextRule(id:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk20OZContextRuleManagerC013removeContextC02id15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SayAA16OZSelectedSignerOGAA012OZSubmissionK0OSgtYaKF">removeContextRule(id:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk20OZContextRuleManagerC013removeContextC02id15selectedSigners11forceMethod07resolvefC3IdsAA19OZTransactionResultVs6UInt32V_SayAA16OZSelectedSignerOGAA012OZSubmissionK0OSgSayALGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/removeContextRule(id:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZContextRuleManagerC013removeContextC02id15selectedSigners11forceMethod07resolvefC3IdsAA19OZTransactionResultVs6UInt32V_SayAA16OZSelectedSignerOGAA012OZSubmissionK0OSgSayALGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">removeContextRule(id:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -3093,6 +3173,8 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code>, <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -3104,7 +3186,8 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
                           <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">func</span> <span class="nf">removeContextRule</span><span class="p">(</span>
     <span class="nv">id</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">,</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -3149,6 +3232,18 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -3157,7 +3252,7 @@ On chain the field is <code>Option&lt;u32&gt;</code>, encoded as <code>Void</cod
                         <p>An <code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L703-L722">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L774-L797">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

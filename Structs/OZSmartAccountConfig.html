@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2385,8 +2415,10 @@ example, <code>accountWasmHash</code> or an <code>authDigestSchemes</code> key i
 two <code>authDigestSchemes</code> keys that differ only in case map to different schemes, or
 <code>webauthnVerifierAddress</code> is not a valid C-address).</p>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.</p>
+
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L45-L701">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L62-L1070">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2431,7 +2463,7 @@ two <code>authDigestSchemes</code> keys that differ only in case map to differen
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L52">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L69">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2468,7 +2500,7 @@ two <code>authDigestSchemes</code> keys that differ only in case map to differen
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L59">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L76">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2501,7 +2533,7 @@ account instances.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L65">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L82">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2533,7 +2565,7 @@ account instances.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L70">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L87">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2564,12 +2596,13 @@ account instances.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>The keypair used for deploying smart account contracts.</p>
+                        <p>The keypair of the app&rsquo;s own deployer account. It signs wallet creations, sources the
+transactions the SDK builds itself, and pays their fees when they do not go through a
+relayer. Its secret key is in the app, where it can be extracted; <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV14deployerSignerAA010OZDeployerF0_pSgvp">deployerSigner</a></code> with a
+relayer is recommended instead.</p>
 
-<p>When <code>nil</code>, a deterministic deployer is derived from
-<code>SHA-256(&quot;openzeppelin-smart-account-kit&quot;)</code>. Production apps typically supply a
-custom deployer for attribution and traceability. The deployer only pays for
-deployment transactions; it does not control user wallets.</p>
+<p>When both <code>deployerKeypair</code> and <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV14deployerSignerAA010OZDeployerF0_pSgvp">deployerSigner</a></code> are nil, the kit uses the shared default
+deployer, derived from <code>SHA-256(&quot;openzeppelin-smart-account-kit&quot;)</code>, which needs a relayer.</p>
 
                       </div>
                       <div class="declaration">
@@ -2581,7 +2614,39 @@ deployment transactions; it does not control user wallets.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L80">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L98">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk20OZSmartAccountConfigV14deployerSignerAA010OZDeployerF0_pSgvp"></a>
+                    <a name="//apple_ref/swift/Property/deployerSigner" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZSmartAccountConfigV14deployerSignerAA010OZDeployerF0_pSgvp">deployerSigner</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Signs the deployment authorization entry of the app&rsquo;s own deployer account, whose
+secret key stays outside the app. Deployments and transactions then need a relayer.
+Excludes <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15deployerKeypairAA7KeyPairCSgvp">deployerKeypair</a></code>.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">deployerSigner</span><span class="p">:</span> <span class="kt"><a href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a></span><span class="p">?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L103">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2613,7 +2678,7 @@ deployment transactions; it does not control user wallets.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L85">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L108">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2648,7 +2713,7 @@ maximum and is enforced by the host at submission.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L93">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L116">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2683,7 +2748,7 @@ for &ldquo;no upper bound&rdquo;. Must be <code>&gt;= 0</code>. Default is <code
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L101">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L124">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2701,10 +2766,9 @@ for &ldquo;no upper bound&rdquo;. Must be <code>&gt;= 0</code>. Default is <code
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Optional relayer endpoint URL for fee sponsoring.</p>
-
-<p>When set, enables gasless transactions by submitting through a fee-bump relayer.
-Allows users with empty wallets to transact.</p>
+                        <p>The relayer endpoint. The relayer submits wallet creations and wallet transactions and pays
+their fees. Recommended for every app; required to submit with the shared default deployer or
+a <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV14deployerSignerAA010OZDeployerF0_pSgvp">deployerSigner</a></code>. The URL must use HTTPS, or <code>http://localhost</code> for development.</p>
 
                       </div>
                       <div class="declaration">
@@ -2716,7 +2780,7 @@ Allows users with empty wallets to transact.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L107">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L129">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2734,11 +2798,16 @@ Allows users with empty wallets to transact.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Optional indexer endpoint URL for credential-to-contract mapping.</p>
+                        <p>Optional indexer endpoint URL for the creation claims of wallets.</p>
 
-<p>The indexer maps WebAuthn credential IDs to deployed smart account contract
-addresses, enabling &ldquo;Connect Wallet&rdquo; functionality where users can discover
-previously-created wallets.</p>
+<p>A passkey connect and a credential sync read the indexer only for the creation claim of
+a wallet that this device has not confirmed. Such a wallet has neither this device&rsquo;s
+approval nor an addition marker, and its record holds no confirmed creation transaction.
+Without an indexer, its connect fails with
+<code><a href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">ProvenanceUnverified</a></code>. <code>nil</code> uses the default indexer of
+testnet and mainnet
+(see <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV19effectiveIndexerUrlSSSgyF">effectiveIndexerUrl()</a></code>). The URL must use HTTPS, or <code>http://localhost</code> for
+development.</p>
 
                       </div>
                       <div class="declaration">
@@ -2750,7 +2819,7 @@ previously-created wallets.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L114">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L141">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2783,7 +2852,7 @@ authentication. Required for signing transactions with passkeys.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L120">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L147">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2815,7 +2884,7 @@ authentication. Required for signing transactions with passkeys.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L125">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L152">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2845,7 +2914,7 @@ authentication. Required for signing transactions with passkeys.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L128">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L155">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2882,7 +2951,7 @@ still be registered at runtime via <code><a href="../Classes/OZSmartAccountKit.h
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L138">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L165">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2904,7 +2973,7 @@ still be registered at runtime via <code><a href="../Classes/OZSmartAccountKit.h
 
 <p>The contract assigns monotonically increasing IDs to context rules. When rules
 are removed, their IDs leave gaps. Iterating from ID <code>0</code> up to this value finds
-all active rules. Increase if the account has had many add / remove cycles.</p>
+the stored rules below it. Increase if the account has had many add / remove cycles.</p>
 
                       </div>
                       <div class="declaration">
@@ -2916,7 +2985,7 @@ all active rules. Increase if the account has had many add / remove cycles.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L145">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L172">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2951,7 +3020,7 @@ default. Defaults to no policies.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L153">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L180">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2994,7 +3063,7 @@ delegated external-wallet entries the kit hands to wallet software to sign.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L169">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L196">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3031,7 +3100,7 @@ preimage, for wallet software that cannot sign the address-bound preimage type.<
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L179">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L206">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3055,18 +3124,15 @@ preimage, for wallet software that cannot sign the address-bound preimage type.<
 <p>Before it asks the first signer of an operation, the kit reads the WASM hash the
 wallet runs with one <code>getLedgerEntries</code> request, whose latest ledger also sets the
 signature expiration, and signs the digest this map gives for it. The built-in table
-maps the stellar-accounts 0.8.0 build <code>c514d35e...</code> to
-<code><a href="../Enums/OZAuthDigestScheme.html#/s:10stellarsdk18OZAuthDigestSchemeO10preimageV1yA2CmF">preimageV1</a></code>. An entry here takes precedence over it, so it can
-also map that build to <code><a href="../Enums/OZAuthDigestScheme.html#/s:10stellarsdk18OZAuthDigestSchemeO12legacyConcatyA2CmF">legacyConcat</a></code>. Every other hash signs
-with <code><a href="../Enums/OZAuthDigestScheme.html#/s:10stellarsdk18OZAuthDigestSchemeO12legacyConcatyA2CmF">legacyConcat</a></code>, as do a wallet whose executable is not a
-WASM hash, an external reference included, and a wallet whose instance entry the RPC
-does not return.</p>
+maps the builds <code>1b5f4534...</code> (stellar-contracts 1e513890) and <code>203e2970...</code>
+(stellar-accounts 0.7.3) to the legacy digest and the stellar-accounts 0.8.0 build
+<code>c514d35e...</code> to the preimage digest. An entry here takes precedence over it. A hash
+in <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a></code> without an entry in either table is a configuration error.</p>
 
-<p>Map each own build that implements <code><a href="../Enums/OZAuthDigestScheme.html#/s:10stellarsdk18OZAuthDigestSchemeO10preimageV1yA2CmF">preimageV1</a></code> to it. Without
-the entry, or with an entry that names the wrong scheme, the contract rejects the
-authorization after the signers have signed, the passkey prompt included, and nothing
-executes. A wallet whose executable is an external reference cannot be mapped,
-because this map keys on WASM hashes. Defaults to an empty map.</p>
+<p>Map each own build to the digest it implements and list its hash in
+<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a></code>. With an entry that names the wrong scheme, the contract rejects
+the authorization after the signers have signed, the passkey prompt included, and
+nothing executes.</p>
 
                       </div>
                       <div class="declaration">
@@ -3078,7 +3144,171 @@ because this map keys on WASM hashes. Defaults to an empty map.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L199">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L223">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp"></a>
+                    <a name="//apple_ref/swift/Property/acceptedWasmHashes" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>The account builds this kit connects to, as WASM hashes (64-character hex, any case).
+The default is <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15accountWasmHashSSvp">accountWasmHash</a></code> alone. Every connect, a session restore included, and
+every signing operation with an authorization entry of the smart account read the WASM
+hash the smart account runs and refuse an account whose hash is not listed. The list must
+contain <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15accountWasmHashSSvp">accountWasmHash</a></code>, and every listed hash needs a digest scheme, from the
+built-in table or from <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17authDigestSchemesSDySSAA06OZAuthF6SchemeOGvp">authDigestSchemes</a></code>. List the hash of each build the wallets of
+the app run, an upgraded build included.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">acceptedWasmHashes</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">]</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L232">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk20OZSmartAccountConfigV17acceptedDeployersSaySSGvp"></a>
+                    <a name="//apple_ref/swift/Property/acceptedDeployers" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZSmartAccountConfigV17acceptedDeployersSaySSGvp">acceptedDeployers</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Account (<code>G…</code>) addresses of deployers whose wallets the kit accepts besides the
+configured deployer (<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17effectiveDeployerAA7KeyPairCyYaKF">effectiveDeployer()</a></code>), for example a deployer the app used
+before. Defaults to none.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">acceptedDeployers</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">]</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L240">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk20OZSmartAccountConfigV23acceptedBirthWasmHashesSaySSGvp"></a>
+                    <a name="//apple_ref/swift/Property/acceptedBirthWasmHashes" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZSmartAccountConfigV23acceptedBirthWasmHashesSaySSGvp">acceptedBirthWasmHashes</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>The account builds a wallet may have been created with, as WASM hashes in lowercase
+hex. The default is <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15accountWasmHashSSvp">accountWasmHash</a></code> alone. Independent of <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a></code>,
+which lists the builds a wallet may run now, and without a digest scheme. The list
+must contain <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15accountWasmHashSSvp">accountWasmHash</a></code>.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">acceptedBirthWasmHashes</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">]</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L246">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk20OZSmartAccountConfigV18acceptedPolicySetsSaySDySSAA8SCValXDROGGvp"></a>
+                    <a name="//apple_ref/swift/Property/acceptedPolicySets" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZSmartAccountConfigV18acceptedPolicySetsSaySDySSAA8SCValXDROGGvp">acceptedPolicySets</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Policy maps a wallet may have been created with besides <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15defaultPoliciesSDySSAA8SCValXDROGvp">defaultPolicies</a></code>, each
+keyed by policy contract address (<code>C…</code> strkey) with the policy&rsquo;s install parameters as
+the value. Defaults to none.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">acceptedPolicySets</span><span class="p">:</span> <span class="p">[[</span><span class="kt">String</span> <span class="p">:</span> <span class="kt">SCValXDR</span><span class="p">]]</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L251">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk20OZSmartAccountConfigV10horizonUrlAA09OZHorizonF0Ovp"></a>
+                    <a name="//apple_ref/swift/Property/horizonUrl" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZSmartAccountConfigV10horizonUrlAA09OZHorizonF0Ovp">horizonUrl</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Where the kit reads a wallet&rsquo;s creation transaction when the RPC no longer holds it.
+Defaults to <code><a href="../Enums/OZHorizonUrl.html#/s:10stellarsdk12OZHorizonUrlO14networkDefaultyA2CmF">networkDefault</a></code>.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">horizonUrl</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a></span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L259">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3099,9 +3329,9 @@ because this map keys on WASM hashes. Defaults to an empty map.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk20OZSmartAccountConfigV6rpcUrl17networkPassphrase15accountWasmHash23webauthnVerifierAddress15deployerKeypair15sessionExpiryMs26signatureExpirationLedgers16timeoutInSeconds07relayerF007indexerF00L8Provider7storage14externalWallet22externalEd25519Adapter20maxContextRuleScanId15defaultPolicies15useUpgradedAuth31useUpgradedAuthForWalletSigners17authDigestSchemesACSS_S3SAA7KeyPairCSgs5Int64VS2iSSSgA0_AA16WebAuthnProvider_pSgAA16OZStorageAdapter_pAA23OZExternalWalletAdapter_pSgAA30OZExternalEd25519SignerAdapter_pSgs6UInt32VSDySSAA8SCValXDROGS2bSDySSAA18OZAuthDigestSchemeOGtKcfc"></a>
-                    <a name="//apple_ref/swift/Method/init(rpcUrl:networkPassphrase:accountWasmHash:webauthnVerifierAddress:deployerKeypair:sessionExpiryMs:signatureExpirationLedgers:timeoutInSeconds:relayerUrl:indexerUrl:webauthnProvider:storage:externalWallet:externalEd25519Adapter:maxContextRuleScanId:defaultPolicies:useUpgradedAuth:useUpgradedAuthForWalletSigners:authDigestSchemes:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk20OZSmartAccountConfigV6rpcUrl17networkPassphrase15accountWasmHash23webauthnVerifierAddress15deployerKeypair15sessionExpiryMs26signatureExpirationLedgers16timeoutInSeconds07relayerF007indexerF00L8Provider7storage14externalWallet22externalEd25519Adapter20maxContextRuleScanId15defaultPolicies15useUpgradedAuth31useUpgradedAuthForWalletSigners17authDigestSchemesACSS_S3SAA7KeyPairCSgs5Int64VS2iSSSgA0_AA16WebAuthnProvider_pSgAA16OZStorageAdapter_pAA23OZExternalWalletAdapter_pSgAA30OZExternalEd25519SignerAdapter_pSgs6UInt32VSDySSAA8SCValXDROGS2bSDySSAA18OZAuthDigestSchemeOGtKcfc">init(rpcUrl:<wbr>networkPassphrase:<wbr>accountWasmHash:<wbr>webauthnVerifierAddress:<wbr>deployerKeypair:<wbr>sessionExpiryMs:<wbr>signatureExpirationLedgers:<wbr>timeoutInSeconds:<wbr>relayerUrl:<wbr>indexerUrl:<wbr>webauthnProvider:<wbr>storage:<wbr>externalWallet:<wbr>externalEd25519Adapter:<wbr>maxContextRuleScanId:<wbr>defaultPolicies:<wbr>useUpgradedAuth:<wbr>useUpgradedAuthForWalletSigners:<wbr>authDigestSchemes:<wbr>)</a>
+                    <a name="/s:10stellarsdk20OZSmartAccountConfigV6rpcUrl17networkPassphrase15accountWasmHash23webauthnVerifierAddress15deployerKeypair0O6Signer15sessionExpiryMs26signatureExpirationLedgers16timeoutInSeconds07relayerF007indexerF00L8Provider7storage14externalWallet22externalEd25519Adapter20maxContextRuleScanId15defaultPolicies15useUpgradedAuth31useUpgradedAuthForWalletSigners17authDigestSchemes08acceptedJ6Hashes17acceptedDeployers013acceptedBirthJ6Hashes18acceptedPolicySets07horizonF0ACSS_S3SAA7KeyPairCSgAA010OZDeployerQ0_pSgs5Int64VS2iSSSgA8_AA16WebAuthnProvider_pSgAA16OZStorageAdapter_pAA23OZExternalWalletAdapter_pSgAA017OZExternalEd25519Q7Adapter_pSgs6UInt32VSDySSAA8SCValXDROGS2bSDySSAA18OZAuthDigestSchemeOGSaySSGSgA24_A25_SayA20_GAA09OZHorizonF0OtKcfc"></a>
+                    <a name="//apple_ref/swift/Method/init(rpcUrl:networkPassphrase:accountWasmHash:webauthnVerifierAddress:deployerKeypair:deployerSigner:sessionExpiryMs:signatureExpirationLedgers:timeoutInSeconds:relayerUrl:indexerUrl:webauthnProvider:storage:externalWallet:externalEd25519Adapter:maxContextRuleScanId:defaultPolicies:useUpgradedAuth:useUpgradedAuthForWalletSigners:authDigestSchemes:acceptedWasmHashes:acceptedDeployers:acceptedBirthWasmHashes:acceptedPolicySets:horizonUrl:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZSmartAccountConfigV6rpcUrl17networkPassphrase15accountWasmHash23webauthnVerifierAddress15deployerKeypair0O6Signer15sessionExpiryMs26signatureExpirationLedgers16timeoutInSeconds07relayerF007indexerF00L8Provider7storage14externalWallet22externalEd25519Adapter20maxContextRuleScanId15defaultPolicies15useUpgradedAuth31useUpgradedAuthForWalletSigners17authDigestSchemes08acceptedJ6Hashes17acceptedDeployers013acceptedBirthJ6Hashes18acceptedPolicySets07horizonF0ACSS_S3SAA7KeyPairCSgAA010OZDeployerQ0_pSgs5Int64VS2iSSSgA8_AA16WebAuthnProvider_pSgAA16OZStorageAdapter_pAA23OZExternalWalletAdapter_pSgAA017OZExternalEd25519Q7Adapter_pSgs6UInt32VSDySSAA8SCValXDROGS2bSDySSAA18OZAuthDigestSchemeOGSaySSGSgA24_A25_SayA20_GAA09OZHorizonF0OtKcfc">init(rpcUrl:<wbr>networkPassphrase:<wbr>accountWasmHash:<wbr>webauthnVerifierAddress:<wbr>deployerKeypair:<wbr>deployerSigner:<wbr>sessionExpiryMs:<wbr>signatureExpirationLedgers:<wbr>timeoutInSeconds:<wbr>relayerUrl:<wbr>indexerUrl:<wbr>webauthnProvider:<wbr>storage:<wbr>externalWallet:<wbr>externalEd25519Adapter:<wbr>maxContextRuleScanId:<wbr>defaultPolicies:<wbr>useUpgradedAuth:<wbr>useUpgradedAuthForWalletSigners:<wbr>authDigestSchemes:<wbr>acceptedWasmHashes:<wbr>acceptedDeployers:<wbr>acceptedBirthWasmHashes:<wbr>acceptedPolicySets:<wbr>horizonUrl:<wbr>)</a>
                     </code>
                   </div>
                   <div class="height-container">
@@ -3115,8 +3345,19 @@ because this map keys on WASM hashes. Defaults to an empty map.</p>
     <code><a href="../Classes/SmartAccountConfigurationException/MissingConfig.html">SmartAccountConfigurationException.MissingConfig</a></code> for blank required strings;
       <code><a href="../Classes/SmartAccountConfigurationException/InvalidConfig.html">SmartAccountConfigurationException.InvalidConfig</a></code> for malformed <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15accountWasmHashSSvp">accountWasmHash</a></code>
       or <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV23webauthnVerifierAddressSSvp">webauthnVerifierAddress</a></code>, for an <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17authDigestSchemesSDySSAA06OZAuthF6SchemeOGvp">authDigestSchemes</a></code> key that is not a
-      64-character hex string, and for two <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17authDigestSchemesSDySSAA06OZAuthF6SchemeOGvp">authDigestSchemes</a></code> keys that differ only
-      in case and map to different schemes.
+      64-character hex string, for two <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17authDigestSchemesSDySSAA06OZAuthF6SchemeOGvp">authDigestSchemes</a></code> keys that differ only in
+      case and map to different schemes, and for an <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a></code> list that is
+      empty, holds an entry that is not a 64-character hex string, lacks
+      <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15accountWasmHashSSvp">accountWasmHash</a></code>, or holds a hash without a digest scheme; for a
+      <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV14deployerSignerAA010OZDeployerF0_pSgvp">deployerSigner</a></code> together with a <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15deployerKeypairAA7KeyPairCSgvp">deployerKeypair</a></code> or with an address that is
+      not an account (G&hellip;) address; for a <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV10relayerUrlSSSgvp">relayerUrl</a></code>, an <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV10indexerUrlSSSgvp">indexerUrl</a></code> or a
+      custom <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV10horizonUrlAA09OZHorizonF0Ovp">horizonUrl</a></code> that does not use HTTPS (or <code>http://localhost</code>) or has no
+      host; for an
+      <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17acceptedDeployersSaySSGvp">acceptedDeployers</a></code> entry that is not an account (G&hellip;) address; for an
+      <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV23acceptedBirthWasmHashesSaySSGvp">acceptedBirthWasmHashes</a></code> list that is empty, holds an entry that is not a
+      64-character hex string, or lacks <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15accountWasmHashSSvp">accountWasmHash</a></code>; and for
+      <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15defaultPoliciesSDySSAA8SCValXDROGvp">defaultPolicies</a></code> or an <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedPolicySetsSaySDySSAA8SCValXDROGGvp">acceptedPolicySets</a></code> entry with more than the
+      allowed number of policies or a key that is not a contract (C&hellip;) address.
 
 </div>
 
@@ -3131,6 +3372,7 @@ because this map keys on WASM hashes. Defaults to an empty map.</p>
     <span class="nv">accountWasmHash</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
     <span class="nv">webauthnVerifierAddress</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
     <span class="nv">deployerKeypair</span><span class="p">:</span> <span class="kt"><a href="../Classes/KeyPair.html">KeyPair</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">deployerSigner</span><span class="p">:</span> <span class="kt"><a href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
     <span class="nv">sessionExpiryMs</span><span class="p">:</span> <span class="kt">Int64</span> <span class="o">=</span> <span class="kt"><a href="../Enums/OZConstants.html">OZConstants</a></span><span class="o">.</span><span class="n">defaultSessionExpiryMs</span><span class="p">,</span>
     <span class="nv">signatureExpirationLedgers</span><span class="p">:</span> <span class="kt">Int</span> <span class="o">=</span> <span class="kt"><a href="../Structs/StellarProtocolConstants.html">StellarProtocolConstants</a></span><span class="o">.</span><span class="n">ledgersPerHour</span><span class="p">,</span>
     <span class="nv">timeoutInSeconds</span><span class="p">:</span> <span class="kt">Int</span> <span class="o">=</span> <span class="kt"><a href="../Enums/OZConstants.html">OZConstants</a></span><span class="o">.</span><span class="n">defaultTimeoutSeconds</span><span class="p">,</span>
@@ -3144,13 +3386,18 @@ because this map keys on WASM hashes. Defaults to an empty map.</p>
     <span class="n"><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15defaultPoliciesSDySSAA8SCValXDROGvp">defaultPolicies</a></span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">:</span> <span class="kt">SCValXDR</span><span class="p">]</span> <span class="o">=</span> <span class="p">[:],</span>
     <span class="nv">useUpgradedAuth</span><span class="p">:</span> <span class="kt">Bool</span> <span class="o">=</span> <span class="kc">true</span><span class="p">,</span>
     <span class="nv">useUpgradedAuthForWalletSigners</span><span class="p">:</span> <span class="kt">Bool</span> <span class="o">=</span> <span class="kc">true</span><span class="p">,</span>
-    <span class="nv">authDigestSchemes</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZAuthDigestScheme.html">OZAuthDigestScheme</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[:]</span>
+    <span class="nv">authDigestSchemes</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZAuthDigestScheme.html">OZAuthDigestScheme</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[:],</span>
+    <span class="nv">acceptedWasmHashes</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">]?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">acceptedDeployers</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
+    <span class="nv">acceptedBirthWasmHashes</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">]?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">acceptedPolicySets</span><span class="p">:</span> <span class="p">[[</span><span class="kt">String</span><span class="p">:</span> <span class="kt">SCValXDR</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[],</span>
+    <span class="nv">horizonUrl</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a></span> <span class="o">=</span> <span class="o">.</span><span class="n">networkDefault</span>
 <span class="p">)</span> <span class="k">throws</span></code></pre>
 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L221-L306">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L298-L430">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3187,9 +3434,10 @@ because this map keys on WASM hashes. Defaults to an empty map.</p>
                         <p>Creates a deterministic deployer keypair for smart account deployment.</p>
 
 <p>Derives a keypair from <code>SHA-256(&quot;openzeppelin-smart-account-kit&quot;)</code>. The derivation
-is deterministic, so the same deployer is produced on every invocation unless
-overridden. This keypair only pays deployment fees and does not control user wallets.
-Production apps typically supply a custom deployer for attribution and traceability.</p>
+is deterministic, so the same deployer is produced on every invocation.
+This keypair signs only the deployment authorization entry and never sources or
+pays a transaction, so deployments and transactions with it need a relayer. It
+does not control user wallets.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountConfigurationException/InvalidConfig.html">SmartAccountConfigurationException.InvalidConfig</a></code> if seed generation fails.
@@ -3210,7 +3458,7 @@ Production apps typically supply a custom deployer for attribution and traceabil
                         <p>A deterministic <code><a href="../Classes/KeyPair.html">KeyPair</a></code> for contract deployment.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L319-L334">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L444-L448">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3305,7 +3553,7 @@ Production apps typically supply a custom deployer for attribution and traceabil
        applied to every optional field.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L345-L357">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L522-L534">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3361,10 +3609,11 @@ Production apps typically supply a custom deployer for attribution and traceabil
                       </div>
                       <div>
                         <h4>Return Value</h4>
-                        <p>The configured deployer or the default deterministic deployer.</p>
+                        <p>The configured deployer, the keypair of <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV14deployerSignerAA010OZDeployerF0_pSgvp">deployerSigner</a></code>&lsquo;s address, which
+holds no secret key, or the default deterministic deployer.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L369-L374">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L547-L556">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3403,7 +3652,43 @@ no URL is configured and no default exists for the network.</p>
                         <p>The resolved indexer URL, or <code>nil</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L384-L389">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L566-L571">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk20OZSmartAccountConfigV19effectiveHorizonUrlSSSgyF"></a>
+                    <a name="//apple_ref/swift/Method/effectiveHorizonUrl()" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk20OZSmartAccountConfigV19effectiveHorizonUrlSSSgyF">effectiveHorizonUrl()</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Returns the Horizon URL that <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV10horizonUrlAA09OZHorizonF0Ovp">horizonUrl</a></code> resolves to for the configured network.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">func</span> <span class="nf">effectiveHorizonUrl</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kt">String</span><span class="p">?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div>
+                        <h4>Return Value</h4>
+                        <p>SDF Horizon for <code><a href="../Enums/OZHorizonUrl.html#/s:10stellarsdk12OZHorizonUrlO14networkDefaultyA2CmF">networkDefault</a></code> on testnet and mainnet, the
+URL of <code><a href="../Enums/OZHorizonUrl.html#/s:10stellarsdk12OZHorizonUrlO6customyACSScACmF">custom(_:)</a></code>, or <code>nil</code> for <code><a href="../Enums/OZHorizonUrl.html#/s:10stellarsdk12OZHorizonUrlO8disabledyA2CmF">disabled</a></code> and for
+the network default on other networks.</p>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L578-L587">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3461,7 +3746,7 @@ no URL is configured and no default exists for the network.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L464-L700">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L751-L1069">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3494,12 +3779,12 @@ no URL is configured and no default exists for the network.</p>
                       <div class="abstract">
                         <p>Two configurations are equal when every field compares equal.</p>
 
-<p><code><a href="../Classes/KeyPair.html">KeyPair</a></code> and the protocol-typed <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV7storageAA16OZStorageAdapter_pvp">storage</a></code>, <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV16webauthnProviderAA08WebAuthnF0_pSgvp">webauthnProvider</a></code>, and
-<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV14externalWalletAA010OZExternalF7Adapter_pSgvp">externalWallet</a></code> fields use reference / instance equality where applicable.
+<p><code><a href="../Classes/KeyPair.html">KeyPair</a></code> and the protocol-typed <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV7storageAA16OZStorageAdapter_pvp">storage</a></code>, <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV16webauthnProviderAA08WebAuthnF0_pSgvp">webauthnProvider</a></code>, <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV14externalWalletAA010OZExternalF7Adapter_pSgvp">externalWallet</a></code>, and
+<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV14deployerSignerAA010OZDeployerF0_pSgvp">deployerSigner</a></code> fields use reference / instance equality where applicable.
 <code><a href="../Actors/OZInMemoryStorageAdapter.html">OZInMemoryStorageAdapter</a></code> overrides equality so all instances of that class
 compare equal, which lets two default-constructed configs round-trip through
-equality without surprises. <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15defaultPoliciesSDySSAA8SCValXDROGvp">defaultPolicies</a></code> values compare by their
-canonical XDR encoding; <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17authDigestSchemesSDySSAA06OZAuthF6SchemeOGvp">authDigestSchemes</a></code> compares as passed.</p>
+equality without surprises. <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15defaultPoliciesSDySSAA8SCValXDROGvp">defaultPolicies</a></code> and <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedPolicySetsSaySDySSAA8SCValXDROGGvp">acceptedPolicySets</a></code> compare by
+their canonical XDR encoding; <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17authDigestSchemesSDySSAA06OZAuthF6SchemeOGvp">authDigestSchemes</a></code> compares as passed.</p>
 
                       </div>
                       <div class="declaration">
@@ -3511,7 +3796,7 @@ canonical XDR encoding; <code><a href="../Structs/OZSmartAccountConfig.html#/s:1
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L715-L751">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L1084-L1125">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3540,7 +3825,7 @@ canonical XDR encoding; <code><a href="../Structs/OZSmartAccountConfig.html#/s:1
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L753-L790">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountConfig.swift#L1127-L1164">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

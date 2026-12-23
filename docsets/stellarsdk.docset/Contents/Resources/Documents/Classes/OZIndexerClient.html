@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2355,8 +2385,8 @@
             <p>Client for interacting with the OpenZeppelin Smart Account indexer service.</p>
 
 <p>The indexer maps WebAuthn credential IDs and signer addresses to deployed smart
-account contract addresses, enabling discovery-style flows for users with existing
-wallets and detailed introspection of any deployed contract.</p>
+account contract addresses and returns the details of any deployed contract. The contracts
+a lookup returns stay unverified until a connect to one of them succeeds.</p>
 
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">client</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">OZIndexerClient</span><span class="p">(</span><span class="nv">indexerUrl</span><span class="p">:</span> <span class="s">"https://indexer.example.com"</span><span class="p">)</span>
@@ -2381,8 +2411,11 @@ testing) the caller retains ownership.</p>
 consumers); not designed for outside-module subclassing — inject a custom
 <code>URLSession</code> instead.</p>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+The nonthrowing <code>isHealthy</code> keeps its return value when the task is cancelled.</p>
+
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L441-L797">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L537-L925">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2425,7 +2458,7 @@ consumers); not designed for outside-module subclassing — inject a custom
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L449">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L545">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2479,7 +2512,7 @@ when no default is configured for that network.</p>
                         <p>The default indexer URL string, or <code>nil</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L459-L461">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L555-L557">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2565,7 +2598,7 @@ freshly created session and invalidates it on <code><a href="../Classes/OZIndexe
 configured for the network.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L475-L487">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L571-L583">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2671,7 +2704,7 @@ responsibility.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L544-L579">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L640-L675">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2706,12 +2739,18 @@ responsibility.</p>
                       <div class="pointer"></div>
                       <div class="abstract">
                         <p>Looks up smart account contracts by WebAuthn credential ID.</p>
+
+<p>The answer must be a well-formed schema-2 answer for this credential: <code>schema</code> 2,
+<code>complete</code> and a positive <code>indexed_through_ledger</code>, the requested credential ID, a
+<code>count</code> equal to the number of contracts, and incomplete reasons only where the
+schema allows them. The listed contracts are unverified candidates.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
-    <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">SmartAccountValidationException.InvalidInput</a></code> when the credential ID is not
-valid base64url. <code><a href="../Classes/SmartAccountIndexerException/RequestFailed.html">SmartAccountIndexerException.RequestFailed</a></code> on network failure,
-non-2xx response, or decoding failure. <code><a href="../Classes/SmartAccountIndexerException/Timeout.html">SmartAccountIndexerException.Timeout</a></code> when the
-request exceeds the configured timeout.
+    <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">SmartAccountValidationException.InvalidInput</a></code>, before any request, when the
+credential ID is empty, pure padding or not valid base64url.
+<code><a href="../Classes/SmartAccountIndexerException/RequestFailed.html">SmartAccountIndexerException.RequestFailed</a></code> on network failure, non-2xx response,
+decoding failure, or an answer that is not a well-formed schema-2 answer. <code><a href="../Classes/SmartAccountIndexerException/Timeout.html">SmartAccountIndexerException.Timeout</a></code> when the request exceeds the
+configured timeout.
 
 </div>
 
@@ -2736,8 +2775,8 @@ request exceeds the configured timeout.
                               </td>
                               <td>
                                 <div>
-                                  <p>The credential ID to look up, base64url-encoded with
-no padding. The client converts it to hex before contacting the indexer.</p>
+                                  <p>The credential ID to look up, base64url-encoded, padded or
+unpadded. The client converts it to hex before contacting the indexer.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2749,7 +2788,7 @@ no padding. The client converts it to hex before contacting the indexer.</p>
                         <p>The decoded <code><a href="../Structs/OZCredentialLookupResponse.html">OZCredentialLookupResponse</a></code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L592-L596">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L694-L700">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2812,7 +2851,7 @@ decoding failure. <code><a href="../Classes/SmartAccountIndexerException/Timeout
                         <p>The decoded <code><a href="../Structs/OZAddressLookupResponse.html">OZAddressLookupResponse</a></code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L605-L609">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L730-L735">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2876,7 +2915,7 @@ timeout.
                         <p>The decoded <code><a href="../Structs/OZContractDetailsResponse.html">OZContractDetailsResponse</a></code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L619-L623">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L745-L750">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2920,7 +2959,7 @@ timeout.
                         <p>The decoded <code><a href="../Structs/OZIndexerStatsResponse.html">OZIndexerStatsResponse</a></code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L631-L634">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L758-L761">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2962,7 +3001,7 @@ error, or timeout — returns <code>false</code>. This method does NOT throw.</p
                         <p><code>true</code> if the indexer is healthy and reachable; <code>false</code> otherwise.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L644-L679">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L771-L806">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3001,7 +3040,7 @@ are safe no-ops.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L691-L693">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L818-L820">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3036,7 +3075,7 @@ override is reordered or augmented with additional bookkeeping.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L701-L711">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L828-L838">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

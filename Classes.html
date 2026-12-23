@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -788,6 +788,18 @@
                 <a class="nav-group-task-link" href="Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1212,7 +1224,13 @@
                 <a class="nav-group-task-link" href="Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1366,6 +1384,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1570,6 +1591,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1925,6 +1949,9 @@
                 <a class="nav-group-task-link" href="Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1950,6 +1977,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -10376,7 +10406,7 @@ the system requires a host window reference. iOS handles presentation automatica
 
 <p>The host application must declare an <code>Associated Domains</code> entitlement
 (<code>webcredentials:&lt;rpId&gt;</code>) and publish a matching AASA file.
-See <code>docs/smart-accounts/webauthn-ios.md</code> for setup details.</p>
+See <code>docs/smart-accounts/webauthn-apple.md</code> for setup details.</p>
 
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">provider</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">AppleWebAuthnProvider</span><span class="p">(</span>
@@ -10402,7 +10432,7 @@ See <code>docs/smart-accounts/webauthn-ios.md</code> for setup details.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/AppleWebAuthnProvider.swift#L41-L453">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/AppleWebAuthnProvider.swift#L41-L418">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10451,7 +10481,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L120-L246">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L132-L266">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10482,7 +10512,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L249-L274">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L269-L294">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10513,7 +10543,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L277-L314">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L297-L509">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10544,7 +10574,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L317-L366">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L512-L561">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10575,7 +10605,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L369-L418">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L564-L613">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10606,7 +10636,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L421-L534">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L616-L728">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10637,7 +10667,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L537-L562">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L731-L756">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10668,7 +10698,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L565-L613">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L759-L807">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10699,7 +10729,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L616-L641">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L810-L835">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10730,7 +10760,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L644-L674">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L838-L868">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10761,7 +10791,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L677-L702">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L871-L896">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10796,7 +10826,8 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
 
 <p>Context rules define authorization requirements per operation category. Each
 rule specifies a context type (default, <code>callContract</code>, <code>createContract</code>, or
-<code>createContractExternalRef</code>), a name, signers, optional policies, and an optional expiration ledger. The
+<code>createContractExternalRef</code>), a name, signers, optional policies, and an optional last
+ledger at which the rule applies. The
 smart-account contract evaluates inbound transactions against the rule set to
 determine which signers must sign and which policy contracts must approve.</p>
 
@@ -10816,6 +10847,10 @@ through the kit&rsquo;s multi-signer manager.</p>
 <span class="p">)</span>
 </code></pre>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+A transaction already submitted stays submitted; the <code>transactionSubmitted</code> event
+carries its hash even if the call subsequently ends with cancellation.</p>
+
                         <a href="Classes/OZContextRuleManager.html" class="slightly-smaller">See more</a>
                       </div>
                       <div class="declaration">
@@ -10827,7 +10862,7 @@ through the kit&rsquo;s multi-signer manager.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L73-L724">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZContextRuleManager.swift#L81-L799">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10853,16 +10888,18 @@ with on-chain deployment status. The manager is the only supported entry
 point for the application-visible side of credential storage; lower-level
 access goes through the underlying <code><a href="Protocols/OZStorageAdapter.html">OZStorageAdapter</a></code>.</p>
 <h2 id='credential-state-machine' class='heading'>Credential State Machine</h2>
-<pre class="highlight plaintext"><code>pending --[deploy success]------------------&gt; credential DELETED from storage
+<pre class="highlight plaintext"><code>pending --[confirmed deployment]------------&gt; deployed (birthWasmHash set)
+pending --[verified passkey connect]--------&gt; deployed (birthWasmHash set)
 pending --[deploy failure]------------------&gt; failed (deploymentError set)
-pending --[sync discovers contract on-chain]-&gt; credential DELETED from storage
-failed  --[deleteCredential]-----------------&gt; credential DELETED from storage
+pending --[addition finds its signer on chain]-&gt; deployed (context rule ID set)
+pending --[sync finds a contradicting wallet]-&gt; occupied (deploymentError set)
+occupied/failed --[sync verifies the wallet and reads rule 0]--&gt; pending
+any     --[deleteCredential, sync returns false]--&gt; credential DELETED from storage
 </code></pre>
 
-<p>After successful deployment (or sync discovery), credentials are removed
-from local storage. Reconnection works through sessions or the indexer.
-Failed deployments can be retried by deleting the credential and creating a
-new one with the same identifier.</p>
+<p>A <code>.deployed</code> record is this device&rsquo;s approval of its wallet: later connects with
+the passkey read no creation history and need no passkey assertion. Failed
+deployments can be retried with <code>deployPendingCredential</code>.</p>
 <h2 id='usage' class='heading'>Usage</h2>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">manager</span> <span class="o">=</span> <span class="n">kit</span><span class="o">.</span><span class="n">credentialManager</span>
 
@@ -10872,12 +10909,14 @@ new one with the same identifier.</p>
 <span class="c1">// Get pending and failed credentials.</span>
 <span class="k">let</span> <span class="nv">pending</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="nf">getPendingCredentials</span><span class="p">()</span>
 
-<span class="c1">// Sync a credential with on-chain state (deletes if deployed).</span>
-<span class="k">let</span> <span class="nv">isDeployed</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="nf">sync</span><span class="p">(</span><span class="nv">credentialId</span><span class="p">:</span> <span class="s">"base64url-id"</span><span class="p">)</span>
+<span class="c1">// Check a credential against its wallet on chain.</span>
+<span class="k">let</span> <span class="nv">walletHoldsPasskey</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="nf">sync</span><span class="p">(</span><span class="nv">credentialId</span><span class="p">:</span> <span class="s">"base64url-id"</span><span class="p">)</span>
 
 <span class="c1">// Delete a pending credential.</span>
 <span class="k">try</span> <span class="k">await</span> <span class="n">manager</span><span class="o">.</span><span class="nf">deleteCredential</span><span class="p">(</span><span class="nv">credentialId</span><span class="p">:</span> <span class="s">"base64url-id"</span><span class="p">)</span>
 </code></pre>
+
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.</p>
 
                         <a href="Classes/OZCredentialManager.html" class="slightly-smaller">See more</a>
                       </div>
@@ -10890,7 +10929,7 @@ new one with the same identifier.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZCredentialManager.swift#L81-L689">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZCredentialManager.swift#L156-L922">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10924,8 +10963,8 @@ new one with the same identifier.</p>
                         <p>Client for interacting with the OpenZeppelin Smart Account indexer service.</p>
 
 <p>The indexer maps WebAuthn credential IDs and signer addresses to deployed smart
-account contract addresses, enabling discovery-style flows for users with existing
-wallets and detailed introspection of any deployed contract.</p>
+account contract addresses and returns the details of any deployed contract. The contracts
+a lookup returns stay unverified until a connect to one of them succeeds.</p>
 
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">client</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">OZIndexerClient</span><span class="p">(</span><span class="nv">indexerUrl</span><span class="p">:</span> <span class="s">"https://indexer.example.com"</span><span class="p">)</span>
@@ -10950,6 +10989,9 @@ testing) the caller retains ownership.</p>
 consumers); not designed for outside-module subclassing — inject a custom
 <code>URLSession</code> instead.</p>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+The nonthrowing <code>isHealthy</code> keeps its return value when the task is cancelled.</p>
+
                         <a href="Classes/OZIndexerClient.html" class="slightly-smaller">See more</a>
                       </div>
                       <div class="declaration">
@@ -10961,7 +11003,7 @@ consumers); not designed for outside-module subclassing — inject a custom
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L441-L797">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZIndexerClient.swift#L537-L925">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11009,6 +11051,10 @@ signature map is not modified for those entries.</p>
 <span class="p">)</span>
 </code></pre>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+A transaction already submitted stays submitted; the <code>transactionSubmitted</code> event
+carries its hash even if the call subsequently ends with cancellation.</p>
+
                         <a href="Classes/OZMultiSignerManager.html" class="slightly-smaller">See more</a>
                       </div>
                       <div class="declaration">
@@ -11020,7 +11066,7 @@ signature map is not modified for those entries.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZMultiSignerManager.swift#L43-L1340">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZMultiSignerManager.swift#L47-L1422">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11046,7 +11092,7 @@ for a transaction to authorize.</p>
 
 <p>Built-in conveniences: <code>addSimpleThreshold</code>, <code>addWeightedThreshold</code>,
 <code>addSpendingLimit</code>. For custom policy contracts, pass encoded <code>SCValXDR</code>
-install params to <code>addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:)</code>.</p>
+install params to <code>addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:resolveContextRuleIds:)</code>.</p>
 
 <p>All state-changing methods accept an optional <code>selectedSigners</code> list. An
 empty list routes through the single-signer path (connected passkey);
@@ -11060,6 +11106,10 @@ a non-empty list routes through the multi-signer ceremony coordinator.</p>
 <span class="p">)</span>
 </code></pre>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+A transaction already submitted stays submitted; the <code>transactionSubmitted</code> event
+carries its hash even if the call subsequently ends with cancellation.</p>
+
                         <a href="Classes/OZPolicyManager.html" class="slightly-smaller">See more</a>
                       </div>
                       <div class="declaration">
@@ -11071,7 +11121,7 @@ a non-empty list routes through the multi-signer ceremony coordinator.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZPolicyManager.swift#L405-L929">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZPolicyManager.swift#L409-L986">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11104,16 +11154,15 @@ a non-empty list routes through the multi-signer ceremony coordinator.</p>
                       <div class="abstract">
                         <p>Client for submitting transactions to an OpenZeppelin Smart Account relayer.</p>
 
-<p>The relayer wraps user transactions with fee bumps and submits them to Stellar,
-supplying the transaction fee on behalf of the user. Two submission modes are
-supported:</p>
+<p>The relayer submits transactions to Stellar, supplying the transaction fee on
+behalf of the user. Two submission modes are supported:</p>
 
 <ol>
 <li><strong>Host function + auth entries</strong> via <code>send(hostFunction:authEntries:)</code>: the
 relayer assembles the full transaction from the supplied components.</li>
 <li><strong>Signed transaction envelope</strong> via <code>sendXdr(transactionEnvelope:)</code>: the relayer
 fee-bumps the supplied envelope, preserving the inner signatures (required
-for source-account auth such as contract deployments).</li>
+for source-account auth such as deployments with a custom deployer).</li>
 </ol>
 
 <p>Example:</p>
@@ -11139,6 +11188,8 @@ the internal teardown helper, otherwise the owned <code>URLSession</code> will l
 SDK recording mocks (<code>MockOZRelayerClient</code>) follow this pattern; consumer code
 is generally expected to inject a custom <code>urlSession</code> rather than subclass.</p>
 
+<p><code>send</code> and <code>sendXdr</code> return their value also when the caller&rsquo;s task is cancelled.</p>
+
                         <a href="Classes/OZRelayerClient.html" class="slightly-smaller">See more</a>
                       </div>
                       <div class="declaration">
@@ -11150,7 +11201,7 @@ is generally expected to inject a custom <code>urlSession</code> rather than sub
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZRelayerClient.swift#L219-L555">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZRelayerClient.swift#L230-L608">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11192,6 +11243,10 @@ the kit&rsquo;s transaction operations or the multi-signer submitter.</p>
 <span class="p">)</span>
 </code></pre>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+A transaction already submitted stays submitted; the <code>transactionSubmitted</code> event
+carries its hash even if the call subsequently ends with cancellation.</p>
+
                         <a href="Classes/OZSignerManager.html" class="slightly-smaller">See more</a>
                       </div>
                       <div class="declaration">
@@ -11203,7 +11258,7 @@ the kit&rsquo;s transaction operations or the multi-signer submitter.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L81-L662">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L85-L965">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11325,7 +11380,7 @@ emission.</li>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L336-L587">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountEvents.swift#L340-L593">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11376,6 +11431,9 @@ restoration is desired.</p>
 <span class="nf">print</span><span class="p">(</span><span class="s">"Created wallet: </span><span class="se">\(</span><span class="n">wallet</span><span class="o">.</span><span class="n">contractId</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 </code></pre>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+The nonthrowing <code>close</code> completes normally when the task is cancelled.</p>
+
                         <a href="Classes/OZSmartAccountKit.html" class="slightly-smaller">See more</a>
                       </div>
                       <div class="declaration">
@@ -11387,7 +11445,7 @@ restoration is desired.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountKit.swift#L44-L558">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSmartAccountKit.swift#L46-L636">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11424,6 +11482,11 @@ reflect the real WebAuthn signature payload size.</p>
 <p>Instances are constructed by <code><a href="Classes/OZSmartAccountKit.html">OZSmartAccountKit</a></code> and accessed through
 <code>kit.transactionOperations</code>.</p>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+A transaction already submitted stays submitted; the <code>transactionSubmitted</code> event
+carries its hash even if the call subsequently ends with cancellation.
+<code>fundWallet</code> emits no such event and may have funded the wallet when its call is cancelled.</p>
+
                         <a href="Classes/OZTransactionOperations.html" class="slightly-smaller">See more</a>
                       </div>
                       <div class="declaration">
@@ -11435,7 +11498,7 @@ reflect the real WebAuthn signature payload size.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L94-L1841">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L103-L2221">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11457,12 +11520,13 @@ reflect the real WebAuthn signature payload size.</p>
 
 <p>Handles wallet creation (WebAuthn registration + deterministic contract
 derivation + deploy-transaction build and submission), wallet connection
-(session restore, storage → derivation → indexer cascade, ambiguous-multi-
-contract handling), standalone passkey authentication, and retry of a
-previously deferred or failed deployment.</p>
+(session restore and the verified passkey connect), standalone passkey
+authentication, and retry of a previously deferred or failed deployment.</p>
 
 <p>Instances are constructed by <code><a href="Classes/OZSmartAccountKit.html">OZSmartAccountKit</a></code> and accessed through
 <code>kit.walletOperations</code>.</p>
+
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.</p>
 
                         <a href="Classes/OZWalletOperations.html" class="slightly-smaller">See more</a>
                       </div>
@@ -11475,7 +11539,7 @@ previously deferred or failed deployment.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L246-L1705">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZWalletOperations.swift#L371-L2051">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

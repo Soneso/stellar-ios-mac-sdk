@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2376,8 +2406,12 @@ the kit&rsquo;s transaction operations or the multi-signer submitter.</p>
 <span class="p">)</span>
 </code></pre>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+A transaction already submitted stays submitted; the <code>transactionSubmitted</code> event
+carries its hash even if the call subsequently ends with cancellation.</p>
+
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L81-L662">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L85-L965">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2398,9 +2432,9 @@ the kit&rsquo;s transaction operations or the multi-signer submitter.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk15OZSignerManagerC19addNewPasskeySigner13contextRuleId8userName15selectedSigners11forceMethodAA05OZAddfG6ResultVs6UInt32V_SSSayAA010OZSelectedG0OGAA012OZSubmissionP0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/addNewPasskeySigner(contextRuleId:userName:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC19addNewPasskeySigner13contextRuleId8userName15selectedSigners11forceMethodAA05OZAddfG6ResultVs6UInt32V_SSSayAA010OZSelectedG0OGAA012OZSubmissionP0OSgtYaKF">addNewPasskeySigner(contextRuleId:<wbr>userName:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk15OZSignerManagerC19addNewPasskeySigner13contextRuleId8userName15selectedSigners11forceMethod014resolveContextI3IdsAA05OZAddfG6ResultVs6UInt32V_SSSayAA010OZSelectedG0OGAA012OZSubmissionP0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/addNewPasskeySigner(contextRuleId:userName:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC19addNewPasskeySigner13contextRuleId8userName15selectedSigners11forceMethod014resolveContextI3IdsAA05OZAddfG6ResultVs6UInt32V_SSSayAA010OZSelectedG0OGAA012OZSubmissionP0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addNewPasskeySigner(contextRuleId:<wbr>userName:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -2414,45 +2448,55 @@ the kit&rsquo;s transaction operations or the multi-signer submitter.</p>
                         <p>Registers a new WebAuthn passkey and adds it as a signer to a context
 rule.</p>
 
-<p>Performs the full end-to-end flow of creating a new passkey via the
-platform&rsquo;s WebAuthn API, persisting the credential locally as
-<code>pending</code>, emitting an <code><a href="../Enums/OZSmartAccountEvent.html#/s:10stellarsdk19OZSmartAccountEventO17credentialCreatedyAcA18OZStoredCredentialV_tcACmF">credentialCreated(credential:)</a></code>
-event, and adding the resulting public key as a signer on the
-smart-account contract. Use <code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC10addPasskey13contextRuleId9publicKey010credentialH015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_10Foundation4DataVAPSayAA16OZSelectedSignerOGAA012OZSubmissionO0OSgtYaKF">addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:)</a></code>
-directly when the credential identifier and public key are already in
-hand.</p>
+<p>Needs a connection made with a passkey whose stored record holds this device&rsquo;s
+approval of the connected wallet, and checks it, the WebAuthn provider and the
+existence of the context rule before the registration ceremony. On a connection made
+with <code><a href="../Classes/OZWalletOperations.html#/s:10stellarsdk18OZWalletOperationsC17connectToContract10contractIdAA09OZConnecteF6ResultVSS_tYaKF">connectToContract(contractId:)</a></code>, use
+<code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC10addPasskey13contextRuleId9publicKey010credentialH015selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_10Foundation4DataVAQSayAA16OZSelectedSignerOGAA012OZSubmissionO0OSgSayANGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>.</p>
 
-<p>Flow:</p>
+<p>After the ceremony the manager validates the new public key, stores the passkey&rsquo;s
+record as <code>.pending</code> with the context rule ID and the wallet&rsquo;s birth WASM, which marks
+an addition, emits <code><a href="../Enums/OZSmartAccountEvent.html#/s:10stellarsdk19OZSmartAccountEventO17credentialCreatedyAcA18OZStoredCredentialV_tcACmF">credentialCreated(credential:)</a></code>, and submits
+<code>add_signer</code>. The record keeps the addition&rsquo;s transaction hash once the transaction is
+sent. The outcome decides the record:</p>
 
-<ol>
-<li>Validates that a wallet is connected and a <code><a href="../Protocols/WebAuthnProvider.html">WebAuthnProvider</a></code> is
-configured (either through the kit or the manager override).</li>
-<li>Generates cryptographically secure random challenge and user-id
-buffers (32 bytes each) using <code>OZWalletOperations/secureRandomData(count:)</code>.</li>
-<li>Triggers the platform WebAuthn registration ceremony (biometric
-prompt). Failures from the provider are wrapped in
-<code><a href="../Classes/WebAuthnException/RegistrationFailed.html">RegistrationFailed</a></code>.</li>
-<li>Base64URL-encodes the credential id for local storage.</li>
-<li>Persists the new credential through
-<code>OZCredentialManagerProtocol/createPendingCredential(credentialId:publicKey:contractId:nickname:transports:deviceType:backedUp:)</code>.</li>
-<li>Emits <code><a href="../Enums/OZSmartAccountEvent.html#/s:10stellarsdk19OZSmartAccountEventO17credentialCreatedyAcA18OZStoredCredentialV_tcACmF">credentialCreated(credential:)</a></code>.</li>
-<li>Adds the passkey signer on-chain by delegating to
-<code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC10addPasskey13contextRuleId9publicKey010credentialH015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_10Foundation4DataVAPSayAA16OZSelectedSignerOGAA012OZSubmissionO0OSgtYaKF">addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:)</a></code>.</li>
-</ol>
+<ul>
+<li>The transaction did not leave the device, or the relayer or the RPC refused it: the
+record becomes <code>.failed</code>.</li>
+<li>The outcome is unknown, a polling timeout included: the record stays <code>.pending</code> with
+the hash, and the result is failed with that hash and the reason; when every poll
+failed with a request error, the call throws that failure instead. A later connect or
+<code><a href="../Classes/OZCredentialManager.html#/s:10stellarsdk19OZCredentialManagerC4sync12credentialIdSbSS_tYaKF">sync(credentialId:)</a></code> approves the passkey once its signer is on
+chain.</li>
+<li>The network included the transaction: the stored rule is read. When it holds the new
+signer exactly once, the record becomes this device&rsquo;s approval of the wallet; otherwise
+it stays <code>.pending</code> after a successful transaction and becomes <code>.failed</code> after a failed one.
+A failed rule read leaves it <code>.pending</code> and is thrown.</li>
+</ul>
 
-<p>The on-chain addition step requires authorization from an existing
-signer on the supplied context rule. The user is therefore prompted for
-biometric authentication twice in single-signer mode: once for the new
-passkey registration and once for the existing signer to authorize the
-signer-addition transaction.</p>
+<p>Retry a <code>.failed</code> addition with
+<code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC10addPasskey13contextRuleId9publicKey010credentialH015selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_10Foundation4DataVAQSayAA16OZSelectedSignerOGAA012OZSubmissionO0OSgSayANGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>
+and the record&rsquo;s key; sync then approves it.</p>
+
+<p>The wallet authorizes the change through one of its context rules, which automatic
+resolution or <code>resolveContextRuleIds</code> selects; it need not be the rule the change edits.
+In single-signer mode the user is prompted twice: for the registration and for the
+authorization.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code> when no wallet is connected;
-<code><a href="../Classes/WebAuthnException/NotSupported.html">NotSupported</a></code> when no WebAuthn provider is
-configured; <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code> when the registration ceremony
-fails or the user cancels; <code><a href="../Classes/SmartAccountCredentialException.html">SmartAccountCredentialException</a></code> when credential
-storage fails; <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> when the on-chain signer
-addition fails.
+<code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code> on a connection without a passkey,
+for a context rule that does not exist and for a registered key that is not a P-256
+point; <code><a href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">OwnershipUnverified</a></code> without this device&rsquo;s
+approval of the connected wallet; <code><a href="../Classes/WebAuthnException/NotSupported.html">NotSupported</a></code> when no WebAuthn
+provider is configured; <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code> when the registration ceremony fails or
+the user cancels; <code><a href="../Classes/SmartAccountCredentialException/AlreadyExists.html">AlreadyExists</a></code> when the registered
+credential already approves a wallet; <code><a href="../Classes/SmartAccountStorageException.html">SmartAccountStorageException</a></code> when credential
+storage fails; <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> when a request of the addition
+fails, every poll after the send included.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> when the shared default deployer
+or a deployer without a secret key would source the transaction: on the RPC route before the registration; as a signed
+envelope to the relayer before the signing pass, after the registration.
 
 </div>
 
@@ -2465,7 +2509,8 @@ addition fails.
     <span class="nv">contextRuleId</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">,</span>
     <span class="nv">userName</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZAddPasskeySignerResult.html">OZAddPasskeySignerResult</a></span></code></pre>
 
                         </div>
@@ -2526,6 +2571,18 @@ single-signer submission with the connected passkey credential.</p>
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -2535,7 +2592,118 @@ single-signer submission with the connected passkey credential.</p>
 the public key, and the on-chain transaction outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L178-L265">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L193-L203">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+              </ul>
+            </div>
+            <div class="task-group">
+              <div class="task-name-container">
+                <a name="/Confirm%20Signers"></a>
+                <a name="//apple_ref/swift/Section/Confirm Signers" class="dashAnchor"></a>
+                <div class="section-name-container">
+                  <a class="section-name-link" href="#/Confirm%20Signers"></a>
+                  <h3 class="section-name"><span>Confirm Signers</span>
+</h3>
+                </div>
+              </div>
+              <ul class="item-container">
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk15OZSignerManagerC20confirmPasskeySigner12credentialId011contextRuleH0AA18OZStoredCredentialVSS_s6UInt32VSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/confirmPasskeySigner(credentialId:contextRuleId:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC20confirmPasskeySigner12credentialId011contextRuleH0AA18OZStoredCredentialVSS_s6UInt32VSgtYaKF">confirmPasskeySigner(credentialId:<wbr>contextRuleId:<wbr>)</a>
+                    </code>
+                      <span class="declaration-note">
+                        Asynchronous
+                      </span>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Confirms on this device a passkey that is already a signer of the connected wallet,
+for example one added on another device, and stores this device&rsquo;s approval of the
+wallet for it. No transaction is sent.</p>
+
+<p>Needs a connection made with a passkey whose record approves the connected wallet.
+With <code>contextRuleId</code> the manager reads only that rule, otherwise every rule from ID 0
+below <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV20maxContextRuleScanIds6UInt32Vvp">maxContextRuleScanId</a></code>. The External signers of the rules
+read whose key data ends with the credential ID must be one signer, of the configured
+WebAuthn verifier. The lowest rule that is unexpired and holds it exactly once is
+stored. Then a passkey prompt for that credential runs, and the configured WebAuthn
+verifier must accept its assertion against the signer&rsquo;s key. The saved record replaces
+a record of the passkey, also one for another wallet.</p>
+<div class="aside aside-throws">
+    <p class="aside-title">Throws</p>
+    <ul>
+<li><code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code> when no wallet is connected.</li>
+<li><code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code> on a connection without a passkey,
+for the wallet&rsquo;s creating passkey, for several signers of the credential, for a
+signer of another verifier or with a key that is not a P-256 point, and when the
+prompt returns another credential.</li>
+<li><code><a href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">OwnershipUnverified</a></code> without this device&rsquo;s approval of
+the connected wallet, when no rule read holds the signer unexpired and exactly once,
+and when the verifier refuses the assertion.</li>
+<li><code><a href="../Classes/SmartAccountSignerException/NotFound.html">NotFound</a></code> when no rule read holds the passkey; the
+message names <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV20maxContextRuleScanIds6UInt32Vvp">maxContextRuleScanId</a></code> when rules beyond it
+were not read.</li>
+<li><code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code> when the prompt fails; <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>
+when a read fails; <code><a href="../Classes/SmartAccountStorageException.html">SmartAccountStorageException</a></code> when storage fails.</li>
+</ul>
+
+</div>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">func</span> <span class="nf">confirmPasskeySigner</span><span class="p">(</span><span class="nv">credentialId</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span> <span class="nv">contextRuleId</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZStoredCredential.html">OZStoredCredential</a></span></code></pre>
+
+                        </div>
+                      </div>
+                      <div>
+                        <h4>Parameters</h4>
+                        <table class="graybox">
+                          <tbody>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>credentialId</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>The passkey&rsquo;s credential ID, in any base64url spelling.</p>
+                                </div>
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>contextRuleId</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>The rule that holds the passkey, when known.</p>
+                                </div>
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                      <div>
+                        <h4>Return Value</h4>
+                        <p>The saved record.</p>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L432-L436">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2543,9 +2711,9 @@ the public key, and the on-chain transaction outcome.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk15OZSignerManagerC10addPasskey13contextRuleId9publicKey010credentialH015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_10Foundation4DataVAPSayAA16OZSelectedSignerOGAA012OZSubmissionO0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC10addPasskey13contextRuleId9publicKey010credentialH015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_10Foundation4DataVAPSayAA16OZSelectedSignerOGAA012OZSubmissionO0OSgtYaKF">addPasskey(contextRuleId:<wbr>publicKey:<wbr>credentialId:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk15OZSignerManagerC10addPasskey13contextRuleId9publicKey010credentialH015selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_10Foundation4DataVAQSayAA16OZSelectedSignerOGAA012OZSubmissionO0OSgSayANGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/addPasskey(contextRuleId:publicKey:credentialId:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC10addPasskey13contextRuleId9publicKey010credentialH015selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_10Foundation4DataVAQSayAA16OZSelectedSignerOGAA012OZSubmissionO0OSgSayANGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addPasskey(contextRuleId:<wbr>publicKey:<wbr>credentialId:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -2563,8 +2731,8 @@ and submits an <code>add_signer</code> invocation against the connected
 smart-account contract. The verifier address is sourced from
 <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV23webauthnVerifierAddressSSvp">webauthnVerifierAddress</a></code>.</p>
 
-<p>The on-chain transaction requires authorization from an existing
-signer on the specified context rule.</p>
+<p>The wallet authorizes the change through one of its context rules, which automatic
+resolution or <code>resolveContextRuleIds</code> selects; it need not be the rule the change edits.</p>
 
 <p>Contract call: <code>smart_account.add_signer(context_rule_id, signer) -&gt; u32</code>.
 The assigned numeric id surfaces on
@@ -2574,6 +2742,8 @@ The assigned numeric id surfaces on
     <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code> for invalid input;
 <code><a href="../Classes/SmartAccountWalletException.html">SmartAccountWalletException</a></code> for missing connection;
 <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> for submission failures.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -2587,7 +2757,8 @@ The assigned numeric id surfaces on
     <span class="nv">publicKey</span><span class="p">:</span> <span class="kt">Data</span><span class="p">,</span>
     <span class="nv">credentialId</span><span class="p">:</span> <span class="kt">Data</span><span class="p">,</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -2660,6 +2831,18 @@ empty.</p>
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -2668,7 +2851,7 @@ empty.</p>
                         <p>An <code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L295-L336">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L553-L597">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2676,9 +2859,9 @@ empty.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk15OZSignerManagerC12addDelegated13contextRuleId7address15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SSSayAA16OZSelectedSignerOGAA012OZSubmissionM0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/addDelegated(contextRuleId:address:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC12addDelegated13contextRuleId7address15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SSSayAA16OZSelectedSignerOGAA012OZSubmissionM0OSgtYaKF">addDelegated(contextRuleId:<wbr>address:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk15OZSignerManagerC12addDelegated13contextRuleId7address15selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_SSSayAA16OZSelectedSignerOGAA012OZSubmissionM0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/addDelegated(contextRuleId:address:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC12addDelegated13contextRuleId7address15selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_SSSayAA16OZSelectedSignerOGAA012OZSubmissionM0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addDelegated(contextRuleId:<wbr>address:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -2699,8 +2882,8 @@ deployer, whose secret derives from a public string. A contract
 address, the wallet included, is refused, because a contract delegate
 can let anyone authorize the account (GHSA-jpg9-m7w4-c7wc).</p>
 
-<p>The on-chain transaction requires authorization from an existing
-signer on the specified context rule.</p>
+<p>The wallet authorizes the change through one of its context rules, which automatic
+resolution or <code>resolveContextRuleIds</code> selects; it need not be the rule the change edits.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code> when <code>address</code>
@@ -2710,6 +2893,8 @@ strkey is malformed or is not a <code>G…</code> address;
 <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code> when no wallet is
 connected; <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> for submission
 failures.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -2722,7 +2907,8 @@ failures.
     <span class="nv">contextRuleId</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">,</span>
     <span class="nv">address</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -2780,6 +2966,18 @@ added to.</p>
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -2788,7 +2986,7 @@ added to.</p>
                         <p>An <code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L365-L381">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L629-L648">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2796,9 +2994,9 @@ added to.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk15OZSignerManagerC10addEd2551913contextRuleId15verifierAddress9publicKey15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SS10Foundation4DataVSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/addEd25519(contextRuleId:verifierAddress:publicKey:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC10addEd2551913contextRuleId15verifierAddress9publicKey15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SS10Foundation4DataVSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgtYaKF">addEd25519(contextRuleId:<wbr>verifierAddress:<wbr>publicKey:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk15OZSignerManagerC10addEd2551913contextRuleId15verifierAddress9publicKey15selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_SS10Foundation4DataVSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgSayANGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/addEd25519(contextRuleId:verifierAddress:publicKey:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC10addEd2551913contextRuleId15verifierAddress9publicKey15selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_SS10Foundation4DataVSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgSayANGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addEd25519(contextRuleId:<wbr>verifierAddress:<wbr>publicKey:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -2816,13 +3014,15 @@ the supplied verifier-contract address and submits an <code>add_signer</code>
 invocation against the connected smart-account contract. The public
 key must be the canonical 32-byte Ed25519 encoding.</p>
 
-<p>The on-chain transaction requires authorization from an existing
-signer on the specified context rule.</p>
+<p>The wallet authorizes the change through one of its context rules, which automatic
+resolution or <code>resolveContextRuleIds</code> selects; it need not be the rule the change edits.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code> for invalid input;
 <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code> when no wallet is connected;
 <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> for submission failures.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -2836,7 +3036,8 @@ signer on the specified context rule.</p>
     <span class="nv">verifierAddress</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
     <span class="nv">publicKey</span><span class="p">:</span> <span class="kt">Data</span><span class="p">,</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -2907,6 +3108,18 @@ bytes).</p>
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -2915,7 +3128,7 @@ bytes).</p>
                         <p>An <code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L405-L425">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L675-L698">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2936,9 +3149,9 @@ bytes).</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk15OZSignerManagerC12removeSigner13contextRuleId06signerH015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_ALSayAA010OZSelectedE0OGAA012OZSubmissionM0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC12removeSigner13contextRuleId06signerH015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_ALSayAA010OZSelectedE0OGAA012OZSubmissionM0OSgtYaKF">removeSigner(contextRuleId:<wbr>signerId:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk15OZSignerManagerC12removeSigner13contextRuleId06signerH015selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_AMSayAA010OZSelectedE0OGAA012OZSubmissionM0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC12removeSigner13contextRuleId06signerH015selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_AMSayAA010OZSelectedE0OGAA012OZSubmissionM0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">removeSigner(contextRuleId:<wbr>signerId:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -2953,7 +3166,7 @@ bytes).</p>
 
 <p>The id is assigned by the smart-account contract when the signer is
 added and surfaces on <code><a href="../Structs/OZParsedContextRule.html#/s:10stellarsdk19OZParsedContextRuleV9signerIdsSays6UInt32VGvp">signerIds</a></code> after the rule
-is fetched. Use <code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC014removeSignerByE013contextRuleId6signer15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_AA014OZSmartAccountE0_pSayAA010OZSelectedE0OGAA012OZSubmissionN0OSgtYaKF">removeSignerBySigner(contextRuleId:signer:selectedSigners:forceMethod:)</a></code>
+is fetched. Use <code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC014removeSignerByE013contextRuleId6signer15selectedSigners11forceMethod014resolveContextH3IdsAA19OZTransactionResultVs6UInt32V_AA014OZSmartAccountE0_pSayAA010OZSelectedE0OGAA012OZSubmissionN0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">removeSignerBySigner(contextRuleId:signer:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>
 when only the signer value is known — that overload performs one extra
 RPC round trip to resolve the id internally.</p>
 <div class="aside aside-important">
@@ -2970,6 +3183,8 @@ code 3004) if the last signer is removed with no policies configured.
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code> when no wallet is
 connected; <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> for submission failures.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -2982,7 +3197,8 @@ connected; <code><a href="../Classes/SmartAccountTransactionException.html">Smar
     <span class="nv">contextRuleId</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">,</span>
     <span class="nv">signerId</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">,</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -3040,6 +3256,18 @@ from.</p>
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -3048,7 +3276,7 @@ from.</p>
                         <p>An <code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L453-L472">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L729-L752">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3056,9 +3284,9 @@ from.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk15OZSignerManagerC014removeSignerByE013contextRuleId6signer15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_AA014OZSmartAccountE0_pSayAA010OZSelectedE0OGAA012OZSubmissionN0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/removeSignerBySigner(contextRuleId:signer:selectedSigners:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC014removeSignerByE013contextRuleId6signer15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_AA014OZSmartAccountE0_pSayAA010OZSelectedE0OGAA012OZSubmissionN0OSgtYaKF">removeSignerBySigner(contextRuleId:<wbr>signer:<wbr>selectedSigners:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk15OZSignerManagerC014removeSignerByE013contextRuleId6signer15selectedSigners11forceMethod014resolveContextH3IdsAA19OZTransactionResultVs6UInt32V_AA014OZSmartAccountE0_pSayAA010OZSelectedE0OGAA012OZSubmissionN0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/removeSignerBySigner(contextRuleId:signer:selectedSigners:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk15OZSignerManagerC014removeSignerByE013contextRuleId6signer15selectedSigners11forceMethod014resolveContextH3IdsAA19OZTransactionResultVs6UInt32V_AA014OZSmartAccountE0_pSayAA010OZSelectedE0OGAA012OZSubmissionN0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">removeSignerBySigner(contextRuleId:<wbr>signer:<wbr>selectedSigners:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -3073,7 +3301,7 @@ from.</p>
 
 <p>Convenience overload that resolves the on-chain numeric signer id
 internally before delegating to
-<code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC12removeSigner13contextRuleId06signerH015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_ALSayAA010OZSelectedE0OGAA012OZSubmissionM0OSgtYaKF">removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:)</a></code>.
+<code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC12removeSigner13contextRuleId06signerH015selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_AMSayAA010OZSelectedE0OGAA012OZSubmissionM0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>.
 Fetches the target context rule (single RPC call), parses it through
 the kit&rsquo;s context-rule parser, locates the signer by equality, and
 uses the positionally-aligned identifier.</p>
@@ -3084,13 +3312,15 @@ connected; <code><a href="../Classes/SmartAccountValidationException.html">Smart
 the supplied rule or the rule&rsquo;s <code>signers</code> and <code>signerIds</code> arrays are
 misaligned; <code><a href="../Classes/SmartAccountConfigurationException.html">SmartAccountConfigurationException</a></code> when the manager was
 constructed without a context-rule parser; <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>
-for simulation, signing, or submission failures.</p>
+for simulation, signing, or submission failures.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.</p>
 
 </div><div class="aside aside-note">
     <p class="aside-title">Note</p>
     <p>The Swift name differs from the underlying contract method to
 distinguish this overload at the call site from the id-based
-<code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC12removeSigner13contextRuleId06signerH015selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_ALSayAA010OZSelectedE0OGAA012OZSubmissionM0OSgtYaKF">removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:)</a></code>.
+<code><a href="../Classes/OZSignerManager.html#/s:10stellarsdk15OZSignerManagerC12removeSigner13contextRuleId06signerH015selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_AMSayAA010OZSelectedE0OGAA012OZSubmissionM0OSgSayAMGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">removeSigner(contextRuleId:signerId:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>.
 The <code>BySigner</code> suffix keeps the call site self-documenting.</p>
 
 </div>
@@ -3104,7 +3334,8 @@ The <code>BySigner</code> suffix keeps the call site self-documenting.</p>
     <span class="nv">contextRuleId</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">,</span>
     <span class="nv">signer</span><span class="p">:</span> <span class="kd">any</span> <span class="kt"><a href="../Protocols/OZSmartAccountSigner.html">OZSmartAccountSigner</a></span><span class="p">,</span>
     <span class="nv">selectedSigners</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/OZSelectedSigner.html">OZSelectedSigner</a></span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -3162,6 +3393,18 @@ from.</p>
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -3170,7 +3413,7 @@ from.</p>
                         <p>An <code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L501-L548">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZSignerManager.swift#L784-L835">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2371,8 +2401,13 @@ reflect the real WebAuthn signature payload size.</p>
 <p>Instances are constructed by <code><a href="../Classes/OZSmartAccountKit.html">OZSmartAccountKit</a></code> and accessed through
 <code>kit.transactionOperations</code>.</p>
 
+<p>Public async throwing calls end with <code>CancellationError</code> when the caller&rsquo;s task is cancelled.
+A transaction already submitted stays submitted; the <code>transactionSubmitted</code> event
+carries its hash even if the call subsequently ends with cancellation.
+<code>fundWallet</code> emits no such event and may have funded the wallet when its call is cancelled.</p>
+
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L94-L1841">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L103-L2221">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2393,9 +2428,9 @@ reflect the real WebAuthn signature payload size.</p>
                 <li class="item">
                   <div>
                     <code>
-                    <a name="/s:10stellarsdk23OZTransactionOperationsC8transfer13tokenContract9recipient6amount8decimals11forceMethodAA0B6ResultVSS_S2SSiSgAA012OZSubmissionK0OSgtYaKF"></a>
-                    <a name="//apple_ref/swift/Method/transfer(tokenContract:recipient:amount:decimals:forceMethod:)" class="dashAnchor"></a>
-                    <a class="token" href="#/s:10stellarsdk23OZTransactionOperationsC8transfer13tokenContract9recipient6amount8decimals11forceMethodAA0B6ResultVSS_S2SSiSgAA012OZSubmissionK0OSgtYaKF">transfer(tokenContract:<wbr>recipient:<wbr>amount:<wbr>decimals:<wbr>forceMethod:<wbr>)</a>
+                    <a name="/s:10stellarsdk23OZTransactionOperationsC8transfer13tokenContract9recipient6amount8decimals11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_S2SSiSgAA012OZSubmissionK0OSgSays6UInt32VGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/transfer(tokenContract:recipient:amount:decimals:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk23OZTransactionOperationsC8transfer13tokenContract9recipient6amount8decimals11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_S2SSiSgAA012OZSubmissionK0OSgSays6UInt32VGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">transfer(tokenContract:<wbr>recipient:<wbr>amount:<wbr>decimals:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
                     </code>
                       <span class="declaration-note">
                         Asynchronous
@@ -2415,12 +2450,18 @@ when supplied, otherwise the token&rsquo;s on-chain <code>decimals()</code> is f
 automatically via <code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC18fetchTokenDecimals13tokenContractSiSS_tYaKF">fetchTokenDecimals(tokenContract:)</a></code>. Delegates to
 <code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC12contractCall6target0F2Fn0F4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionJ0OSgSays6UInt32VGAA025SorobanAuthorizationEntryQ0V_SitYaYbKcSgtYaKF">contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)</a></code>
 to drive the full simulate / sign / submit pipeline.</p>
+
+<p>Refuses an authorization entry of the smart account that calls a wallet mutation
+function on it; use <code>adminContractCall</code> or <code>multiSignerAdminContractCall</code> for such a
+call.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code> when no wallet is connected;
 <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code> for invalid inputs or self-transfer;
 <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code> for simulation, signing, or submission failures;
 <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code> for biometric-authentication failures.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -2434,7 +2475,8 @@ to drive the full simulate / sign / submit pipeline.</p>
     <span class="nv">recipient</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
     <span class="nv">amount</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
     <span class="nv">decimals</span><span class="p">:</span> <span class="kt">Int</span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
-    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
 <span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
 
                         </div>
@@ -2506,6 +2548,18 @@ RPC round trip when the scale is already known.</p>
                                 </div>
                               </td>
                             </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional context-rule resolver override.</p>
+                                </div>
+                              </td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
@@ -2514,7 +2568,7 @@ RPC round trip when the scale is already known.</p>
                         <p><code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L131-L175">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L155-L205">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2580,7 +2634,7 @@ simulation fails or the contract does not return a valid <code>u32</code> value.
                         <p>The token&rsquo;s decimal scale.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L187-L204">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L217-L221">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2608,10 +2662,17 @@ smart account.</p>
 mechanism triggered by the target contract. Use this for any external
 contract interaction (token approvals, token transfers, DeFi protocol
 calls) where the smart account is the authorized party.</p>
+
+<p>Refuses an authorization entry of the smart account that calls a wallet mutation
+function on it; use <code>adminContractCall</code> or <code>multiSignerAdminContractCall</code> for such a
+call.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code>, <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code>,
 <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>, <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code>, <code><a href="../Classes/SmartAccountCredentialException.html">SmartAccountCredentialException</a></code>.
+<code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code> (code 7003) when <code>targetFn</code> is blank or longer than 32 UTF-8 bytes.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -2703,7 +2764,140 @@ context-rule resolution performed during the signing loop.</p>
                         <p><code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L224-L249">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L267-L283">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk23OZTransactionOperationsC17adminContractCall6target0G2Fn0G4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionK0OSgSays6UInt32VGAA025SorobanAuthorizationEntryR0V_SitYaYbKcSgtYaKF"></a>
+                    <a name="//apple_ref/swift/Method/adminContractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk23OZTransactionOperationsC17adminContractCall6target0G2Fn0G4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionK0OSgSays6UInt32VGAA025SorobanAuthorizationEntryR0V_SitYaYbKcSgtYaKF">adminContractCall(target:<wbr>targetFn:<wbr>targetArgs:<wbr>forceMethod:<wbr>resolveContextRuleIds:<wbr>)</a>
+                    </code>
+                      <span class="declaration-note">
+                        Asynchronous
+                      </span>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Calls <code>targetFn</code> on <code>target</code> on the admin signing path.</p>
+
+<p>The authorization entry of the smart account may carry one call that changes the
+wallet (<code>execute</code>, <code>upgrade</code>, <code>add_policy</code>, <code>remove_policy</code>, <code>add_signer</code>,
+<code>remove_signer</code>, <code>add_context_rule</code>, <code>remove_context_rule</code>, <code>batch_add_signer</code>,
+<code>update_context_rule_name</code>, <code>update_context_rule_valid_until</code>), as its root and equal
+to this call in target, function and arguments. The generic call methods refuse such a
+call on the smart account. An <code>upgrade</code> call needs a target hash from
+<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV18acceptedWasmHashesSaySSGvp">acceptedWasmHashes</a></code> and the smart account as operator. A call
+that changes nothing on the wallet is signed as the generic methods sign it.</p>
+<div class="aside aside-throws">
+    <p class="aside-title">Throws</p>
+    <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code>, <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code>,
+<code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>, <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code>, <code><a href="../Classes/SmartAccountCredentialException.html">SmartAccountCredentialException</a></code>.
+<code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code> (code 7003) when the smart account&rsquo;s
+entry carries a nested or repeated wallet call, a root wallet call that differs from
+this call, or an <code>upgrade</code> call with a refused hash or operator, and when the
+simulation returns an <code>Address</code> or <code>AddressV2</code> entry for another address.
+<code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code> (code 7003) when <code>targetFn</code> is blank or longer than 32 UTF-8 bytes.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
+
+</div>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">func</span> <span class="nf">adminContractCall</span><span class="p">(</span>
+    <span class="nv">target</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
+    <span class="nv">targetFn</span><span class="p">:</span> <span class="kt">String</span><span class="p">,</span>
+    <span class="nv">targetArgs</span><span class="p">:</span> <span class="p">[</span><span class="kt">SCValXDR</span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span>
+    <span class="nv">forceMethod</span><span class="p">:</span> <span class="kt"><a href="../Enums/OZSubmissionMethod.html">OZSubmissionMethod</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span>
+    <span class="nv">resolveContextRuleIds</span><span class="p">:</span> <span class="kt"><a href="../Typealiases.html#/s:10stellarsdk23OZResolveContextRuleIdsa">OZResolveContextRuleIds</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span>
+<span class="p">)</span> <span class="k">async</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></span></code></pre>
+
+                        </div>
+                      </div>
+                      <div>
+                        <h4>Parameters</h4>
+                        <table class="graybox">
+                          <tbody>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>target</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Target contract address (<code>C…</code> strkey).</p>
+                                </div>
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>targetFn</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Function name to invoke on the target contract.</p>
+                                </div>
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>targetArgs</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Pre-encoded SCVal arguments forwarded to the function.</p>
+                                </div>
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>forceMethod</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional submission-method override.</p>
+                                </div>
+                              </td>
+                            </tr>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>resolveContextRuleIds</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>Optional override of the automatic
+context-rule resolution performed during the signing loop.</p>
+                                </div>
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                      <div>
+                        <h4>Return Value</h4>
+                        <p><code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L313-L329">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2734,6 +2928,9 @@ account after evaluating its context rules and policies.</p>
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code>, <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code>,
 <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>, <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code>, <code><a href="../Classes/SmartAccountCredentialException.html">SmartAccountCredentialException</a></code>.
+<code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">InvalidInput</a></code> (code 7003) when <code>targetFn</code> is blank or longer than 32 UTF-8 bytes.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -2824,7 +3021,7 @@ account after evaluating its context rules and policies.</p>
                         <p><code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L267-L299">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L379-L413">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2848,28 +3045,39 @@ account after evaluating its context rules and policies.</p>
                         <p>Submits a host function through the full simulate / sign / re-simulate /
 submit pipeline.</p>
 
-<p>This is the low-level entry point used by <code>transfer(tokenContract:recipient:amount:forceMethod:)</code>,
-<code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC12contractCall6target0F2Fn0F4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionJ0OSgSays6UInt32VGAA025SorobanAuthorizationEntryQ0V_SitYaYbKcSgtYaKF">contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)</a></code>,
-and <code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC16executeAndSubmit6target0G2Fn0G4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionK0OSgSays6UInt32VGAA025SorobanAuthorizationEntryR0V_SitYaYbKcSgtYaKF">executeAndSubmit(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)</a></code>.
-Callers that need to construct a host function manually use this method
-directly. The auth-entry signing pass writes the OpenZeppelin AuthPayload
-Map directly into the credentials&rsquo; <code>signature</code> field; the transaction is
-re-simulated after signing because WebAuthn signatures are larger than the
-placeholders the initial simulation used.</p>
+<p>This is the generic entry point for a host function the caller builds. It
+shares the internal signing pipeline with
+<code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC8transfer13tokenContract9recipient6amount8decimals11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_S2SSiSgAA012OZSubmissionK0OSgSays6UInt32VGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">transfer(tokenContract:recipient:amount:decimals:forceMethod:resolveContextRuleIds:)</a></code>
+and <code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC12contractCall6target0F2Fn0F4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionJ0OSgSays6UInt32VGAA025SorobanAuthorizationEntryQ0V_SitYaYbKcSgtYaKF">contractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)</a></code>,
+and with the admin entry points
+<code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC17adminContractCall6target0G2Fn0G4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionK0OSgSays6UInt32VGAA025SorobanAuthorizationEntryR0V_SitYaYbKcSgtYaKF">adminContractCall(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)</a></code>,
+<code><a href="../Classes/OZTransactionOperations.html#/s:10stellarsdk23OZTransactionOperationsC16executeAndSubmit6target0G2Fn0G4Args11forceMethod21resolveContextRuleIdsAA0B6ResultVSS_SSSayAA8SCValXDROGAA012OZSubmissionK0OSgSays6UInt32VGAA025SorobanAuthorizationEntryR0V_SitYaYbKcSgtYaKF">executeAndSubmit(target:targetFn:targetArgs:forceMethod:resolveContextRuleIds:)</a></code>
+and the submitting methods of the signer, policy and context-rule managers
+without selected signers. The auth-entry signing pass writes the OpenZeppelin
+AuthPayload Map directly into the credentials&rsquo; <code>signature</code> field; the
+transaction is re-simulated after signing because WebAuthn signatures are
+larger than the placeholders the initial simulation used.</p>
 
-<p>Before the first ceremony it validates the signers that the smart account
-entries add to the wallet through <code>add_signer</code>, <code>batch_add_signer</code> or
-<code>add_context_rule</code>, and reads the wallet&rsquo;s WASM hash once to select its
-<code><a href="../Enums/OZAuthDigestScheme.html">OZAuthDigestScheme</a></code> (<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17authDigestSchemesSDySSAA06OZAuthF6SchemeOGvp">authDigestSchemes</a></code>); the
-same response sets the signature expiration. A Delegated signer that
-<code>OZSignerManager.addDelegated</code> or <code>OZContextRuleManager.addContextRule</code>
-refuses, and a muxed contract address (<code>W…</code>) as a Delegated address or an
-External verifier, throw a <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code> before any
-passkey is asked.</p>
+<p>Before the first ceremony it checks that the credential address of every
+<code>ADDRESS</code> or <code>ADDRESS_V2</code> entry is an account or contract address, and reads
+the wallet&rsquo;s WASM hash once to select its <code><a href="../Enums/OZAuthDigestScheme.html">OZAuthDigestScheme</a></code>
+(<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV17authDigestSchemesSDySSAA06OZAuthF6SchemeOGvp">authDigestSchemes</a></code>); the same response sets the
+signature expiration.</p>
+
+<p>Refuses an authorization entry of the smart account that calls a wallet mutation
+function on it; use <code>adminContractCall</code> or <code>multiSignerAdminContractCall</code> for such a
+call. Wallet mutations need an admin entry point, where the signers that a root
+<code>add_signer</code>, <code>batch_add_signer</code> or <code>add_context_rule</code> call adds are validated after
+the mutation guard: a Delegated signer that <code>OZSignerManager.addDelegated</code> or
+<code>OZContextRuleManager.addContextRule</code> refuses, and a muxed contract address (<code>W…</code>) as
+a Delegated address or an External verifier, throw a
+<code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code> before any signer is asked.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code>, <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code>,
 <code><a href="../Classes/SmartAccountTransactionException.html">SmartAccountTransactionException</a></code>, <code><a href="../Classes/WebAuthnException.html">WebAuthnException</a></code>, <code><a href="../Classes/SmartAccountCredentialException.html">SmartAccountCredentialException</a></code>.
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any prompt when the shared
+default deployer or a deployer without a secret key would source the transaction, on the RPC or as a signed envelope.
 
 </div>
 
@@ -2948,7 +3156,7 @@ passkey is asked.</p>
                         <p><code><a href="../Structs/OZTransactionResult.html">OZTransactionResult</a></code> describing the on-chain outcome.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L332-L410">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L457-L470">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2972,18 +3180,27 @@ passkey is asked.</p>
                         <p>Funds the connected smart account wallet using Friendbot (testnet only).</p>
 
 <p>Generates a fresh temporary keypair, funds it via Friendbot, queries its
-XLM balance via the native token contract, and transfers the surplus
-(balance minus the protocol minimum-balance reserve) to the smart account
-contract. Source-account authorization entries from the transfer
-simulation are converted to address credentials carrying the temporary
-account address, so the relayer can substitute its own channel accounts
-for fee sponsoring. <code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15useUpgradedAuthSbvp">useUpgradedAuth</a></code> selects the
-<code>ADDRESS_V2</code> or the legacy <code>ADDRESS</code> arm for the replacement credentials.</p>
+XLM balance via the native token contract, and transfers the balance less
+<code><a href="../Enums/OZConstants.html#/s:10stellarsdk11OZConstantsO19friendbotReserveXlmSivpZ">friendbotReserveXlm</a></code> (5 XLM) and less the estimated fee
+of the transfer to the smart account contract. The estimate is the inclusion
+fee plus the minimum resource fee of the first transfer simulation. Source-account
+authorization entries from this simulation are converted to address
+credentials carrying the temporary account address, so the relayer can
+substitute its own channel accounts for fee sponsoring.
+<code><a href="../Structs/OZSmartAccountConfig.html#/s:10stellarsdk20OZSmartAccountConfigV15useUpgradedAuthSbvp">useUpgradedAuth</a></code> selects the <code>ADDRESS_V2</code> or the
+legacy <code>ADDRESS</code> arm for the replacement credentials.</p>
 
 <p>The conversion uses the classical Stellar Ed25519 signature shape
 (<code>Vec([Map({public_key, signature})])</code>), NOT the OpenZeppelin AuthPayload
 Map written by the smart-account signing path — the temp keypair is a
 classical Stellar account, not a smart account.</p>
+
+<p>The transfer goes through the Soroban RPC with the temporary account as
+source and fee payer, also when a relayer is configured, because the
+relayer sponsors only calls from smart account wallets.</p>
+
+<p>A kit whose network passphrase is not the testnet passphrase fails with
+<code><a href="../Classes/SmartAccountTransactionException/SubmissionFailed.html">SubmissionFailed</a></code> before any request.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code><a href="../Classes/SmartAccountWalletException/NotConnected.html">NotConnected</a></code>, <code><a href="../Classes/SmartAccountValidationException.html">SmartAccountValidationException</a></code>,
@@ -3027,7 +3244,8 @@ classical Stellar account, not a smart account.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional submission-method override.</p>
+                                  <p>Optional submission-method override; <code>.relayer</code>
+submits the transfer through the relayer instead of the RPC.</p>
                                 </div>
                               </td>
                             </tr>
@@ -3040,7 +3258,7 @@ classical Stellar account, not a smart account.</p>
 <code>&quot;12.34567&quot;</code>). Trailing zeroes in the fractional component are trimmed.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L703-L858">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L872-L881">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3132,7 +3350,7 @@ A value of <code>0</code> accepts only integer amounts and rejects any fractiona
 with no leading zeros (except the single digit <code>&quot;0&quot;</code>).</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L1556-L1632">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/oz/OZTransactionOperations.swift#L1929-L2005">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

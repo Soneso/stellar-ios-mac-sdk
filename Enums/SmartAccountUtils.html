@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2359,7 +2389,7 @@ contract-address derivation. All members operate on raw byte material and do not
 depend on any platform-specific WebAuthn API.</p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L16-L768">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L16-L627">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2435,7 +2465,7 @@ requires.</p>
                         <p>64-byte compact signature <code>r || s</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L159-L176">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L101-L118">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2455,12 +2485,14 @@ requires.</p>
                       <div class="abstract">
                         <p>Extracts the secp256r1 public key from a WebAuthn registration response.</p>
 
-<p>Tries <code>publicKey</code>, <code>authenticatorData</code>, and <code>attestationObject</code> in order; at least
-one must be non-nil. Compressed keys (<code>0x02</code>/<code>0x03</code> prefix) throw immediately.</p>
+<p>A non-empty <code>publicKey</code> decides: it must be a raw uncompressed point (65 bytes,
+<code>0x04</code> prefix) or a P-256 SubjectPublicKeyInfo. Without one, the COSE key of the
+attested credential data in <code>authenticatorData</code>, then in the <code>authData</code> of
+<code>attestationObject</code>, is parsed. The returned point is validated on the curve.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
-    <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">SmartAccountValidationException.InvalidInput</a></code> when a compressed key is detected,
-      when no source is provided, or when all strategies fail.
+    <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">SmartAccountValidationException.InvalidInput</a></code> when the source that decides is
+      malformed, when the point is not on the curve, or when no source holds a key.
 
 </div>
 
@@ -2489,8 +2521,8 @@ one must be non-nil. Compressed keys (<code>0x02</code>/<code>0x03</code> prefix
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional direct public key bytes (last 65 bytes used when longer,
-       handling COSE/SPKI-wrapped keys).</p>
+                                  <p>Optional public key from the registration: a raw uncompressed point or
+       a P-256 SubjectPublicKeyInfo.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2526,7 +2558,71 @@ one must be non-nil. Compressed keys (<code>0x02</code>/<code>0x03</code> prefix
                         <p>65-byte uncompressed public key (<code>0x04</code> prefix + <code>X</code> + <code>Y</code>).</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L191-L249">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L135-L168">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk17SmartAccountUtilsO32extractPublicKeyFromRegistrationy10Foundation4DataVAA08WebAuthnI6ResultVKFZ"></a>
+                    <a name="//apple_ref/swift/Method/extractPublicKeyFromRegistration(_:)" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk17SmartAccountUtilsO32extractPublicKeyFromRegistrationy10Foundation4DataVAA08WebAuthnI6ResultVKFZ">extractPublicKeyFromRegistration(_:<wbr>)</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Extracts the secp256r1 public key from the result of a WebAuthn registration.</p>
+
+<p>A non-empty <code>publicKey</code> of the result decides: it must be a raw uncompressed point
+(65 bytes, <code>0x04</code> prefix) or a P-256 SubjectPublicKeyInfo. Without one, the COSE key in
+the <code>authData</code> of its <code>attestationObject</code> is parsed. The returned point is validated on
+the curve.</p>
+<div class="aside aside-throws">
+    <p class="aside-title">Throws</p>
+    <code><a href="../Classes/SmartAccountValidationException/InvalidInput.html">SmartAccountValidationException.InvalidInput</a></code> when the source that decides is
+      malformed, when the point is not on the curve, or when no source holds a key.
+
+</div>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">static</span> <span class="kd">func</span> <span class="nf">extractPublicKeyFromRegistration</span><span class="p">(</span><span class="n">_</span> <span class="nv">registration</span><span class="p">:</span> <span class="kt"><a href="../Structs/WebAuthnRegistrationResult.html">WebAuthnRegistrationResult</a></span><span class="p">)</span> <span class="k">throws</span> <span class="o">-&gt;</span> <span class="kt">Data</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div>
+                        <h4>Parameters</h4>
+                        <table class="graybox">
+                          <tbody>
+                            <tr>
+                              <td>
+                                <code>
+                                <em>registration</em>
+                                </code>
+                              </td>
+                              <td>
+                                <div>
+                                  <p>The result a <code><a href="../Protocols/WebAuthnProvider.html">WebAuthnProvider</a></code> returned for the registration.</p>
+                                </div>
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                      <div>
+                        <h4>Return Value</h4>
+                        <p>65-byte uncompressed public key (<code>0x04</code> prefix + <code>X</code> + <code>Y</code>).</p>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L181-L186">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2583,7 +2679,7 @@ credential ID.</p>
                         <p>32-byte SHA-256 digest of the credential ID.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L393-L395">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L285-L287">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2690,7 +2786,7 @@ account address and the network built from the passphrase:</p>
                         <p>Contract address as a <code>C…</code> strkey.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L427-L455">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountUtils.swift#L319-L347">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

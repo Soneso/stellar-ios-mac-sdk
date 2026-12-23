@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.18.0 Docs
+          stellarsdk 3.19.0 Docs
         </a>
          (94% documented)
       </p>
@@ -790,6 +790,18 @@
                 <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/NotFound.html">– NotFound</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/CodeNotAccepted.html">– CodeNotAccepted</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/OwnershipUnverified.html">– OwnershipUnverified</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/IndexerBehind.html">– IndexerBehind</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Classes/SmartAccountWalletException/ProvenanceUnverified.html">– ProvenanceUnverified</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Classes/SorobanClient.html">SorobanClient</a>
               </li>
               <li class="nav-group-task">
@@ -1214,7 +1226,13 @@
                 <a class="nav-group-task-link" href="../Enums/OZCredentialDeploymentStatus.html">OZCredentialDeploymentStatus</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZCredentialSyncOutcome.html">OZCredentialSyncOutcome</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZExternalSignerType.html">OZExternalSignerType</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/OZHorizonUrl.html">OZHorizonUrl</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/OZPolicyInstallParams.html">OZPolicyInstallParams</a>
@@ -1368,6 +1386,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SmartAccountUtils.html">SmartAccountUtils</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Enums/SmartAccountWalletProvenanceReason.html">SmartAccountWalletProvenanceReason</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Enums/SorobanClientError.html">SorobanClientError</a>
@@ -1572,6 +1593,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/MemoProtocol.html">MemoProtocol</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Protocols/OZDeployerSigner.html">OZDeployerSigner</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Protocols/OZExternalEd25519SignerAdapter.html">OZExternalEd25519SignerAdapter</a>
@@ -1927,6 +1951,9 @@
                 <a class="nav-group-task-link" href="../Structs/OZExternalSignerInfo.html">OZExternalSignerInfo</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZFundWalletResult.html">OZFundWalletResult</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZIndexedContextRule.html">OZIndexedContextRule</a>
               </li>
               <li class="nav-group-task">
@@ -1952,6 +1979,9 @@
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZPolicySignature.html">OZPolicySignature</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/OZRelayerDeploymentPayload.html">OZRelayerDeploymentPayload</a>
               </li>
               <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/OZRelayerResponse.html">OZRelayerResponse</a>
@@ -2373,12 +2403,12 @@ installation contract expects. Inner key ordering is normalized to satisfy the
 Soroban host&rsquo;s strict map-key ordering requirement.</p>
 
 <p>Most callers should prefer the convenience methods on <code><a href="../Classes/OZPolicyManager.html">OZPolicyManager</a></code>
-(<code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPolicyManagerC18addSimpleThreshold13contextRuleId13policyAddress9threshold15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SSAMSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgtYaKF">addSimpleThreshold(contextRuleId:policyAddress:threshold:selectedSigners:forceMethod:)</a></code>,
-<code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPolicyManagerC20addWeightedThreshold13contextRuleId13policyAddress13signerWeights9threshold15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SSSayAA19OZSignerWeightEntryVGANSayAA16OZSelectedSignerOGAA012OZSubmissionR0OSgtYaKF">addWeightedThreshold(contextRuleId:policyAddress:signerWeights:threshold:selectedSigners:forceMethod:)</a></code>,
-<code>OZPolicyManager/addSpendingLimit(contextRuleId:policyAddress:spendingLimit:periodLedgers:selectedSigners:forceMethod:)</code>)
+(<code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPolicyManagerC18addSimpleThreshold13contextRuleId13policyAddress9threshold15selectedSigners11forceMethod014resolveContextH3IdsAA19OZTransactionResultVs6UInt32V_SSANSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgSayANGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addSimpleThreshold(contextRuleId:policyAddress:threshold:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>,
+<code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPolicyManagerC20addWeightedThreshold13contextRuleId13policyAddress13signerWeights9threshold15selectedSigners11forceMethod014resolveContextH3IdsAA19OZTransactionResultVs6UInt32V_SSSayAA19OZSignerWeightEntryVGAOSayAA16OZSelectedSignerOGAA012OZSubmissionR0OSgSayAOGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addWeightedThreshold(contextRuleId:policyAddress:signerWeights:threshold:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>,
+<code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPolicyManagerC16addSpendingLimit13contextRuleId13policyAddress08spendingF013periodLedgers8decimals15selectedSigners11forceMethod014resolveContextH3IdsAA19OZTransactionResultVs6UInt32V_S2SAPSiSayAA16OZSelectedSignerOGAA012OZSubmissionS0OSgSayAPGAA28SorobanAuthorizationEntryXDRV_SitYaYbKcSgtYaKF">addSpendingLimit(contextRuleId:policyAddress:spendingLimit:periodLedgers:decimals:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>)
 which build the matching <code>OZPolicyInstallParams</code> value internally. Callers that
 need to install a custom policy contract construct the <code>SCValXDR</code> directly and
-pass it to <code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPolicyManagerC9addPolicy13contextRuleId13policyAddress13installParams15selectedSigners11forceMethodAA19OZTransactionResultVs6UInt32V_SSAA8SCValXDROSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgtYaKF">addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:)</a></code>.</p>
+pass it to <code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPolicyManagerC9addPolicy13contextRuleId13policyAddress13installParams15selectedSigners11forceMethod014resolveContextG3IdsAA19OZTransactionResultVs6UInt32V_SSAA8SCValXDROSayAA16OZSelectedSignerOGAA012OZSubmissionP0OSgSayANGAA025SorobanAuthorizationEntryX0V_SitYaYbKcSgtYaKF">addPolicy(contextRuleId:policyAddress:installParams:selectedSigners:forceMethod:resolveContextRuleIds:)</a></code>.</p>
 
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="c1">// 2-of-3 simple threshold.</span>
@@ -2391,9 +2421,9 @@ pass it to <code><a href="../Classes/OZPolicyManager.html#/s:10stellarsdk15OZPol
     <span class="nv">threshold</span><span class="p">:</span> <span class="mi">50</span>
 <span class="p">)</span>
 
-<span class="c1">// Spend at most one XLM per ledger day.</span>
+<span class="c1">// Spend at most one XLM (10,000,000 stroops at 7 decimals) per ledger day.</span>
 <span class="k">let</span> <span class="nv">spending</span> <span class="o">=</span> <span class="kt">OZPolicyInstallParams</span><span class="o">.</span><span class="nf">spendingLimit</span><span class="p">(</span>
-    <span class="nv">spendingLimit</span><span class="p">:</span> <span class="s">"1"</span><span class="p">,</span>
+    <span class="nv">spendingLimit</span><span class="p">:</span> <span class="s">"10000000"</span><span class="p">,</span>
     <span class="nv">periodLedgers</span><span class="p">:</span> <span class="mi">17_280</span>
 <span class="p">)</span>
 </code></pre>
@@ -2563,7 +2593,7 @@ greater than zero.</p>
                               <td>
                                 <div>
                                   <p>Maximum cumulative amount in the token&rsquo;s base units as
-a non-negative integer string (digits only, no decimal point). This is
+a positive integer string (digits only, no decimal point). This is
 the raw on-chain amount already scaled by the token&rsquo;s <code>decimals</code>; the
 caller is responsible for that scaling.</p>
                                 </div>
