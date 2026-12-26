@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- If you call `simulate()` on a contract call that the SDK has already simulated, the fee is the one from `MethodOptions` plus the resource fee of the new simulation. In 3.19.0, the new resource fee was added to the previous one, so the transaction offered a higher fee than it needed.
+- The transaction that restores archived state, with `restore: true` or `restoreFootprint`, offers the fee from `MethodOptions` plus its resource fee. In 3.19.0, it offered a second resource fee in place of the fee from `MethodOptions`.
+
 ## [3.19.0] - 2026-12-23
 
 Version 3.19.0 affects only apps that use smart accounts, the types around `OZSmartAccountKit`. The [migration guide](docs/migration/3.19.0.md) has the steps for the breaking changes.

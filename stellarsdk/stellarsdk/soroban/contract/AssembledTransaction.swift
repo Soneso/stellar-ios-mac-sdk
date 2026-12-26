@@ -243,6 +243,13 @@ public final class AssembledTransaction: @unchecked Sendable {
 
     /// Simulates the transaction to calculate resource requirements and validate execution.
     ///
+    /// The fee of `tx` becomes its inclusion fee plus the `minResourceFee` of the response. The
+    /// inclusion fee is the fee `tx` has, less the `resourceFee` of the Soroban data it carries
+    /// when the fee covers it, so a repeated call replaces the resource fee of the previous
+    /// simulation. A fee set with `Transaction.setFee(fee:)` is the total fee: a resource fee it
+    /// covers is taken off it. A failed simulation and a response without `minResourceFee` leave
+    /// the fee as it is.
+    ///
     /// A simulation error response without a restore preamble throws
     /// `AssembledTransactionError.simulationFailed` with "Simulation failed with error: " and the
     /// RPC's error text. When that text masks a contract error as `Error(Context, ...)` or
@@ -256,10 +263,9 @@ public final class AssembledTransaction: @unchecked Sendable {
     /// `options.clientOptions.sourceAccountKeyPair`. After its success the transaction is rebuilt
     /// on the current sequence number of its own source account, with its operations, memo,
     /// preconditions, Soroban data and inclusion fee, and simulated again with the same `restore`
-    /// decision. The inclusion fee is the fee less the `resourceFee` of the Soroban data the
-    /// transaction carries, when the fee covers it. The rebuilt transaction carries that data with
-    /// the `resourceFee` 0, so every further restore keeps the inclusion fee, and it is simulated
-    /// again without its auth entries. `AssembledTransactionError.automaticRestoreFailed` is thrown
+    /// decision. The rebuilt transaction carries that data with the `resourceFee` 0, so every
+    /// further restore keeps the inclusion fee, and it is simulated again without its auth
+    /// entries. `AssembledTransactionError.automaticRestoreFailed` is thrown
     /// when the restore transaction ends with a status other than success; other errors of the
     /// restore (transport, signing, simulation) propagate unchanged.
     ///
@@ -307,18 +313,23 @@ public final class AssembledTransaction: @unchecked Sendable {
             let resultXdr = result.resultXdr ?? "not available"
             throw AssembledTransactionError.automaticRestoreFailed(message: "Automatic restore failed! You set 'restore: true' but the attempted restore did not work. Status: \(result.status) , transaction result xdr: \(resultXdr)")
         }
-        if let txData = simulationResponse?.transactionData {
-            tx?.setSorobanTransactionData(data: txData)
+        if let txData = simulationResponse?.transactionData, let transaction = tx {
+            // Read before the data that carries the previous resource fee is replaced.
+            let inclusionFee = AssembledTransaction.inclusionFee(of: transaction)
+            transaction.setSorobanTransactionData(data: txData)
             if let sorobanAuth = simulationResponse?.sorobanAuth {
-                tx?.setSorobanAuth(auth: sorobanAuth)
+                transaction.setSorobanAuth(auth: sorobanAuth)
             }
             if let minResourceFee = simulationResponse?.minResourceFee {
-                tx?.addResourceFee(resourceFee: minResourceFee)
+                transaction.setFee(fee: inclusionFee + minResourceFee)
             }
         }
     }
 
     /// Restores expired contract state using the restore preamble from simulation.
+    ///
+    /// The fee of the restore transaction is `options.methodOptions.fee` plus the resource fee
+    /// of its own simulation.
     ///
     /// - Throws: `AssembledTransactionError.missingPrivateKey` naming the source account,
     ///   before any request, when the transaction was built with `options.readOnly`: a
@@ -327,7 +338,7 @@ public final class AssembledTransaction: @unchecked Sendable {
         if readOnly {
             throw readOnlyRefusal()
         }
-        let restoreTx = try await AssembledTransaction.buildFootprintRestoreTransaction(options: options, transactionData: restorePreamble.transactionData, fee: restorePreamble.minResourceFee)
+        let restoreTx = try await AssembledTransaction.buildFootprintRestoreTransaction(options: options, transactionData: restorePreamble.transactionData)
         return try await restoreTx.signAndSend()
     }
 
@@ -765,30 +776,41 @@ public final class AssembledTransaction: @unchecked Sendable {
         return UInt64(min(timeout * Double(NSEC_PER_SEC), Double(cap)))
     }
     
-    private static func buildFootprintRestoreTransaction(options:AssembledTransactionOptions, transactionData:SorobanTransactionDataXDR, fee:UInt32) async throws -> AssembledTransaction {
+    private static func buildFootprintRestoreTransaction(options:AssembledTransactionOptions, transactionData:SorobanTransactionDataXDR) async throws -> AssembledTransaction {
         let restoreTx = AssembledTransaction(options: options)
         let restoreOp = RestoreFootprintOperation()
         let sourceAccount = try await restoreTx.getSourceAccount()
         let timeBounds = TimeBounds(minTime: 0,
                                     maxTime: UInt64(Date().timeIntervalSince1970) + restoreTx.options.methodOptions.timeoutInSeconds)
         let preconditions = TransactionPreconditions(timeBounds:timeBounds)
-        restoreTx.raw = try Transaction(sourceAccount: sourceAccount, operations: [restoreOp], memo: nil, preconditions: preconditions, maxOperationFee: fee)
+        restoreTx.raw = try Transaction(sourceAccount: sourceAccount, operations: [restoreOp], memo: nil, preconditions: preconditions, maxOperationFee: options.methodOptions.fee)
         restoreTx.tx = restoreTx.raw
         guard let transaction = restoreTx.tx else {
             throw AssembledTransactionError.notYetSimulated(message: "Failed to build restore transaction")
         }
-        transaction.setSorobanTransactionData(data: transactionData)
+        // The fee holds no resource fee yet; the simulation reads only the footprint of the data.
+        var data = transactionData
+        data.resourceFee = 0
+        transaction.setSorobanTransactionData(data: data)
         try await restoreTx.simulate(restore: false)
         return restoreTx
     }
     
+    /// The fee of `transaction` less the `resourceFee` of the Soroban data it carries when the fee
+    /// covers it, otherwise the whole fee.
+    private static func inclusionFee(of transaction: Transaction) -> UInt32 {
+        guard case .sorobanTransactionData(let data) = transaction.transactionXDR.ext,
+              let resourceFee = UInt32(exactly: data.resourceFee), transaction.fee >= resourceFee else {
+            return transaction.fee
+        }
+        return transaction.fee - resourceFee
+    }
+
     /// `transaction` on the current sequence number of its source account, which keeps a muxed
     /// id, with copies of its operations and its memo, preconditions and Soroban data.
     ///
-    /// When the transaction carries Soroban data and its fee covers the data's `resourceFee`, the
-    /// copy's fee is the fee less that `resourceFee`; otherwise it is the fee. With Soroban data,
-    /// the copy carries that data with the `resourceFee` 0, so its fee is its inclusion fee, and
-    /// its invoke operations have no auth entries.
+    /// The copy's fee is the inclusion fee of the transaction. With Soroban data, the copy carries
+    /// that data with the `resourceFee` 0, and its invoke operations have no auth entries.
     private func rebuiltOnCurrentSequence(_ transaction: Transaction) async throws -> Transaction {
         let source = transaction.sourceAccount
         let account = try await getSourceAccount(accountId: source.keyPair.accountId)
@@ -797,17 +819,13 @@ public final class AssembledTransaction: @unchecked Sendable {
             operations: try transaction.operations.map { try Operation.fromXDR(operationXDR: $0.toXDR()) },
             memo: transaction.memo,
             preconditions: transaction.preconditions)
-        var inclusionFee = transaction.fee
         if case .sorobanTransactionData(var data) = transaction.transactionXDR.ext {
-            if let resourceFee = UInt32(exactly: data.resourceFee), inclusionFee >= resourceFee {
-                inclusionFee -= resourceFee
-            }
             // The simulation reads only the footprint of the carried data.
             data.resourceFee = 0
             rebuilt.setSorobanTransactionData(data: data)
             rebuilt.setSorobanAuth(auth: nil)
         }
-        rebuilt.setFee(fee: inclusionFee)
+        rebuilt.setFee(fee: AssembledTransaction.inclusionFee(of: transaction))
         return rebuilt
     }
 
