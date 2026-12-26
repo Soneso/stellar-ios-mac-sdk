@@ -265,6 +265,12 @@ extension SorobanServer {
     /// transaction of `source` can follow at once.
     func deployContract(_ name: String, source: KeyPair, constructorArgs: [SCValXDR]? = nil) async throws -> SorobanClient {
         let wasmHash = try await installContract(name, source: source)
+        return try await deployContract(wasmHash: wasmHash, source: source, constructorArgs: constructorArgs)
+    }
+
+    /// Deploys an instance of installed code with `source`. The next transaction of `source` can
+    /// follow at once.
+    func deployContract(wasmHash: String, source: KeyPair, constructorArgs: [SCValXDR]? = nil) async throws -> SorobanClient {
         let before = try await latestAccountState(of: source)
         let request = DeployRequest(rpcUrl: testnetRpcUrl, network: .testnet, sourceAccountKeyPair: source,
                                     wasmHash: wasmHash, constructorArgs: constructorArgs, enableServerLogging: false)
@@ -425,6 +431,14 @@ extension SorobanServer {
         try await awaitLedger(ledger)
         return ledger
     }
+
+    /// Waits until the RPC serves the transaction `hash` and its ledger, and checks that the
+    /// transaction is successful.
+    func successfulTransaction(_ hash: String) async throws -> GetTransactionResponse {
+        let response = try await pollTransaction(hash: hash, maxAttempts: 60).get()
+        try await awaitSuccess(response)
+        return response
+    }
 }
 
 // MARK: - Transactions by hand
@@ -472,8 +486,7 @@ extension SorobanServer {
         }
         XCTAssertEqual(sent.transactionId, hash, file: file, line: line)
 
-        let response = try await pollTransaction(hash: hash, maxAttempts: 60).get()
-        try await awaitSuccess(response)
+        let response = try await successfulTransaction(hash)
         XCTAssertEqual(response.txHash, hash, file: file, line: line)
         XCTAssertEqual(response.envelopeXdr, envelope, file: file, line: line)
         return response
