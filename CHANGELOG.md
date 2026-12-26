@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A SEP-45 login with `WebAuthForContracts.jwtToken` says so when it has no RPC URL to read the latest ledger from. The error is `.parsingError`, and its message names `sorobanRpcUrl` and `signatureExpirationLedger`. Only testnet has a default URL. In 3.19.0, the default for every other network was `https://soroban.stellar.org`, a website, and the login failed without naming the cause.
+- If you call `simulate()` on a contract call that the SDK has already simulated, the fee is the one from `MethodOptions` plus the resource fee of the new simulation. In 3.19.0, the new resource fee was added to the previous one, so the transaction offered a higher fee than it needed.
+- The transaction that restores archived state, with `restore: true` or `restoreFootprint`, offers the fee from `MethodOptions` plus its resource fee. In 3.19.0, it offered a second resource fee in place of the fee from `MethodOptions`.
 
 ## [3.19.0] - 2026-12-23
 

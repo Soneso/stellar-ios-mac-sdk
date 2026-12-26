@@ -243,14 +243,14 @@ final class SACMockRPC {
 
         /// A successful simulation of a read: no authorization entry and nothing written.
         static func read(contractId: String, returning value: SCValXDR) -> Simulation {
-            return Simulation(transactionData: SACMockRPC.transactionData(contractId: contractId, writes: false),
+            return Simulation(transactionData: SACMockRPC.transactionData(contractId: contractId, writes: false, resourceFee: 500),
                               minResourceFee: 500,
                               returnValue: value)
         }
 
         /// A successful simulation of a write, which returns void.
         static func write(contractId: String, auth: [SorobanAuthorizationEntryXDR] = [], minResourceFee: UInt32 = 1000) -> Simulation {
-            return Simulation(transactionData: SACMockRPC.transactionData(contractId: contractId, writes: true),
+            return Simulation(transactionData: SACMockRPC.transactionData(contractId: contractId, writes: true, resourceFee: Int64(minResourceFee)),
                               minResourceFee: minResourceFee,
                               returnValue: SCValXDR.void,
                               auth: auth)
