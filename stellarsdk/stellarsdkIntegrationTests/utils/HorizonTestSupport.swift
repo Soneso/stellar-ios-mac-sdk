@@ -155,6 +155,51 @@ extension TransactionPostResponseEnum {
     }
 }
 
+extension OfferResponseEnum {
+    func get() throws -> OfferResponse {
+        switch self {
+        case .success(let details): return details
+        case .failure(let error): throw HorizonTestError.request(error)
+        }
+    }
+}
+
+extension OrderbookResponseEnum {
+    func get() throws -> OrderbookResponse {
+        switch self {
+        case .success(let details): return details
+        case .failure(let error): throw HorizonTestError.request(error)
+        }
+    }
+}
+
+extension PaymentPathsResponseEnum {
+    func get() throws -> FindPaymentPathsResponse {
+        switch self {
+        case .success(let details): return details
+        case .failure(let error): throw HorizonTestError.request(error)
+        }
+    }
+}
+
+extension LiquidityPoolDetailsResponseEnum {
+    func get() throws -> LiquidityPoolResponse {
+        switch self {
+        case .success(let details): return details
+        case .failure(let error): throw HorizonTestError.request(error)
+        }
+    }
+}
+
+extension LiquidityPoolTradesResponseEnum {
+    func get() throws -> LiquidityPoolTradesResponse {
+        switch self {
+        case .success(let details): return details
+        case .failure(let error): throw HorizonTestError.request(error)
+        }
+    }
+}
+
 // MARK: - Submitting
 
 extension StellarSDK {

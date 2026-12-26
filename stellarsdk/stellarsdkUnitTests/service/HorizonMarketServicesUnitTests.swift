@@ -9,7 +9,7 @@
 import XCTest
 import stellarsdk
 
-/// Additional unit tests for Horizon services: Orderbook, Trades, LiquidityPools
+/// Additional unit tests for Horizon services: Orderbook, Trades, LiquidityPools, PaymentPaths
 class HorizonMarketServicesUnitTests: XCTestCase {
     let sdk = StellarSDK()
     var mockRegistered = false
@@ -1425,6 +1425,95 @@ class HorizonMarketServicesUnitTests: XCTestCase {
         }
 
         ServerMock.remove(mock: requestMock)
+    }
+
+    // MARK: - PaymentPathsService Tests
+
+    /// Answers a strict receive path search with one path, after comparing the whole query.
+    private func addStrictReceiveMock(expectedQuery: Set<URLQueryItem>) {
+        let handler: MockHandler = { mock, request in
+            guard let url = request.url else {
+                XCTFail("Invalid URL")
+                return ""
+            }
+
+            XCTAssertEqual(url.path, "/paths/strict-receive")
+            XCTAssertEqual(Set(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []), expectedQuery)
+            return """
+            {
+                "_embedded": {
+                    "records": [
+                        {
+                            "source_asset_type": "native",
+                            "source_amount": "10.0000000",
+                            "destination_asset_type": "credit_alphanum4",
+                            "destination_asset_code": "EUR",
+                            "destination_asset_issuer": "GISSUER",
+                            "destination_amount": "20.0000000",
+                            "path": []
+                        }
+                    ]
+                }
+            }
+            """
+        }
+
+        ServerMock.add(mock: RequestMock(host: "horizon-testnet.stellar.org",
+                                         path: "/paths/strict-receive",
+                                         httpMethod: "GET",
+                                         mockHandler: handler))
+    }
+
+    func testStrictReceiveWithSourceAccount() async {
+        addStrictReceiveMock(expectedQuery: [
+            URLQueryItem(name: "source_account", value: "GSOURCE"),
+            URLQueryItem(name: "destination_asset_type", value: "credit_alphanum4"),
+            URLQueryItem(name: "destination_asset_code", value: "EUR"),
+            URLQueryItem(name: "destination_asset_issuer", value: "GISSUER"),
+            URLQueryItem(name: "destination_amount", value: "20")
+        ])
+
+        let response = await sdk.paymentPaths.strictReceive(
+            sourceAccount: "GSOURCE",
+            destinationAssetType: "credit_alphanum4",
+            destinationAssetCode: "EUR",
+            destinationAssetIssuer: "GISSUER",
+            destinationAmount: "20"
+        )
+
+        switch response {
+        case .success(let details):
+            XCTAssertEqual(details.records.map(\.sourceAmount), ["10.0000000"])
+        case .failure(let error):
+            XCTFail("Request failed: \(error)")
+        }
+    }
+
+    func testStrictReceiveWithDestinationAccount() async {
+        addStrictReceiveMock(expectedQuery: [
+            URLQueryItem(name: "source_assets", value: "native,USD:GISSUER"),
+            URLQueryItem(name: "destination_account", value: "GDESTINATION"),
+            URLQueryItem(name: "destination_asset_type", value: "credit_alphanum4"),
+            URLQueryItem(name: "destination_asset_code", value: "EUR"),
+            URLQueryItem(name: "destination_asset_issuer", value: "GISSUER"),
+            URLQueryItem(name: "destination_amount", value: "20")
+        ])
+
+        let response = await sdk.paymentPaths.strictReceive(
+            sourceAssets: "native,USD:GISSUER",
+            destinationAccount: "GDESTINATION",
+            destinationAssetType: "credit_alphanum4",
+            destinationAssetCode: "EUR",
+            destinationAssetIssuer: "GISSUER",
+            destinationAmount: "20"
+        )
+
+        switch response {
+        case .success(let details):
+            XCTAssertEqual(details.records.map(\.sourceAmount), ["10.0000000"])
+        case .failure(let error):
+            XCTFail("Request failed: \(error)")
+        }
     }
 
     // MARK: - TradeAggregationsService Tests

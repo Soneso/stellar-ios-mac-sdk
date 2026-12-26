@@ -1359,8 +1359,17 @@ class HorizonCoreServicesUnitTests: XCTestCase {
                 return ""
             }
 
-            XCTAssertTrue(url.absoluteString.contains("selling_asset_type=native"))
-            XCTAssertTrue(url.absoluteString.contains("buying_asset_type=credit_alphanum4"))
+            XCTAssertEqual(url.path, "/offers")
+            XCTAssertEqual(Set(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []), [
+                URLQueryItem(name: "seller", value: "GSELLER123"),
+                URLQueryItem(name: "selling_asset_type", value: "credit_alphanum12"),
+                URLQueryItem(name: "selling_asset_code", value: "SONESO"),
+                URLQueryItem(name: "selling_asset_issuer", value: "GISSUER456"),
+                URLQueryItem(name: "buying_asset_type", value: "credit_alphanum4"),
+                URLQueryItem(name: "buying_asset_code", value: "USD"),
+                URLQueryItem(name: "buying_asset_issuer", value: "GISSUER123"),
+                URLQueryItem(name: "sponsor", value: "GSPONSOR123")
+            ])
             return mockResponse
         }
 
@@ -1371,11 +1380,14 @@ class HorizonCoreServicesUnitTests: XCTestCase {
         ServerMock.add(mock: requestMock)
 
         let response = await sdk.offers.getOffers(
-            seller: nil,
-            sellingAssetType: "native",
+            seller: "GSELLER123",
+            sellingAssetType: "credit_alphanum12",
+            sellingAssetCode: "SONESO",
+            sellingAssetIssuer: "GISSUER456",
             buyingAssetType: "credit_alphanum4",
             buyingAssetCode: "USD",
-            buyingAssetIssuer: "GISSUER123"
+            buyingAssetIssuer: "GISSUER123",
+            sponsor: "GSPONSOR123"
         )
 
         switch response {
