@@ -293,26 +293,13 @@ public final class QuoteService: @unchecked Sendable {
     private func errorFor(horizonError:HorizonRequestError) -> QuoteServiceError {
         switch horizonError {
         case .badRequest(let message, _):
-            return .badRequest(message: extractErrorMessage(message: message))
+            return .badRequest(message: SepErrorMessage.text(ofBody: message))
         case .forbidden(let message, _):
-            return .permissionDenied(message: extractErrorMessage(message: message))
+            return .permissionDenied(message: SepErrorMessage.text(ofBody: message))
         case .notFound(let message, _):
-            return .notFound(message: extractErrorMessage(message: message))
+            return .notFound(message: SepErrorMessage.text(ofBody: message))
         default:
             return .horizonError(error: horizonError)
         }
-    }
-    
-    private func extractErrorMessage(message:String) -> String {
-        if let data = message.data(using: .utf8) {
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any], let error = json["error"] as? String {
-                    return error
-                }
-            } catch {
-                return message
-            }
-        }
-        return message
     }
 }

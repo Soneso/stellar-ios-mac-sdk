@@ -646,13 +646,13 @@ class WebAuthForContractsTestCase: XCTestCase {
 
         switch responseEnum {
         case .success(_):
-            XCTFail("Expected request error, got success")
+            XCTFail("Expected challenge request error, got success")
         case .failure(let error):
             switch error {
-            case .requestError(_):
-                return
+            case .challengeRequestError(let message):
+                XCTAssertEqual(message, "Invalid account or request")
             default:
-                XCTFail("Expected requestError, got \(error)")
+                XCTFail("Expected challengeRequestError, got \(error)")
             }
         }
     }
@@ -697,8 +697,8 @@ class WebAuthForContractsTestCase: XCTestCase {
             XCTFail("Expected submit challenge error, got success")
         case .failure(let error):
             switch error {
-            case .submitChallengeError(_):
-                return
+            case .submitChallengeError(let message):
+                XCTAssertEqual(message, "Invalid signature")
             default:
                 XCTFail("Expected submitChallengeError, got \(error)")
             }
