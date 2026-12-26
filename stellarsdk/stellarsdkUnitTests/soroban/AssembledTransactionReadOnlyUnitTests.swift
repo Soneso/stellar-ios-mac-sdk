@@ -82,7 +82,7 @@ final class AssembledTransactionReadOnlyUnitTests: XCTestCase {
 
     private func restorePreamble() throws -> RestorePreamble {
         let json: [String: Any] = [
-            "transactionData": try XCTUnwrap(SACMockRPC.transactionData(contractId: sacId, writes: true).xdrEncoded),
+            "transactionData": try XCTUnwrap(SACMockRPC.transactionData(contractId: sacId, writes: true, resourceFee: 100).xdrEncoded),
             "minResourceFee": "100",
         ]
         return try JSONDecoder().decode(RestorePreamble.self, from: try JSONSerialization.data(withJSONObject: json))
@@ -221,7 +221,7 @@ final class AssembledTransactionReadOnlyUnitTests: XCTestCase {
     func testReadOnlyRestoreThrowsTheRefusal() async throws {
         try await forEachSource { source, client in
             var simulation = SACMockRPC.Simulation.write(contractId: self.sacId)
-            simulation.restorePreamble = (SACMockRPC.transactionData(contractId: self.sacId, writes: true), 100)
+            simulation.restorePreamble = (SACMockRPC.transactionData(contractId: self.sacId, writes: true, resourceFee: 100), 100)
             self.rpc.serveSimulations([simulation])
 
             let error = await SACAssert.error {
