@@ -313,9 +313,8 @@ class TradingRemoteTestCase: XCTestCase {
             }
         }
         let transaction = try XCTUnwrap(submitted)
-        // The ID of an operation is the ID of its transaction plus its position from 1 on. The
-        // trades of an operation are counted from 0 on.
-        let operationId = try XCTUnwrap(Int64(transaction.pagingToken)) + 1
+        // The trades of an operation are counted from 0 on.
+        let operationId = try transaction.firstOperationId()
         let tradeIds = ["\(operationId)-0", "\(operationId)-1"]
         XCTAssertEqual(streamedIds, [tradeIds[0], tradeIds[0]])
         _ = try await readIngested {
@@ -396,8 +395,6 @@ class TradingRemoteTestCase: XCTestCase {
             ManageSellOfferOperation(sourceAccountId: maker.accountId, selling: eur, buying: native, amount: 1000, price: Price(numerator: 1, denominator: 2), offerId: 0)
         ], source: makerAccount, signers: [maker, eurIssuer])
 
-        // The path search reads an order book that Horizon keeps in memory and updates on its own.
-        // Creating the sender and the receiver after the offers gives it the time to take them in.
         let sender = try KeyPair.generateRandomKeyPair()
         let receiver = try KeyPair.generateRandomKeyPair()
         async let senderFunding: Void = fundTestAccountAndAwaitVisibility(accountId: sender.accountId, horizon: sdk)
@@ -417,26 +414,32 @@ class TradingRemoteTestCase: XCTestCase {
         let throughXlm = PathFacts(source: creditKey(iom), sourceAmount: "10.0000000", destination: creditKey(eur), destinationAmount: "20.0000000", path: [AssetTypeAsString.NATIVE])
         let fromXlm = PathFacts(source: AssetTypeAsString.NATIVE, sourceAmount: "10.0000000", destination: creditKey(eur), destinationAmount: "20.0000000", path: [])
 
-        let strictSend = try await sdk.paymentPaths.strictSend(sourceAmount: "10",
-                                                               sourceAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
-                                                               sourceAssetCode: "IOM",
-                                                               sourceAssetIssuer: iomIssuer.accountId,
-                                                               destinationAssets: eur.toCanonicalForm()).get()
-        XCTAssertEqual(strictSend.records.map { PathFacts($0) }, [throughXlm])
-        let strictReceive = try await sdk.paymentPaths.strictReceive(sourceAssets: iom.toCanonicalForm(),
-                                                                     destinationAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
-                                                                     destinationAssetCode: "EUR",
-                                                                     destinationAssetIssuer: eurIssuer.accountId,
-                                                                     destinationAmount: "20").get()
-        XCTAssertEqual(strictReceive.records.map { PathFacts($0) }, [throughXlm])
-        let ofSender = try await sdk.paymentPaths.findPaymentPaths(destinationAccount: receiver.accountId,
-                                                                   destinationAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
-                                                                   destinationAssetCode: "EUR",
-                                                                   destinationAssetIssuer: eurIssuer.accountId,
-                                                                   destinationAmount: "20",
-                                                                   sourceAccount: sender.accountId).get()
-        XCTAssertEqual(ofSender.records.count, 2)
-        XCTAssertEqual(Set(ofSender.records.map { PathFacts($0) }), [throughXlm, fromXlm])
+        let strictSend = try await awaitPaths {
+            await sdk.paymentPaths.strictSend(sourceAmount: "10",
+                                              sourceAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
+                                              sourceAssetCode: "IOM",
+                                              sourceAssetIssuer: iomIssuer.accountId,
+                                              destinationAssets: eur.toCanonicalForm())
+        }
+        XCTAssertEqual(strictSend.map { PathFacts($0) }, [throughXlm])
+        let strictReceive = try await awaitPaths {
+            await sdk.paymentPaths.strictReceive(sourceAssets: iom.toCanonicalForm(),
+                                                 destinationAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
+                                                 destinationAssetCode: "EUR",
+                                                 destinationAssetIssuer: eurIssuer.accountId,
+                                                 destinationAmount: "20")
+        }
+        XCTAssertEqual(strictReceive.map { PathFacts($0) }, [throughXlm])
+        let ofSender = try await awaitPaths {
+            await sdk.paymentPaths.findPaymentPaths(destinationAccount: receiver.accountId,
+                                                    destinationAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
+                                                    destinationAssetCode: "EUR",
+                                                    destinationAssetIssuer: eurIssuer.accountId,
+                                                    destinationAmount: "20",
+                                                    sourceAccount: sender.accountId)
+        }
+        XCTAssertEqual(ofSender.count, 2)
+        XCTAssertEqual(Set(ofSender.map { PathFacts($0) }), [throughXlm, fromXlm])
 
         let muxedId: UInt64 = 1234567890
         let muxedReceiver = try MuxedAccount(accountId: receiver.accountId, id: muxedId).accountId

@@ -29,8 +29,6 @@ class WebAuthForContractsTestCase: XCTestCase {
         return ContractAccount(contractId: contractId, signer: signer)
     }
 
-    private let anchorDomain = "testanchor.stellar.org"
-
     func testWithStellarTestAnchor() async throws {
         let account = try await Self.contractAccount.value
         let webAuth = try await WebAuthForContracts.from(domain: anchorDomain, network: .testnet).get()
@@ -84,15 +82,15 @@ class WebAuthForContractsTestCase: XCTestCase {
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode
         guard status == 200 else {
-            throw GetContractJWTTokenError.signingError(message: "The signing service answered with status \(status.map(String.init) ?? "none")")
+            throw AnchorTestError(description: "The signing service answered with status \(status.map(String.init) ?? "none")")
         }
         let answer = try JSONDecoder().decode([String: String].self, from: data)
         return try SorobanAuthorizationEntryXDR(xdr: try XCTUnwrap(answer["authorization_entry"]))
     }
 }
 
-private extension WebAuthForContractsForDomainEnum {
-    func get() throws -> WebAuthForContracts {
+extension WebAuthForContractsForDomainEnum: AnchorResult {
+    func value() throws -> WebAuthForContracts {
         switch self {
         case .success(let webAuth): return webAuth
         case .failure(let error): throw error
@@ -100,8 +98,8 @@ private extension WebAuthForContractsForDomainEnum {
     }
 }
 
-private extension GetContractJWTTokenResponseEnum {
-    func get() throws -> String {
+extension GetContractJWTTokenResponseEnum: AnchorResult {
+    func value() throws -> String {
         switch self {
         case .success(let token): return token
         case .failure(let error): throw error

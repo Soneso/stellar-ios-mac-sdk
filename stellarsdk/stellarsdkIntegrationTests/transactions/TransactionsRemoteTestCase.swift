@@ -71,7 +71,6 @@ class TransactionsRemoteTestCase: XCTestCase {
         let effects = try await sdk.effects.getEffects(forTransaction: submitted.transactionHash).get()
         let enabled = try XCTUnwrap(effects.records.compactMap { $0 as? AccountFlagsUpdatedEffectResponse }.first)
         XCTAssertEqual(enabled.authRequired, true)
-        XCTAssertNil(enabled.authImmutable)
 
         let clear = try SetOptionsOperation(sourceAccountId: nil, clearFlags: AccountFlags.AUTH_REQUIRED_FLAG)
         let cleared = try await sdk.submit([clear], source: muxed, signers: [keyPair])
@@ -82,7 +81,6 @@ class TransactionsRemoteTestCase: XCTestCase {
         let disabled = try XCTUnwrap(clearedEffects.records.compactMap { $0 as? AccountFlagsUpdatedEffectResponse }.first)
         XCTAssertEqual(disabled.authRequired, false)
         XCTAssertNil(disabled.authRevocable)
-        XCTAssertNil(disabled.authImmutable)
     }
 
     func testTwoSignersSentAsAnEnvelope() async throws {

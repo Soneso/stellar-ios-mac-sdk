@@ -35,24 +35,30 @@ enum HorizonTestError: LocalizedError, CustomStringConvertible {
     }
 }
 
+/// The case of an enum error without its associated values. `DecodingError` describes itself as
+/// its case, a colon and a text that can quote the data.
+func caseName(of error: any Error) -> String {
+    return String(String(describing: error).prefix { $0 != "(" && $0 != ":" })
+}
+
 private extension HorizonRequestError {
 
     /// The case, then title, detail and result codes of Horizon's answer, or the SDK's message
     /// when the error carries no answer of Horizon.
     var summary: String {
-        let caseName = String(describing: self).prefix { $0 != "(" }
+        let errorCase = caseName(of: self)
         let (message, response) = content
         guard let response = response else {
             // The message can be a whole body, such as the HTML page of a proxy.
             let line = message.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            return "\(caseName): \(line.prefix(300))"
+            return "\(errorCase): \(line.prefix(300))"
         }
         var parts = [response.title, response.detail].compactMap { $0 }
         if let codes = response.extras?.resultCodes {
             let all = [codes.transaction, codes.innerTransaction].compactMap { $0 } + (codes.operations ?? [])
             parts.append("result codes: " + all.joined(separator: ", "))
         }
-        return "\(caseName): " + parts.joined(separator: " | ")
+        return "\(errorCase): " + parts.joined(separator: " | ")
     }
 
     var content: (message: String, response: ErrorResponse?) {
@@ -344,6 +350,24 @@ func readIngested<Value>(
         }
         guard Date() < deadline else {
             throw HorizonTestError.notIngested(lastAnswer: lastAnswer)
+        }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+    }
+}
+
+/// Asks for payment paths until there is one. The path search reads an order book that Horizon
+/// keeps in memory, and that one can be behind the ledgers Horizon serves.
+///
+/// - Throws: `HorizonTestError.notIngested` when there is no path after 30 seconds.
+func awaitPaths(_ search: () async -> PaymentPathsResponseEnum) async throws -> [PaymentPathResponse] {
+    let deadline = Date().addingTimeInterval(30)
+    while true {
+        let paths = try await search().get().records
+        if !paths.isEmpty {
+            return paths
+        }
+        guard Date() < deadline else {
+            throw HorizonTestError.notIngested(lastAnswer: "no payment path")
         }
         try await Task.sleep(nanoseconds: 1_000_000_000)
     }

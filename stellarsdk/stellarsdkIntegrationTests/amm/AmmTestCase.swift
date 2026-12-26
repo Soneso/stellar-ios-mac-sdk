@@ -210,9 +210,8 @@ class AmmTestCase: XCTestCase {
         // floor(9970 * 10^10 * 10^8 / (10^4 * 10^10 + 9970 * 10^8)) = 98715803
         let paidByPool = "9.8715803"
         let paidByOwner = "10.0000000"
-        // The ID of an operation is the ID of its transaction plus its position from 1 on. The
-        // trades of an operation are counted from 0 on.
-        let tradeId = "\(try XCTUnwrap(Int64(transaction.pagingToken)) + 1)-0"
+        // The trades of an operation are counted from 0 on.
+        let tradeId = "\(try transaction.firstOperationId())-0"
         let ofPool = try await sdk.liquidityPools.getLiquidityPoolTrades(poolId: pool.id).get().records
         let byFilter = try await sdk.trades.getTrades(forLiquidityPool: pool.strKey).get().records
         for trades in [streamed, ofPool, byFilter] {

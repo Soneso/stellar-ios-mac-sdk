@@ -285,26 +285,4 @@ class SdkUsageTradingDocTest: XCTestCase {
     private static func amountAndPrice(of offer: OfferResponse) -> String {
         return "\(offer.amount) at \(offer.price)"
     }
-
-    /// Asks for payment paths until there is one. The path search reads an order book that Horizon
-    /// keeps in memory, and that one can be behind the ledgers Horizon serves.
-    ///
-    /// - Throws: `HorizonTestError.notIngested` when there is no path after 30 seconds.
-    private func awaitPaths(_ search: () async -> PaymentPathsResponseEnum) async throws -> [PaymentPathResponse] {
-        let deadline = Date().addingTimeInterval(30)
-        while true {
-            switch await search() {
-            case .success(let paths):
-                if !paths.records.isEmpty {
-                    return paths.records
-                }
-            case .failure(let error):
-                throw HorizonTestError.request(error)
-            }
-            guard Date() < deadline else {
-                throw HorizonTestError.notIngested(lastAnswer: "no payment path")
-            }
-            try await Task.sleep(nanoseconds: 1_000_000_000)
-        }
-    }
 }
