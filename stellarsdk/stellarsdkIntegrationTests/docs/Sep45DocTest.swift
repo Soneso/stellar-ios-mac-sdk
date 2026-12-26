@@ -451,7 +451,7 @@ class Sep45DocTest: XCTestCase {
     }
 
     func testNetworkSupportPublic() {
-        // Verify that public network sets the correct RPC URL
+        // Only testnet has a default RPC URL; the app sets the one of its provider
         let webAuth = try! WebAuthForContracts(
             authEndpoint: authServer,
             webAuthContractId: webAuthContractId,
@@ -459,7 +459,10 @@ class Sep45DocTest: XCTestCase {
             serverHomeDomain: domain,
             network: Network.public
         )
-        XCTAssertEqual(webAuth.sorobanRpcUrl, "https://soroban.stellar.org")
+        XCTAssertNil(webAuth.sorobanRpcUrl)
+
+        webAuth.sorobanRpcUrl = "https://your-rpc-provider.example.com"
+        XCTAssertEqual(webAuth.sorobanRpcUrl, "https://your-rpc-provider.example.com")
     }
 
     // MARK: - Constructor validation
