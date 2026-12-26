@@ -115,10 +115,10 @@ final class SACClientUnitTests: XCTestCase {
     private func simulationWithPreamble(transactionData: Bool, error: String? = nil) -> SACMockRPC.Simulation {
         var simulation = SACMockRPC.Simulation(error: error)
         if transactionData {
-            simulation.transactionData = SACMockRPC.transactionData(contractId: sacId, writes: true)
+            simulation.transactionData = SACMockRPC.transactionData(contractId: sacId, writes: true, resourceFee: 1000)
             simulation.minResourceFee = 1000
         }
-        simulation.restorePreamble = (SACMockRPC.transactionData(contractId: sacId, writes: true), 100)
+        simulation.restorePreamble = (SACMockRPC.transactionData(contractId: sacId, writes: true, resourceFee: 100), 100)
         return simulation
     }
 
@@ -1021,37 +1021,37 @@ final class SACClientUnitTests: XCTestCase {
     }
 
     /// With `restore: true`, a keyed transfer whose simulation answers a restore preamble
-    /// restores first: it builds a restore transaction on the source account with the
-    /// preamble's Soroban data and fee, simulates it, signs and sends it, and waits for its
-    /// success. Then it builds the transfer again on the account's new sequence number and
-    /// simulates it.
+    /// restores first: it builds a restore transaction on the source account with the fee of
+    /// the method options and the preamble's Soroban data without its resource fee, simulates
+    /// it, signs and sends it, and waits for its success. Then it builds the transfer again on
+    /// the account's new sequence number and simulates it.
     func testKeyedTransferRestoresFirst() async throws {
         let preambleData = SACMockRPC.transactionData(contractId: sacId, writes: true, resourceFee: 777)
         var archived = SACMockRPC.Simulation.write(contractId: sacId)
-        archived.restorePreamble = (preambleData, 100)
-        let restoreSimulation = SACMockRPC.Simulation(transactionData: preambleData, minResourceFee: 300)
+        archived.restorePreamble = (preambleData, 777)
+        let restoreData = SACMockRPC.transactionData(contractId: sacId, writes: true, resourceFee: 800)
+        let restoreSimulation = SACMockRPC.Simulation(transactionData: restoreData, minResourceFee: 800)
         rpc.serveSimulations([archived, restoreSimulation, .write(contractId: sacId, minResourceFee: 1000)])
         rpc.serveSend(.status("PENDING"))
         rpc.serveTransaction([.status("SUCCESS")])
         let client = try keyedClient(sequenceNumbers: [12345, 12345, 12346])
 
         let tx = try await client.transfer(from: try address(source.accountId), to: try address(otherAccountG), amount: "5",
-                                           methodOptions: MethodOptions(timeoutInSeconds: 1, restore: true))
+                                           methodOptions: MethodOptions(fee: 250, timeoutInSeconds: 1, restore: true))
 
         XCTAssertEqual(rpc.requestNames, ["account", "simulate", "account", "simulate", "send", "getTx", "account", "simulate"])
         let args = try transferArgs(from: source.accountId, to: otherAccountG, amount: "5")
-        let preambleDataXdr = try SACTestXdr.base64(preambleData)
 
         // The transfer, whose simulation answers the preamble.
         try SACAssert.invocation(try rpc.request(1), source: source.accountId, sequenceNumber: 12346, contractId: sacId, function: "transfer", args: args)
 
-        // The restore transaction as simulated: the preamble's data and fee, unsigned.
+        // The restore transaction as simulated: the fee of the options and the preamble's data with the resource fee 0, unsigned.
         let simulatedRestore = try rpc.request(3).envelopeFields()
         XCTAssertTrue(simulatedRestore.isRestoreFootprint)
         XCTAssertEqual(simulatedRestore.source, source.accountId)
         XCTAssertEqual(simulatedRestore.sequenceNumber, 12346)
-        XCTAssertEqual(simulatedRestore.fee, 100)
-        XCTAssertEqual(simulatedRestore.sorobanData, preambleDataXdr)
+        XCTAssertEqual(simulatedRestore.fee, 250)
+        XCTAssertEqual(simulatedRestore.sorobanData, try SACTestXdr.base64(SACMockRPC.transactionData(contractId: sacId, writes: true, resourceFee: 0)))
         XCTAssertEqual(simulatedRestore.signatures, [])
 
         // The restore transaction as sent: the data and the resource fee of its simulation, signed once.
@@ -1059,15 +1059,15 @@ final class SACClientUnitTests: XCTestCase {
         XCTAssertTrue(sentRestore.isRestoreFootprint)
         XCTAssertEqual(sentRestore.source, source.accountId)
         XCTAssertEqual(sentRestore.sequenceNumber, 12346)
-        XCTAssertEqual(sentRestore.fee, 400)
-        XCTAssertEqual(sentRestore.sorobanData, preambleDataXdr)
+        XCTAssertEqual(sentRestore.fee, 1050)
+        XCTAssertEqual(sentRestore.sorobanData, try SACTestXdr.base64(restoreData))
         XCTAssertEqual(sentRestore.signatures.count, 1)
         XCTAssertEqual(try rpc.request(5).params()["hash"] as? String, try XCTUnwrap(rpc.sentHash))
 
         // The transfer again, on the sequence number the account has after the restore.
         try SACAssert.invocation(try rpc.request(7), source: source.accountId, sequenceNumber: 12347, contractId: sacId, function: "transfer", args: args)
-        XCTAssertEqual(try rpc.request(7).invocation().envelope.fee, 100)
-        XCTAssertEqual(tx.tx?.fee, 1100)
+        XCTAssertEqual(try rpc.request(7).invocation().envelope.fee, 250)
+        XCTAssertEqual(tx.tx?.fee, 1250)
         XCTAssertNil(tx.signed)
         XCTAssertFalse(try tx.isReadCall())
     }

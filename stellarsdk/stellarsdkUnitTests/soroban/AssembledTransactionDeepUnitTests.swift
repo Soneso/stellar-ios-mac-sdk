@@ -1217,6 +1217,101 @@ final class AssembledTransactionDeepUnitTests: XCTestCase {
         XCTAssertTrue(restore.operations.first is RestoreFootprintOperation)
     }
 
+    // MARK: - Repeated Simulation Tests
+
+    /// Asserts the fee of the envelope of `transaction` and the resource fee of its Soroban data.
+    private func assertEnvelope(_ transaction: Transaction?, fee: UInt32, resourceFee: Int64,
+                                file: StaticString = #filePath, line: UInt = #line) throws {
+        let envelope = try Transaction(envelopeXdr: try XCTUnwrap(transaction, file: file, line: line).encodedEnvelope())
+        XCTAssertEqual(envelope.fee, fee, file: file, line: line)
+        guard case .sorobanTransactionData(let data) = envelope.transactionXDR.ext else {
+            return XCTFail("expected Soroban data in the envelope", file: file, line: line)
+        }
+        XCTAssertEqual(data.resourceFee, resourceFee, file: file, line: line)
+    }
+
+    /// Builds a transaction with the inclusion fee 200, whose simulations answer `simulateBodies`
+    /// in order.
+    private func simulatedTransaction(simulateBodies: [String]) async throws -> AssembledTransaction {
+        _ = SimulationRpcRouter(sourceAccount: keyPair, simulateBodies: simulateBodies)
+        return try await AssembledTransaction.build(options: AssembledTransactionOptions(
+            clientOptions: clientOptions, methodOptions: MethodOptions(fee: 200), method: "test"))
+    }
+
+    func testRepeatedSimulateReplacesTheResourceFee() async throws {
+        let tx = try await simulatedTransaction(simulateBodies: [
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 11000),
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 12000),
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 9000),
+        ])
+        try assertEnvelope(tx.tx, fee: 11200, resourceFee: 11000)
+
+        try await tx.simulate()
+        try assertEnvelope(tx.tx, fee: 12200, resourceFee: 12000)
+
+        try await tx.simulate()
+        XCTAssertEqual(tx.tx?.fee, 9200)
+        try tx.sign()
+        try assertEnvelope(tx.signed, fee: 9200, resourceFee: 9000)
+    }
+
+    func testFailedRepeatedSimulateKeepsTheFeeAndDataOfTheLastSuccess() async throws {
+        let tx = try await simulatedTransaction(simulateBodies: [
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 11000),
+            try SimulationFailureFixtures.body(SimulationFailureFixtures.caseB2),
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 12000),
+        ])
+
+        do {
+            try await tx.simulate()
+            XCTFail("expected simulationFailed")
+        } catch {
+            XCTAssertNotNil(simulationFailedMessage(error))
+        }
+        try assertEnvelope(tx.tx, fee: 11200, resourceFee: 11000)
+
+        try await tx.simulate()
+        try assertEnvelope(tx.tx, fee: 12200, resourceFee: 12000)
+    }
+
+    func testRepeatedSimulateTakesTheResourceFeeOffAFeeSetByHandThatCoversIt() async throws {
+        let tx = try await simulatedTransaction(simulateBodies: [
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 11000),
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 12000),
+        ])
+        tx.tx?.setFee(fee: 50000)
+
+        try await tx.simulate()
+
+        try assertEnvelope(tx.tx, fee: 51000, resourceFee: 12000)
+    }
+
+    func testRepeatedSimulateKeepsAFeeSetByHandBelowTheResourceFeeWhole() async throws {
+        let tx = try await simulatedTransaction(simulateBodies: [
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 11000),
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 12000),
+        ])
+        tx.tx?.setFee(fee: 10999)
+
+        try await tx.simulate()
+
+        try assertEnvelope(tx.tx, fee: 22999, resourceFee: 12000)
+    }
+
+    func testRepeatedSimulateWithoutMinResourceFeeKeepsTheFee() async throws {
+        let withoutMinResourceFee = SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 12000)
+            .replacingOccurrences(of: "\"minResourceFee\": \"12000\", ", with: "")
+        XCTAssertFalse(withoutMinResourceFee.contains("minResourceFee"))
+        let tx = try await simulatedTransaction(simulateBodies: [
+            SimulationRpcRouter.successBody(contractId: mockContractId, resourceFee: 11000),
+            withoutMinResourceFee,
+        ])
+
+        try await tx.simulate()
+
+        try assertEnvelope(tx.tx, fee: 11200, resourceFee: 12000)
+    }
+
     // MARK: - Automatic Restore Tests
 
     /// A simulation that asks for a restore.
@@ -2027,7 +2122,7 @@ final class AssembledTransactionDeepUnitTests: XCTestCase {
             "latestLedger": 1000000,
             "restorePreamble": {
                 "transactionData": "\(transactionDataXdrBase64)",
-                "minResourceFee": "5000"
+                "minResourceFee": "10000"
             }
         }
         """
@@ -2059,7 +2154,7 @@ final class AssembledTransactionDeepUnitTests: XCTestCase {
             "minResourceFee": "10000",
             "restorePreamble": {
                 "transactionData": "\(transactionDataXdrBase64)",
-                "minResourceFee": "5000"
+                "minResourceFee": "10000"
             },
             "results": [
                 {
@@ -2125,7 +2220,7 @@ final class AssembledTransactionDeepUnitTests: XCTestCase {
         let jsonResponse = """
         {
             "transactionData": "\(transactionDataXdrBase64)",
-            "minResourceFee": "5000"
+            "minResourceFee": "10000"
         }
         """
 
@@ -2251,7 +2346,7 @@ final class AssembledTransactionDeepUnitTests: XCTestCase {
                 "latestLedger": 1000000,
                 "restorePreamble": {
                     "transactionData": "\(txDataXdr)",
-                    "minResourceFee": "5000"
+                    "minResourceFee": "10000"
                 }
             }
         }
