@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A SEP-45 login with `WebAuthForContracts.jwtToken` says so when it has no RPC URL to read the latest ledger from. The error is `.parsingError`, and its message names `sorobanRpcUrl` and `signatureExpirationLedger`. Only testnet has a default URL. In 3.19.0, the default for every other network was `https://soroban.stellar.org`, a website, and the login failed without naming the cause.
+
 ## [3.19.0] - 2026-12-23
 
 Version 3.19.0 affects only apps that use smart accounts, the types around `OZSmartAccountKit`. The [migration guide](docs/migration/3.19.0.md) has the steps for the breaking changes.
