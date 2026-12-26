@@ -9,862 +9,373 @@
 import XCTest
 import stellarsdk
 
+private let server = SorobanServer(endpoint: testnetRpcUrl)
+private let sdk = StellarSDK.testNet()
+
+/// Tests `SorobanServer` and the Soroban operations in transactions the tests build themselves. The
+/// contract client only deploys the events contract.
 class SorobanTest: XCTestCase {
 
-    static let testOn = "testnet" // "futurenet"
-    let sorobanServer = testOn == "testnet" ? SorobanServer(endpoint: "https://soroban-testnet.stellar.org"): SorobanServer(endpoint: "https://rpc-futurenet.stellar.org")
-    let sdk = testOn == "testnet" ? StellarSDK.testNet() : StellarSDK.futureNet()
-    let network = testOn == "testnet" ? Network.testnet : Network.futurenet
-    
-    let submitterKeyPair = try! KeyPair.generateRandomKeyPair()
-    var submitterAccount:Account?
-    var asset:Asset? = nil
-    
-    let accountBKeyPair = try! KeyPair.generateRandomKeyPair()
+    func testNetworkReads() async throws {
+        let health = try await server.getHealth().get()
+        XCTAssertEqual(health.status, HealthStatus.HEALTHY)
+        XCTAssertGreaterThan(health.latestLedger, health.oldestLedger)
+        let latestCloseTime = try XCTUnwrap(health.latestLedgerCloseTime.flatMap(Int.init))
+        let oldestCloseTime = try XCTUnwrap(health.oldestLedgerCloseTime.flatMap(Int.init))
+        XCTAssertGreaterThan(latestCloseTime, oldestCloseTime)
 
-    var wasmContractCode:Data? = nil
-    var wasmId:String? = nil
-    var contractId:String? = nil
-    var createContractFootprint:Footprint? = nil
+        let network = try await server.getNetwork().get()
+        XCTAssertEqual(network.passphrase, "Test SDF Network ; September 2015")
+        XCTAssertEqual(network.friendbotUrl, "https://friendbot.stellar.org/")
+        XCTAssertGreaterThanOrEqual(network.protocolVersion, 30)
+        let versionInfo = try await server.getVersionInfo().get()
+        XCTAssertEqual(versionInfo.protocolVersion, network.protocolVersion)
+        XCTAssertFalse(versionInfo.version.isEmpty)
+        XCTAssertFalse(versionInfo.commitHash.isEmpty)
+        XCTAssertFalse(versionInfo.buildTimeStamp.isEmpty)
+        XCTAssertFalse(versionInfo.captiveCoreVersion.isEmpty)
 
-    override func setUp() async throws {
-        try await super.setUp()
-    
-        sorobanServer.enableLogging = true
-        let accountAId = submitterKeyPair.accountId
-        let accountBId = accountBKeyPair.accountId
-        let asset = ChangeTrustAsset(canonicalForm: "SONESO:" + accountBId)!
-        self.asset = asset
-        let changeTrustOp = ChangeTrustOperation(sourceAccountId:accountAId, asset:asset, limit: 100000000)
-        let payOp = try! PaymentOperation(sourceAccountId: accountBId, destinationAccountId: accountAId, asset: asset, amount: 50000)
-        
-        try await fundTestAccountAndAwaitVisibility(accountId: accountAId,
-                                                    horizon: sdk,
-                                                    rpc: sorobanServer,
-                                                    useFuturenet: network.passphrase != Network.testnet.passphrase)
-
-        try await fundTestAccountAndAwaitVisibility(accountId: accountBId,
-                                                    horizon: sdk,
-                                                    rpc: sorobanServer,
-                                                    useFuturenet: network.passphrase != Network.testnet.passphrase)
-
-        let accDetailsResEnum = await sdk.accounts.getAccountDetails(accountId: accountBId);
-        switch accDetailsResEnum {
-        case .success(let accountResponse):
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [changeTrustOp, payOp],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: self.submitterKeyPair, network: self.network)
-            try! transaction.sign(keyPair: self.accountBKeyPair, network: self.network)
-            
-            let submitTxResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResponse {
-            case .success(let details):
-                XCTAssert(details.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-                XCTFail("submit transaction error")
+        let feeStats = try await server.getFeeStats().get()
+        for fees in [feeStats.sorobanInclusionFee, feeStats.inclusionFee] {
+            let percentiles = [fees.p10, fees.p20, fees.p30, fees.p40, fees.p50, fees.p60, fees.p70, fees.p80, fees.p90, fees.p99]
+            for number in percentiles + [fees.transactionCount] {
+                XCTAssertNotNil(UInt64(number), "not a whole number: \(number)")
             }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-            XCTFail("could not load account details")
+            let minimum = try XCTUnwrap(UInt64(fees.min))
+            let mode = try XCTUnwrap(UInt64(fees.mode))
+            let maximum = try XCTUnwrap(UInt64(fees.max))
+            XCTAssertLessThanOrEqual(minimum, mode)
+            XCTAssertLessThanOrEqual(mode, maximum)
         }
+
+        let latestLedger = try await server.getLatestLedger().get()
+        XCTAssertEqual(latestLedger.protocolVersion, network.protocolVersion)
+        let headerXdr = try XCTUnwrap(latestLedger.headerXdr)
+        let header = try XDRDecoder.decode(LedgerHeaderXDR.self, data: try XCTUnwrap(Data(base64Encoded: headerXdr)))
+        XCTAssertEqual(header.xdrEncoded, headerXdr)
+        XCTAssertEqual(header.ledgerSeq, latestLedger.sequence)
+        XCTAssertEqual(Int(header.ledgerVersion), latestLedger.protocolVersion)
+        XCTAssertEqual(String(header.scpValue.closeTime), latestLedger.closeTime)
+        let metadataXdr = try XCTUnwrap(latestLedger.metadataXdr)
+        let metadata = try XDRDecoder.decode(LedgerCloseMetaXDR.self, data: try XCTUnwrap(Data(base64Encoded: metadataXdr)))
+        XCTAssertEqual(metadata.xdrEncoded, metadataXdr)
     }
-    
-    func testAll() async {
-        
-        await getHealth()
-        await getNetwork()
-        await getFeeStats()
-        await getVersionInfo()
-        await getTransactions()
-                
-        // test upload contract
-        await uploadContractWasm(name: "soroban_hello_world_contract")
 
-        // test create contract from uploaded wasm
-        await createContract()
-    
-        // test get ledger entries
-        await getLedgerEntries()
-        
-        // test contract code loading from soroban
-        await loadContractCodeByWasmId()
-        await loadContractInfoByWasmId()
-        await loadContractCodeByContractId()
-        await loadContractInfoByContractId()
-        
-        // test invoke deployed contract
-        await invokeContract()
+    func testTransactionsPageByPage() async throws {
+        // Ten ledgers of testnet hold far more than the four transactions of the pages.
+        let startLedger = try await server.latestLedgerSequence() - 10
+        let firstPage = try await server.getTransactions(startLedger: startLedger, paginationOptions: PaginationOptions(limit: 2)).get()
+        let cursor = try XCTUnwrap(firstPage.cursor)
+        let secondPage = try await server.getTransactions(paginationOptions: PaginationOptions(cursor: cursor, limit: 2)).get()
+        let together = try await server.getTransactions(startLedger: startLedger, paginationOptions: PaginationOptions(limit: 4)).get()
 
-        // test contract data
-        await getContractData()
+        XCTAssertEqual(firstPage.transactions.count, 2)
+        XCTAssertEqual(together.transactions.count, 4)
+        let paged = firstPage.transactions + secondPage.transactions
+        XCTAssertEqual(try paged.map { try XCTUnwrap($0.txHash) }, try together.transactions.map { try XCTUnwrap($0.txHash) })
+        XCTAssertEqual(paged.map(\.ledger), together.transactions.map(\.ledger))
+        XCTAssertEqual(paged.map(\.applicationOrder), together.transactions.map(\.applicationOrder))
 
-        // test SAC with asset
-        await deploySACWithAsset()
-        
-        // test restore + extend
-        await restoreAndExtendFootprint()
-        
-        // test transaction error
-        await getTransactionStatusError()
-        
-        // test contract id encoding
-        contractIdEncoding()
-
-        
+        let unknown = try await server.getTransaction(transactionHash: randomBytes32().base16EncodedString()).get()
+        XCTAssertEqual(unknown.status, GetTransactionResponse.STATUS_NOT_FOUND)
     }
-    
-    func getHealth() async {
-        let response = await sorobanServer.getHealth()
-        switch response {
-        case .success(let healthResponse):
-            XCTAssertEqual(HealthStatus.HEALTHY, healthResponse.status)
-            // Testnet runs stellar-rpc v27.1.0+, which returns the ledger close times.
-            XCTAssertNotNil(healthResponse.latestLedgerCloseTime)
-            XCTAssertNotNil(healthResponse.oldestLedgerCloseTime)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
+
+    func testContractLifecycle() async throws {
+        let source = try await server.fundedKeyPair()
+        let wasm = try newContractWasm("soroban_hello_world_contract")
+        let uploaded = try await simulateAndSend(.forUploadingContractWasm(contractCode: wasm), source: source)
+        let wasmId = try XCTUnwrap(uploaded.wasmId)
+        XCTAssertEqual(wasmId, wasm.sha256Hash.base16EncodedString())
+
+        let deployer = try SCAddressXDR(accountId: source.accountId)
+        let salt = randomBytes32()
+        let createOperation = try InvokeHostFunctionOperation.forCreatingContract(wasmId: wasmId, address: deployer, salt: WrappedData32(salt))
+        let createTransaction = try await server.buildTransaction(createOperation, source: source)
+        let createSimulation = try await server.simulate(SimulateTransactionRequest(transaction: createTransaction))
+        let auth = try XCTUnwrap(createSimulation.sorobanAuth)
+        XCTAssertEqual(auth.map { $0.credentials.type() }, [SorobanCredentialsType.sourceAccount.rawValue])
+        try createTransaction.apply(createSimulation)
+        let created = try await server.signAndSend(createTransaction, source: source)
+        let contractId = try XCTUnwrap(created.createdContractId).encodeContractIdHex()
+        XCTAssertEqual(contractId, try ContractIdUtils.deriveContractId(deployer: deployer, salt: salt, network: .testnet))
+
+        let codeByWasmId = try await server.getContractCodeForWasmId(wasmId: wasmId).get()
+        XCTAssertEqual(codeByWasmId.code, wasm)
+        let codeByContractId = try await server.getContractCodeForContractId(contractId: contractId).get()
+        XCTAssertEqual(codeByContractId.code, wasm)
+        let infoByWasmId = try await server.getContractInfoForWasmId(wasmId: wasmId).get()
+        let infoByContractId = try await server.getContractInfoForContractId(contractId: contractId).get()
+        for info in [infoByWasmId, infoByContractId] {
+            XCTAssertEqual(info.specEntries.count, 1)
+            XCTAssertEqual(info.funcs.map(\.name), ["hello"])
+            XCTAssertEqual(info.metaEntries, [
+                "rsver": "1.74.1",
+                "rssdkver": "20.0.0#822ce6cc3e461ccc925275b472d77b6ca35b2cd9"
+            ])
         }
-    }
-    
-    func refreshSubmitterAccount() async {
-        let accountId = submitterKeyPair.accountId
-        let response = await sorobanServer.getAccount(accountId: accountId)
-        switch response {
-        case .success(let account):
-            XCTAssertEqual(accountId, account.accountId)
-            self.submitterAccount = account
-        case .failure(_):
-            XCTFail()
+
+        try await assertLedgerEntries(of: contractId, wasm: wasm, footprint: try XCTUnwrap(createSimulation.footprint),
+                                      uploadLedger: try XCTUnwrap(uploaded.ledger), creationLedger: try XCTUnwrap(created.ledger))
+
+        let friend = SCValXDR.symbol("friend")
+        let invoked = try await simulateAndSend(
+            .forInvokingContract(contractId: contractId, functionName: "hello", functionArguments: [friend]), source: source)
+        XCTAssertEqual(invoked.resultValue?.vec?.map(\.symbol), ["Hello", "friend"])
+
+        let listed = try await transactionInfo(of: invoked)
+        let diagnosticEvents = try XCTUnwrap(listed.diagnosticEventsXdr)
+        XCTAssertFalse(diagnosticEvents.isEmpty)
+        for event in diagnosticEvents {
+            XCTAssertEqual(try DiagnosticEventXDR(fromBase64: event).xdrEncoded, event)
         }
+        for response in [uploaded, created, invoked] {
+            XCTAssertEqual(try XCTUnwrap(response.transactionMeta).xdrEncoded, response.resultMetaXdr)
+        }
+
+        let uploadRecord = try await horizonOperation(of: uploaded, as: InvokeHostFunctionOperationResponse.self)
+        XCTAssertEqual(uploadRecord.function, "HostFunctionTypeHostFunctionTypeUploadContractWasm")
+        let creationRecord = try await horizonOperation(of: created, as: InvokeHostFunctionOperationResponse.self)
+        XCTAssertEqual(creationRecord.function, "HostFunctionTypeHostFunctionTypeCreateContract")
+        let invocationRecord = try await horizonOperation(of: invoked, as: InvokeHostFunctionOperationResponse.self)
+        XCTAssertEqual(invocationRecord.function, "HostFunctionTypeHostFunctionTypeInvokeContract")
+        let parameters = try XCTUnwrap(invocationRecord.parameters)
+        XCTAssertEqual(parameters.map(\.type), ["Address", "Sym", "Sym"])
+        let contractAddress = SCValXDR.address(try SCAddressXDR(contractId: contractId))
+        XCTAssertEqual(parameters.map(\.value), [contractAddress, .symbol("hello"), friend].map(\.xdrEncoded))
     }
-    
-    func getNetwork() async {
-        let response = await sorobanServer.getNetwork()
-        switch response {
-        case .success(let networkResponse):
-            switch self.network {
-            case.testnet:
-                XCTAssertEqual("https://friendbot.stellar.org/", networkResponse.friendbotUrl)
-                XCTAssertEqual("Test SDF Network ; September 2015", networkResponse.passphrase)
-            default:
-                XCTAssertEqual("https://friendbot-futurenet.stellar.org/", networkResponse.friendbotUrl)
-                XCTAssertEqual("Test SDF Future Network ; October 2022", networkResponse.passphrase)
+
+    func testContractWithConstructor() async throws {
+        let source = try await server.fundedKeyPair()
+        let uploaded = try await simulateAndSend(.forUploadingContractWasm(contractCode: contractWasm("soroban_token_contract")), source: source)
+        let admin = try SCAddressXDR(accountId: source.accountId)
+        let created = try await simulateAndSend(.forCreatingContractWithConstructor(
+            wasmId: XCTUnwrap(uploaded.wasmId),
+            address: admin,
+            constructorArguments: [.address(admin), .u32(8), .string("Test Token"), .string("TTK")]), source: source)
+        let contractId = try XCTUnwrap(created.createdContractId)
+
+        let decimals = try await simulatedValue(of: "decimals", contractId: contractId, source: source)
+        XCTAssertEqual(decimals.u32, 8)
+        let name = try await simulatedValue(of: "name", contractId: contractId, source: source)
+        XCTAssertEqual(name.string, "Test Token")
+        let symbol = try await simulatedValue(of: "symbol", contractId: contractId, source: source)
+        XCTAssertEqual(symbol.string, "TTK")
+    }
+
+    func testExtendFootprintTtl() async throws {
+        let source = try await server.fundedKeyPair()
+        let upload = try await uploadNewCode(source: source)
+        let deployer = try SCAddressXDR(accountId: source.accountId)
+        let created = try await simulateAndSend(.forCreatingContract(wasmId: upload.wasmId, address: deployer), source: source)
+        let instanceKey = LedgerKeyXDR.contractData(LedgerKeyContractDataXDR(
+            contract: try SCAddressXDR(contractId: try XCTUnwrap(created.createdContractId)),
+            key: .ledgerKeyContractInstance,
+            durability: .persistent))
+        let keys = [upload.codeKey, instanceKey]
+        let before = try await lifetimes(of: keys, asOf: try XCTUnwrap(created.ledger))
+
+        // The network leaves an entry as it is that already lives longer than the target.
+        let ledgersToExpire = try XCTUnwrap(before.liveUntil.max()) - before.latestLedger + 10_000
+        let transaction = try await server.buildTransaction(ExtendFootprintTTLOperation(ledgersToExpire: UInt32(ledgersToExpire)), source: source)
+        transaction.setSorobanTransactionData(data: transactionData(readOnly: keys))
+        try transaction.apply(try await server.simulate(SimulateTransactionRequest(transaction: transaction)))
+        let extended = try await server.signAndSend(transaction, source: source)
+
+        // The new lifetime counts from the ledger that holds the transaction.
+        let ledger = try XCTUnwrap(extended.ledger)
+        let after = try await lifetimes(of: keys, asOf: ledger)
+        XCTAssertEqual(after.liveUntil, [ledger + ledgersToExpire, ledger + ledgersToExpire])
+    }
+
+    /// The shortest lifetime of a persistent entry is several days, so a test run has no archived
+    /// entry to restore.
+    func testRestoreFootprintOfALiveEntry() async throws {
+        let source = try await server.fundedKeyPair()
+        let upload = try await uploadNewCode(source: source)
+        let before = try await lifetimes(of: [upload.codeKey], asOf: upload.ledger)
+        XCTAssertGreaterThan(try XCTUnwrap(before.liveUntil.first), before.latestLedger)
+
+        let transaction = try await server.buildTransaction(RestoreFootprintOperation(), source: source)
+        transaction.setSorobanTransactionData(data: transactionData(readWrite: [upload.codeKey]))
+        let simulation = try await server.simulate(SimulateTransactionRequest(transaction: transaction))
+        // The simulation keeps only archived entries in the footprint.
+        let footprint = try XCTUnwrap(simulation.footprint).xdrFootprint
+        XCTAssertTrue(footprint.readOnly.isEmpty)
+        XCTAssertTrue(footprint.readWrite.isEmpty)
+        try transaction.apply(simulation)
+        let restored = try await server.signAndSend(transaction, source: source)
+
+        let after = try await lifetimes(of: [upload.codeKey], asOf: try XCTUnwrap(restored.ledger))
+        XCTAssertEqual(after.liveUntil, before.liveUntil)
+        let record = try await horizonOperation(of: restored, as: RestoreFootprintOperationResponse.self)
+        XCTAssertEqual(record.operationTypeString, "restore_footprint")
+    }
+
+    func testGetEvents() async throws {
+        let source = try await server.fundedKeyPair()
+        let contractId = try await server.deployContract("soroban_events_contract", source: source).contractId
+        let increment = try InvokeHostFunctionOperation.forInvokingContract(contractId: contractId, functionName: "increment")
+        let topics = [SCValXDR.symbol("COUNTER"), SCValXDR.symbol("increment")].compactMap(\.xdrEncoded)
+
+        let transaction = try await server.buildTransaction(increment, source: source)
+        let simulation = try await server.simulate(SimulateTransactionRequest(transaction: transaction))
+        let simulatedEvents = try XCTUnwrap(simulation.events)
+            .map { try DiagnosticEventXDR(fromBase64: $0).event }
+            .filter { $0.type == ContractEventType.contract.rawValue }
+        XCTAssertEqual(simulatedEvents.count, 1)
+        guard case .v0(let body)? = simulatedEvents.first?.body else {
+            return XCTFail("the simulation holds no contract event")
+        }
+        XCTAssertEqual(body.topics.map(\.xdrEncoded), topics)
+        XCTAssertEqual(body.data.u32, 1)
+
+        try transaction.apply(simulation)
+        let first = try await server.signAndSend(transaction, source: source)
+        let second = try await simulateAndSend(increment, source: source)
+
+        let startLedger = try XCTUnwrap(first.ledger)
+        // The end ledger is exclusive, so the range holds both events.
+        let endLedger = try XCTUnwrap(second.ledger) + 1
+        func filter(secondTopic: String) -> [EventFilter] {
+            return [EventFilter(type: "contract", contractIds: [contractId], topics: [TopicFilter(segmentMatchers: ["*", secondTopic])])]
+        }
+        let firstPage = try await server.getEvents(startLedger: startLedger, endLedger: endLedger,
+                                                   eventFilters: filter(secondTopic: topics[1]),
+                                                   paginationOptions: PaginationOptions(limit: 1)).get()
+        assertCounterEvent(in: firstPage, of: first, contractId: contractId, topics: topics, counter: 1)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(firstPage.oldestLedger), startLedger)
+        XCTAssertGreaterThanOrEqual(firstPage.latestLedger, endLedger - 1)
+        XCTAssertGreaterThan(try XCTUnwrap(firstPage.latestLedgerCloseTime.flatMap(Int.init)),
+                             try XCTUnwrap(firstPage.oldestLedgerCloseTime.flatMap(Int.init)))
+
+        // The network refuses a request that has both a cursor and a ledger.
+        let secondPage = try await server.getEvents(eventFilters: filter(secondTopic: topics[1]),
+                                                    paginationOptions: PaginationOptions(cursor: try XCTUnwrap(firstPage.cursor), limit: 1)).get()
+        assertCounterEvent(in: secondPage, of: second, contractId: contractId, topics: topics, counter: 2)
+
+        let otherTopic = try XCTUnwrap(SCValXDR.symbol("decrement").xdrEncoded)
+        let filtered = try await server.getEvents(startLedger: startLedger, endLedger: endLedger, eventFilters: filter(secondTopic: otherTopic)).get()
+        XCTAssertTrue(filtered.events.isEmpty)
+    }
+
+    // MARK: - Transactions
+
+    private func simulateAndSend(_ operation: InvokeHostFunctionOperation, source: KeyPair,
+                                 file: StaticString = #filePath, line: UInt = #line) async throws -> GetTransactionResponse {
+        let transaction = try await server.buildTransaction(operation, source: source)
+        try transaction.apply(try await server.simulate(SimulateTransactionRequest(transaction: transaction), file: file, line: line))
+        return try await server.signAndSend(transaction, source: source, file: file, line: line)
+    }
+
+    /// Uploads code the network does not have. The network limits how far a lifetime can grow, so
+    /// code that other runs share could already be at the limit.
+    private func uploadNewCode(source: KeyPair, file: StaticString = #filePath, line: UInt = #line) async throws
+        -> (wasmId: String, codeKey: LedgerKeyXDR, ledger: Int) {
+        let wasm = try newContractWasm("soroban_hello_world_contract")
+        let uploaded = try await simulateAndSend(.forUploadingContractWasm(contractCode: wasm), source: source, file: file, line: line)
+        let wasmId = try XCTUnwrap(uploaded.wasmId, file: file, line: line)
+        return (wasmId, .contractCode(try LedgerKeyContractCodeXDR(wasmId: wasmId)), try XCTUnwrap(uploaded.ledger, file: file, line: line))
+    }
+
+    /// What a contract function without arguments returns in a simulation.
+    private func simulatedValue(of functionName: String, contractId: String, source: KeyPair,
+                                file: StaticString = #filePath, line: UInt = #line) async throws -> SCValXDR {
+        let operation = try InvokeHostFunctionOperation.forInvokingContract(contractId: contractId, functionName: functionName)
+        let transaction = try await server.buildTransaction(operation, source: source)
+        let simulation = try await server.simulate(SimulateTransactionRequest(transaction: transaction), file: file, line: line)
+        return try XCTUnwrap(simulation.results?.first?.value, file: file, line: line)
+    }
+
+    /// Transaction data that names only the footprint. The simulation fills in resources and fee.
+    private func transactionData(readOnly: [LedgerKeyXDR] = [], readWrite: [LedgerKeyXDR] = []) -> SorobanTransactionDataXDR {
+        let footprint = LedgerFootprintXDR(readOnly: readOnly, readWrite: readWrite)
+        return SorobanTransactionDataXDR(resources: SorobanResourcesXDR(footprint: footprint, instructions: 0, diskReadBytes: 0, writeBytes: 0))
+    }
+
+    // MARK: - Reads
+
+    /// The last ledgers of the given entries, and the ledger of the answer.
+    private func lifetimes(of keys: [LedgerKeyXDR], asOf ledger: Int) async throws -> (liveUntil: [Int], latestLedger: Int) {
+        let response = try await server.ledgerEntries(keys.compactMap(\.xdrEncoded), asOf: ledger)
+        XCTAssertEqual(response.entries.count, keys.count)
+        return (try response.entries.map { try XCTUnwrap($0.liveUntilLedgerSeq) }, response.latestLedger)
+    }
+
+    /// Checks the code entry and the instance entry of a contract that was not called yet.
+    private func assertLedgerEntries(of contractId: String, wasm: Data, footprint: Footprint, uploadLedger: Int, creationLedger: Int) async throws {
+        let codeKey = try XCTUnwrap(footprint.contractCodeLedgerKey)
+        let instanceKey = try XCTUnwrap(footprint.contractDataLedgerKey)
+        let entries = try await server.ledgerEntries([codeKey, instanceKey], asOf: creationLedger).entries
+        XCTAssertEqual(entries.map(\.key), [codeKey, instanceKey])
+        let code = try XCTUnwrap(entries.first)
+        XCTAssertEqual(code.lastModifiedLedgerSeq, uploadLedger)
+        XCTAssertEqual(code.valueXdr?.contractCode?.code, wasm)
+
+        let instance = try XCTUnwrap(entries.last)
+        XCTAssertEqual(instance.lastModifiedLedgerSeq, creationLedger)
+        // The extension of a ledger entry that is not sponsored is the union arm 0 without a value.
+        XCTAssertEqual(instance.ext, "AAAAAA==")
+        guard case .contractData(let decodedKey)? = instance.ledgerKeyXdr else {
+            return XCTFail("the key of the instance is no contract data key")
+        }
+        XCTAssertEqual(try decodedKey.contract.toStrKey(), contractId)
+        XCTAssertEqual(instance.ledgerKeyXdr?.xdrEncoded, instanceKey)
+        guard case .wasm(let wasmHash)? = instance.valueXdr?.contractData?.val.contractInstance?.executable else {
+            return XCTFail("the instance does not run wasm code")
+        }
+        XCTAssertEqual(wasmHash.wrapped, wasm.sha256Hash)
+
+        let contractData = try await server.getContractData(contractId: contractId, key: .ledgerKeyContractInstance, durability: .persistent).get()
+        XCTAssertEqual(contractData.key, instance.key)
+        XCTAssertEqual(contractData.xdr, instance.xdr)
+        XCTAssertEqual(contractData.lastModifiedLedgerSeq, instance.lastModifiedLedgerSeq)
+        XCTAssertEqual(contractData.liveUntilLedgerSeq, instance.liveUntilLedgerSeq)
+        XCTAssertEqual(contractData.ext, instance.ext)
+    }
+
+    /// Finds a transaction in the pages of `getTransactions` that start at its ledger. A page holds
+    /// at most 200 transactions, and a ledger can hold more.
+    private func transactionInfo(of response: GetTransactionResponse) async throws -> TransactionInfo {
+        let ledger = try XCTUnwrap(response.ledger)
+        let pageSize = 200
+        var page = try await server.getTransactions(startLedger: ledger, paginationOptions: PaginationOptions(limit: pageSize)).get()
+        var cursors: Set<String> = []
+        while true {
+            if let transaction = page.transactions.first(where: { $0.txHash == response.txHash }) {
+                return transaction
             }
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func getFeeStats() async {
-        let response = await sorobanServer.getFeeStats()
-        switch response {
-        case .success(let details):
-            XCTAssert(details.latestLedger > 0)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func getVersionInfo() async {
-        let response = await sorobanServer.getVersionInfo()
-        switch response {
-        case .success(let details):
-            XCTAssert(details.protocolVersion > 20)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func getTransactions() async {
-        var latestLedger:Int? = nil
-        let latestLedgerResponseEnum = await sorobanServer.getLatestLedger()
-        switch latestLedgerResponseEnum {
-        case .success(let latestLedgerResponse):
-            latestLedger = Int(latestLedgerResponse.sequence)
-            // New fields added in RPC v25.0.0
-            XCTAssertNotNil(latestLedgerResponse.closeTime)
-            XCTAssertFalse(latestLedgerResponse.closeTime!.isEmpty)
-            XCTAssertNotNil(latestLedgerResponse.headerXdr)
-            XCTAssertFalse(latestLedgerResponse.headerXdr!.isEmpty)
-            XCTAssertNotNil(latestLedgerResponse.metadataXdr)
-            XCTAssertFalse(latestLedgerResponse.metadataXdr!.isEmpty)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        XCTAssertNotNil(latestLedger)
-        
-        var cursor:String? = nil
-        var transactionsResponseEnum = await sorobanServer.getTransactions(startLedger: latestLedger! - 20, paginationOptions: PaginationOptions(limit:2))
-        switch transactionsResponseEnum {
-        case .success(let transactionsResponse):
-            XCTAssert(transactionsResponse.transactions.count == 2)
-            XCTAssertNotNil(transactionsResponse.cursor)
-            cursor = transactionsResponse.cursor
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        XCTAssertNotNil(cursor)
-        
-        transactionsResponseEnum = await sorobanServer.getTransactions(paginationOptions: PaginationOptions(cursor: cursor!, limit:2))
-        switch transactionsResponseEnum {
-        case .success(let transactionsResponse):
-            //XCTAssert(transactionsResponse.transactions.count == 2)
-            XCTAssertNotNil(transactionsResponse.cursor)
-            cursor = transactionsResponse.cursor
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func restoreAndExtendFootprint() async {
-        // see: https://developers.stellar.org/docs/learn/smart-contract-internals/state-archival
-        // test restore
-        await restoreContractCodeFootprint(fileName: "soroban_hello_world_contract")
-        // test bump contract code footprint
-        await extendContractCodeFootprintTTL(wasmId: self.wasmId!, ledgersToExpire: 10000)
-    }
-    
-    func restoreContractCodeFootprint(fileName:String) async {
-        await refreshSubmitterAccount()
-        guard let path = Bundle.module.path(forResource: fileName, ofType: "wasm") else {
-            // File not found
-            XCTFail()
-            return
-        }
-        let contractCode = FileManager.default.contents(atPath: path)
-        let uploadOperation = try! InvokeHostFunctionOperation.forUploadingContractWasm(contractCode: contractCode!)
-        
-        var transaction = try! Transaction(sourceAccount: submitterAccount!,
-                                           operations: [uploadOperation], memo: Memo.none)
-        
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        var simulateTxRequest = SimulateTransactionRequest(transaction: transaction);
-        var simulateTxResonseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResonseEnum {
-        case .success(let response):
-            simulateTxResponse = response
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        XCTAssertNotNil(simulateTxResponse)
-        XCTAssertNotNil(simulateTxResponse!.transactionData)
-        XCTAssertNotNil(simulateTxResponse!.minResourceFee)
-        
-        // restore only if necessary
-        if (simulateTxResponse?.restorePreamble == nil) {
-            //return
-        }
-        
-        let restoreFootprintOperation = RestoreFootprintOperation()
-        
-        // every time we build a transaction with the source account it increments the sequence number
-        // so we decrement it now so we do not have to reload it
-        self.submitterAccount!.decrementSequenceNumber()
-        transaction = try! Transaction(sourceAccount: self.submitterAccount!,
-                                           operations: [restoreFootprintOperation], memo: Memo.none)
-        
-        var transactionData = simulateTxResponse!.transactionData!
-        transaction.setSorobanTransactionData(data: transactionData)
-        transaction.addResourceFee(resourceFee: simulateTxResponse!.minResourceFee!)
-        
-        // simulate first to obtain the transaction data + resource fee
-        simulateTxRequest = SimulateTransactionRequest(transaction: transaction);
-        simulateTxResonseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResonseEnum {
-        case .success(let response):
-            simulateTxResponse = response
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        XCTAssertNotNil(simulateTxResponse)
-        XCTAssertNotNil(simulateTxResponse!.transactionData)
-        XCTAssertNotNil(simulateTxResponse!.minResourceFee)
-        
-        transactionData = simulateTxResponse!.transactionData!
-        transaction.setSorobanTransactionData(data: transactionData)
-        transaction.addResourceFee(resourceFee: simulateTxResponse!.minResourceFee!)
-        
-        try! transaction.sign(keyPair: self.submitterKeyPair, network: self.network)
-        
-        // check encoding and decoding
-        let enveloperXdr = try! transaction.encodedEnvelope();
-        XCTAssertEqual(enveloperXdr, try! Transaction(envelopeXdr: enveloperXdr).encodedEnvelope())
-        
-        var restoreTransactionId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssert(SendTransactionResponse.STATUS_ERROR != response.status)
-            restoreTransactionId = response.transactionId
-            XCTAssertNotNil(restoreTransactionId) // we need this to check success status later
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        await checkTransactionStatusSuccess(transactionId: restoreTransactionId!, delaySec: 10.0)
-        await getTransactionDetails(transactionHash: restoreTransactionId!, type:"restore_footprint", delaySec: 10.0)
-    }
-    
-    func uploadContractWasm(name:String) async {
-
-        await refreshSubmitterAccount()
-
-        guard let path = Bundle.module.path(forResource: name, ofType: "wasm") else {
-            // File not found
-            XCTFail()
-            return
-        }
-        let contractCode = FileManager.default.contents(atPath: path)
-        self.wasmContractCode = contractCode
-        let installOperation = try! InvokeHostFunctionOperation.forUploadingContractWasm(contractCode: contractCode!)
-        
-        let transaction = try! Transaction(sourceAccount: submitterAccount!,
-                                           operations: [installOperation], memo: Memo.none)
-        
-        let simulateTxRequest = SimulateTransactionRequest(transaction: transaction)
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        let simulateTxResponseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResponseEnum {
-        case .success(let simulateResponse):
-            simulateTxResponse = simulateResponse
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        XCTAssertNotNil(simulateTxResponse)
-        let simulateResponse = simulateTxResponse!
-
-        XCTAssertNotNil(simulateResponse.results)
-        XCTAssert(simulateResponse.results!.count > 0)
-        XCTAssertNotNil(simulateResponse.footprint)
-        XCTAssertNotNil(simulateResponse.transactionData)
-        XCTAssertNotNil(simulateResponse.minResourceFee)
-        
-        if (simulateResponse.restorePreamble != nil) {
-            // restore first if needed
-            await restoreContractCodeFootprint(fileName: name)
-            await uploadContractWasm(name: name)
-            return
-        }
-        
-        transaction.setSorobanTransactionData(data: simulateResponse.transactionData!)
-        transaction.addResourceFee(resourceFee: simulateResponse.minResourceFee!)
-        
-        try! transaction.sign(keyPair: self.submitterKeyPair, network: self.network)
-        
-        // check encoding and decoding
-        let enveloperXdr = try! transaction.encodedEnvelope();
-        XCTAssertEqual(enveloperXdr, try! Transaction(envelopeXdr: enveloperXdr).encodedEnvelope())
-        
-        var uploadTransactionId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssert(SendTransactionResponse.STATUS_ERROR != response.status)
-            uploadTransactionId = response.transactionId
-            XCTAssertNotNil(uploadTransactionId) //we need it to check success later
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(10 * Double(NSEC_PER_SEC)))
-        let txResultEnum = await sorobanServer.getTransaction(transactionHash: uploadTransactionId!)
-        switch txResultEnum {
-        case .success(let statusResponse):
-            XCTAssertEqual(GetTransactionResponse.STATUS_SUCCESS, statusResponse.status)
-            self.wasmId = statusResponse.wasmId
-            XCTAssertNotNil(self.wasmId)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        await getTransactionDetails(transactionHash: uploadTransactionId!, type:"HostFunctionTypeHostFunctionTypeUploadContractWasm", delaySec: 10.0)
-    }
-    
-    func checkTransactionStatusSuccess(transactionId: String, delaySec:Double) async {
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(delaySec * Double(NSEC_PER_SEC)))
-        let txResultEnum = await sorobanServer.getTransaction(transactionHash: transactionId)
-        switch txResultEnum {
-        case .success(let statusResponse):
-            XCTAssertEqual(GetTransactionResponse.STATUS_SUCCESS, statusResponse.status)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func extendContractCodeFootprintTTL(wasmId: String, ledgersToExpire: UInt32) async {
-        await refreshSubmitterAccount()
-        let extendOperation = ExtendFootprintTTLOperation(ledgersToExpire: ledgersToExpire)
-        
-        let transaction = try! Transaction(sourceAccount: submitterAccount!,
-                                           operations: [extendOperation], memo: Memo.none)
-        
-        
-        let ledgerKeyContractCode = try! LedgerKeyContractCodeXDR(wasmId:wasmId)
-        let codeKey = LedgerKeyXDR.contractCode(ledgerKeyContractCode)
-        let footprint = LedgerFootprintXDR(readOnly: [codeKey], readWrite: [])
-        let ressources = SorobanResourcesXDR(footprint: footprint, instructions: 0, diskReadBytes: 0, writeBytes: 0)
-        let transactionData = SorobanTransactionDataXDR(resources: ressources)
-        
-        transaction.setSorobanTransactionData(data: transactionData)
-        
-        // simulate first to obtain the transaction data + resource fee
-        let simulateTxRequest = SimulateTransactionRequest(transaction: transaction)
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        let simulateTxResponseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResponseEnum {
-        case .success(let simulateResponse):
-            simulateTxResponse = simulateResponse
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        XCTAssertNotNil(simulateTxResponse)
-        XCTAssertNotNil(simulateTxResponse!.transactionData)
-        XCTAssertNotNil(simulateTxResponse!.minResourceFee)
-        
-        transaction.setSorobanTransactionData(data: simulateTxResponse!.transactionData!)
-        transaction.addResourceFee(resourceFee: simulateTxResponse!.minResourceFee!)
-       
-        
-        try! transaction.sign(keyPair: self.submitterKeyPair, network: self.network)
-        
-        // check encoding and decoding
-        let enveloperXdr = try! transaction.encodedEnvelope();
-        XCTAssertEqual(enveloperXdr, try! Transaction(envelopeXdr: enveloperXdr).encodedEnvelope())
-        
-        var bumpTransactionId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssert(SendTransactionResponse.STATUS_ERROR != response.status)
-            bumpTransactionId = response.transactionId
-            XCTAssertNotNil(bumpTransactionId) // we need this to check success status later
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        await checkTransactionStatusSuccess(transactionId: bumpTransactionId!, delaySec: 10.0)
-        // this is currently not testable because horizon returns status 500
-        // await getTransactionDetails(transactionHash: bumpTransactionId!, type:"bump_footprint_expiration", delaySec: 10.0)
-    }
-    
-    func getTransactionDetails(transactionHash:String, type:String, delaySec:Double) async {
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(delaySec * Double(NSEC_PER_SEC)))
-
-        let txDetailsResponseEnum = await sdk.transactions.getTransactionDetails(transactionHash: transactionHash)
-        switch txDetailsResponseEnum {
-        case .success(let details):
-            XCTAssert(details.operationCount == 1)
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getTransactionDetails", horizonRequestError: error)
-            XCTFail()
-        }
-        
-        let opDetailsResponseEnum = await sdk.operations.getOperations(forTransaction: transactionHash, includeFailed:true)
-        switch opDetailsResponseEnum {
-        case .success(let response):
-            XCTAssert(response.records.count > 0)
-            if let op = response.records.first! as? InvokeHostFunctionOperationResponse {
-                XCTAssertEqual(op.function, type)
-            } else if let op = response.records.first! as? RestoreFootprintOperationResponse {
-                XCTAssertEqual(op.operationTypeString, type)
-            } else if let op = response.records.first! as? ExtendFootprintTTLOperationResponse {
-                XCTAssertEqual(op.operationTypeString, type)
-            } else {
-                XCTFail()
+            let cursor = try XCTUnwrap(page.cursor)
+            // A page whose last transaction is in a later ledger holds the end of this ledger.
+            guard page.transactions.last?.ledger == ledger, cursors.insert(cursor).inserted else {
+                throw SorobanTestError.transaction(message: "getTransactions does not list the transaction in ledger \(ledger)")
             }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getTransactionDetails", horizonRequestError: error)
-            XCTFail()
+            page = try await server.getTransactions(paginationOptions: PaginationOptions(cursor: cursor, limit: pageSize)).get()
         }
     }
 
-    func getTransactionStatusError() async {
-        let txResponseEnum = await sorobanServer.getTransaction(transactionHash: "8a6ec76ec8e41b839e7e2df2a5478d5fbf96e5cb0553c86ba1baef6ac1feaa94")
-        switch txResponseEnum {
-        case .success(let response):
-            XCTAssertEqual(GetTransactionResponse.STATUS_NOT_FOUND, response.status)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
+    /// The only operation of a transaction as Horizon shows it, after a check of the envelope that
+    /// Horizon holds.
+    private func horizonOperation<Record: OperationResponse>(of response: GetTransactionResponse, as type: Record.Type) async throws -> Record {
+        let hash = try XCTUnwrap(response.txHash)
+        let transaction = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: hash).get()
         }
-    }
-    
-    func createContract() async {
-        await refreshSubmitterAccount()
-        let createOperation = try! InvokeHostFunctionOperation.forCreatingContract(wasmId: self.wasmId!, address: SCAddressXDR(accountId: submitterAccount!.accountId))
-        
-        let transaction = try! Transaction(sourceAccount: submitterAccount!,
-                                           operations: [createOperation], memo: Memo.none)
-        
-        let simulateTxRequest = SimulateTransactionRequest(transaction: transaction)
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        let simulateTxResponseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResponseEnum {
-        case .success(let simulateResponse):
-            simulateTxResponse = simulateResponse
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        XCTAssertNotNil(simulateTxResponse)
-        let simulateResponse = simulateTxResponse!
-
-        XCTAssertNotNil(simulateResponse.results)
-        XCTAssert(simulateResponse.results!.count > 0)
-        XCTAssertNotNil(simulateResponse.footprint)
-        self.createContractFootprint = simulateResponse.footprint
-        XCTAssertNotNil(simulateResponse.transactionData)
-        XCTAssertNotNil(simulateResponse.minResourceFee)
-        
-        transaction.setSorobanTransactionData(data: simulateResponse.transactionData!)
-        transaction.addResourceFee(resourceFee: simulateResponse.minResourceFee!)
-        transaction.setSorobanAuth(auth: simulateResponse.sorobanAuth)
-        try! transaction.sign(keyPair: self.submitterKeyPair, network: self.network)
-        
-        // check encoding and decoding
-        let enveloperXdr = try! transaction.encodedEnvelope();
-        XCTAssertEqual(enveloperXdr, try! Transaction(envelopeXdr: enveloperXdr).encodedEnvelope())
-        
-        var createTransactionId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssertNotEqual(SendTransactionResponse.STATUS_ERROR, response.status)
-            createTransactionId = response.transactionId
-            XCTAssertNotNil(createTransactionId) // we need this to check success status later
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(10 * Double(NSEC_PER_SEC)))
-        let txResultEnum = await sorobanServer.getTransaction(transactionHash: createTransactionId!)
-        switch txResultEnum {
-        case .success(let statusResponse):
-            XCTAssertEqual(GetTransactionResponse.STATUS_SUCCESS, statusResponse.status)
-            self.contractId = statusResponse.createdContractId
-            XCTAssertNotNil(self.contractId)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        await getTransactionDetails(transactionHash: createTransactionId!, type:"HostFunctionTypeHostFunctionTypeCreateContract", delaySec: 10.0)
-        
+        XCTAssertEqual(transaction.operationCount, 1)
+        XCTAssertEqual(transaction.transactionEnvelope.xdrEncoded, response.envelopeXdr)
+        let operations = try await sdk.operations.getOperations(forTransaction: hash).get()
+        XCTAssertEqual(operations.records.count, 1)
+        return try XCTUnwrap(operations.records.first as? Record)
     }
 
-    
-    func getLedgerEntries() async {
-        let contractCodeKey = createContractFootprint?.contractCodeLedgerKey
-        let contractDataKey = createContractFootprint?.contractDataLedgerKey
-        var ledgerEntriesResponseEnum = await sorobanServer.getLedgerEntries(base64EncodedKeys:[contractCodeKey!])
-        switch ledgerEntriesResponseEnum {
-        case .success(let response):
-            XCTAssert(Int(exactly: response.latestLedger)! > 0)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        ledgerEntriesResponseEnum = await sorobanServer.getLedgerEntries(base64EncodedKeys:[contractDataKey!])
-        switch ledgerEntriesResponseEnum {
-        case .success(let ledgerResponse):
-            XCTAssert(Int(exactly:ledgerResponse.latestLedger)! > 0)
-            XCTAssertNotNil(ledgerResponse.entries.first?.valueXdr)
-            XCTAssertEqual(ledgerResponse.entries.first?.ext, "AAAAAA==")
-            let ledgerKey = ledgerResponse.entries.first?.ledgerKeyXdr
-            XCTAssertEqual(ledgerKey?.xdrEncoded, contractDataKey)
-            guard case .contractData? = ledgerKey else {
-                XCTFail("expected a contract data ledger key, got \(String(describing: ledgerKey))")
-                return
-            }
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func loadContractCodeByWasmId() async {
-        let responseEnum = await sorobanServer.getContractCodeForWasmId(wasmId: self.wasmId!)
-        switch responseEnum {
-        case .success(let response):
-            XCTAssertEqual(self.wasmContractCode, response.code)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func loadContractInfoByWasmId() async {
-        let responseEnum = await sorobanServer.getContractInfoForWasmId(wasmId: self.wasmId!)
-        switch responseEnum {
-        case .success(let response):
-            XCTAssertTrue(response.specEntries.count > 0)
-            XCTAssertTrue(response.metaEntries.count > 0)
-        case .rpcFailure(let error):
-            self.printError(error: error)
-            XCTFail()
-        case .parsingFailure (let error):
-            self.printParserError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func loadContractCodeByContractId() async {
-        let responseEnum = await sorobanServer.getContractCodeForContractId(contractId: self.contractId!)
-        switch responseEnum {
-        case .success(let response):
-            XCTAssertEqual(self.wasmContractCode, response.code)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func loadContractInfoByContractId() async {
-        let responseEnum = await sorobanServer.getContractInfoForContractId(contractId: self.contractId!)
-        switch responseEnum {
-        case .success(let response):
-            XCTAssertTrue(response.specEntries.count > 0)
-            XCTAssertTrue(response.metaEntries.count > 0)
-        case .rpcFailure(let error):
-            self.printError(error: error)
-            XCTFail()
-        case .parsingFailure (let error):
-            self.printParserError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func invokeContract() async {
-        await refreshSubmitterAccount()
-        
-        let functionName = "hello"
-        let arg = SCValXDR.symbol("friend")
-        let invokeOperation = try! InvokeHostFunctionOperation.forInvokingContract(contractId: self.contractId!, functionName: functionName, functionArguments: [arg])
-        
-        let transaction = try! Transaction(sourceAccount: submitterAccount!,
-                                           operations: [invokeOperation], memo: Memo.none)
-        
-        let simulateTxRequest = SimulateTransactionRequest(transaction: transaction)
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        let simulateTxResponseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResponseEnum {
-        case .success(let response):
-            simulateTxResponse = response
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        let simulateResponse = simulateTxResponse!
-        XCTAssertNotNil(simulateResponse.results)
-        XCTAssert(simulateResponse.results!.count > 0)
-        XCTAssertNotNil(simulateResponse.footprint)
-        XCTAssertNotNil(simulateResponse.transactionData)
-        XCTAssertNotNil(simulateResponse.minResourceFee)
-        
-        transaction.setSorobanTransactionData(data: simulateResponse.transactionData!)
-        transaction.addResourceFee(resourceFee: simulateResponse.minResourceFee!)
-        try! transaction.sign(keyPair: self.submitterKeyPair, network: self.network)
-        
-        // check encoding and decoding
-        let enveloperXdr = try! transaction.encodedEnvelope();
-        XCTAssertEqual(enveloperXdr, try! Transaction(envelopeXdr: enveloperXdr).encodedEnvelope())
-        
-        var invokeTransactionId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssertNotEqual(SendTransactionResponse.STATUS_ERROR, response.status)
-            invokeTransactionId = response.transactionId
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(10 * Double(NSEC_PER_SEC)))
-        let statusResponseEnum = await sorobanServer.getTransaction(transactionHash: invokeTransactionId!)
-        switch statusResponseEnum {
-        case .success(let statusResponse):
-            XCTAssertEqual(GetTransactionResponse.STATUS_SUCCESS, statusResponse.status)
-            if let vec = statusResponse.resultValue?.vec, vec.count > 1 {
-                print("[" + vec[0].symbol! + "," + vec[1].symbol! + "]")
-            }
-            if let vec = statusResponse.resultValue?.vec {
-                for val in vec {
-                    if let sym = val.symbol {
-                        print(sym)
-                    } else {
-                        XCTFail()
-                    }
-                }
-            } else {
-                XCTFail()
-            }
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        await getTransactionDetails(transactionHash: invokeTransactionId!, type:"HostFunctionTypeHostFunctionTypeInvokeContract", delaySec: 10.0)
-    }
-
-    func getContractData() async {
-        let responseEnum = await sorobanServer.getContractData(contractId: self.contractId!, key: SCValXDR.ledgerKeyContractInstance,
-                                                               durability: ContractDataDurability.persistent)
-        switch responseEnum {
-        case .success(let response):
-            XCTAssert(response.lastModifiedLedgerSeq > 0)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func deploySACWithAsset() async {
-        await refreshSubmitterAccount()
-        
-        let accountId = accountBKeyPair.accountId
-        var accountResponse:AccountResponse? = nil
-        let accDetailsResEnum = await sdk.accounts.getAccountDetails(accountId: accountId)
-        switch accDetailsResEnum {
-        case .success(let response):
-            accountResponse = response
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"deploySACWithAsset()", horizonRequestError: error)
-            XCTFail("could not load account B details")
-        }
-        
-        let deployOperation = try! InvokeHostFunctionOperation.forDeploySACWithAsset(asset: self.asset!)
-        
-        let transaction = try! Transaction(sourceAccount: accountResponse!,
-                                           operations: [deployOperation], memo: Memo.none)
-        
-        let simulateTxRequest = SimulateTransactionRequest(transaction: transaction)
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        let simulateTxResponseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResponseEnum {
-        case .success(let response):
-            simulateTxResponse = response
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        let simulateResponse = simulateTxResponse!
-        XCTAssertNotNil(simulateResponse.results)
-        XCTAssert(simulateResponse.results!.count > 0)
-        XCTAssertNotNil(simulateResponse.footprint)
-        XCTAssertNotNil(simulateResponse.transactionData)
-        XCTAssertNotNil(simulateResponse.minResourceFee)
-        
-        transaction.setSorobanTransactionData(data: simulateResponse.transactionData!)
-        transaction.addResourceFee(resourceFee: simulateResponse.minResourceFee!)
-        try! transaction.sign(keyPair: self.accountBKeyPair, network: self.network)
-        
-        let deployWithAssetFootprint = simulateResponse.footprint
-        
-        // check encoding and decoding
-        let enveloperXdr = try! transaction.encodedEnvelope();
-        XCTAssertEqual(enveloperXdr, try! Transaction(envelopeXdr: enveloperXdr).encodedEnvelope())
-        
-        var deployWithAssetTransactionId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssertNotEqual(SendTransactionResponse.STATUS_ERROR, response.status)
-            deployWithAssetTransactionId = response.transactionId
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(10 * Double(NSEC_PER_SEC)))
-        let statusResponseEnum = await sorobanServer.getTransaction(transactionHash: deployWithAssetTransactionId!)
-        switch statusResponseEnum {
-        case .success(let statusResponse):
-            XCTAssertEqual(GetTransactionResponse.STATUS_SUCCESS, statusResponse.status)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        await getTransactionDetails(transactionHash: deployWithAssetTransactionId!,
-                                    type:"HostFunctionTypeHostFunctionTypeCreateContract",
-                                    delaySec: 10.0)
-        
-        
-        // get ledger entries
-        let contractDataKey = deployWithAssetFootprint!.contractDataLedgerKey
-        let responseEnum = await sorobanServer.getLedgerEntries(base64EncodedKeys:[contractDataKey!])
-        switch responseEnum {
-        case .success(let response):
-            XCTAssert(Int(exactly: response.latestLedger)! > 0)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func printError(error:SorobanRpcRequestError) {
-        switch error {
-        case .requestFailed(let message):
-            print(message)
-        case .errorResponse(let err):
-            print(err)
-        case .parsingResponseFailed(let message, _):
-            print(message)
-        }
-    }
-    
-    func printParserError(error:SorobanContractParserError) {
-        switch error {
-        case .invalidByteCode:
-            print("Parsing faild: invalid byte code")
-        case .environmentMetaNotFound:
-            print("Parsing faild: env meta not found ")
-        case .specEntriesNotFound:
-            print("Parsing faild: spec entries not found ")
-        case .malformedModule(let offset, let message):
-            print("Parsing failed: malformed module at offset \(offset): \(message)")
-        case .invalidSectionEntry(let section, let offset, let message):
-            print("Parsing failed: invalid \(section) entry at offset \(offset): \(message)")
-        }
-    }
-    
-    func contractIdEncoding() {
-        let contractIdA = "86efd9a9d6fbf70297294772c9676127e16a23c2141cab3e29be836bb537a9b9";
-        let strEncodedA = "CCDO7WNJ2357OAUXFFDXFSLHMET6C2RDYIKBZKZ6FG7IG25VG6U3SLHT";
-        let strEncodedB = try! contractIdA.encodeContractIdHex();
-        XCTAssertEqual(strEncodedA, strEncodedB)
-        
-        let contractIdB = try! strEncodedB.decodeContractIdToHex();
-        XCTAssertEqual(contractIdA, contractIdB)
+    private func assertCounterEvent(in page: GetEventsResponse, of invocation: GetTransactionResponse,
+                                    contractId: String, topics: [String], counter: UInt32) {
+        XCTAssertEqual(page.events.count, 1)
+        let event = page.events.first
+        XCTAssertEqual(event?.txHash, invocation.txHash)
+        XCTAssertEqual(event?.ledger, invocation.ledger)
+        XCTAssertEqual(event?.type, "contract")
+        XCTAssertEqual(event?.contractId, contractId)
+        XCTAssertEqual(event?.topic, topics)
+        XCTAssertEqual(event?.value, SCValXDR.u32(counter).xdrEncoded)
     }
 }

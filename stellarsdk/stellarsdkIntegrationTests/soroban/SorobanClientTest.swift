@@ -2,544 +2,313 @@
 //  SorobanClientTest.swift
 //  stellarsdk
 //
-//  Created by Christian Rogobete on 12.05.25.
+//  Created by Christian Rogobete.
 //  Copyright © 2025 Soneso. All rights reserved.
 //
 
 import XCTest
 import stellarsdk
 
-final class SorobanClientTest: XCTestCase {
-    static let testOn = "testnet" // "futurenet"
-    let testnetServerUrl = testOn == "testnet" ? "https://soroban-testnet.stellar.org" : "https://rpc-futurenet.stellar.org"
-    let network = testOn == "testnet" ? Network.testnet : Network.futurenet
-    let helloContractFileName = "soroban_hello_world_contract"
-    let authContractFileName = "soroban_auth_contract"
-    let swapContractFilename = "soroban_atomic_swap_contract"
-    let tokenContractFilename = "soroban_token_contract"
-    var sourceAccountKeyPair:KeyPair!
+private let server = SorobanServer(endpoint: testnetRpcUrl)
 
-    
-    override func setUp() async throws {
-        sourceAccountKeyPair = try KeyPair.generateRandomKeyPair()
-        print("Signer seed: \(String(describing: sourceAccountKeyPair.secretSeed))")
-        let testAccountId = sourceAccountKeyPair.accountId
-        try await fundTestAccountAndAwaitVisibility(accountId: testAccountId,
-                                                    rpc: SorobanServer(endpoint: testnetServerUrl),
-                                                    useFuturenet: network.passphrase != Network.testnet.passphrase)
+/// Installs, deploys and calls contracts with `SorobanClient` and `AssembledTransaction`.
+class SorobanClientTest: XCTestCase {
+
+    /// The hello contract has no state, so the tests that only call it share one instance.
+    private static let helloContract = server.sharedContract("soroban_hello_world_contract")
+
+    func testInstallAndDeploy() async throws {
+        let source = try await server.fundedKeyPair()
+        let start = try await server.latestAccountState(of: source)
+        let wasm = try newContractWasm("soroban_hello_world_contract")
+        let wasmHash = wasm.sha256Hash.base16EncodedString()
+        let installRequest = InstallRequest(rpcUrl: testnetRpcUrl, network: .testnet, sourceAccountKeyPair: source,
+                                            wasmBytes: wasm, enableServerLogging: false)
+
+        let installedHash = try await SorobanClient.install(installRequest: installRequest)
+        XCTAssertEqual(installedHash, wasmHash)
+        let installed = try await server.awaitTransaction(of: source, after: start)
+        XCTAssertEqual(installed.sequenceNumber - start.sequenceNumber, 1)
+
+        let knownHash = try await SorobanClient.install(installRequest: installRequest)
+        XCTAssertEqual(knownHash, wasmHash)
+        let countAfterKnownCode = try await transactionCount(of: source, since: start)
+        XCTAssertEqual(countAfterKnownCode, 1)
+
+        let forcedHash = try await SorobanClient.install(installRequest: installRequest, force: true)
+        XCTAssertEqual(forcedHash, wasmHash)
+        let forced = try await server.awaitTransaction(of: source, after: installed)
+        XCTAssertEqual(forced.sequenceNumber - start.sequenceNumber, 2)
+
+        let salt = randomBytes32()
+        let client = try await SorobanClient.deploy(deployRequest: DeployRequest(
+            rpcUrl: testnetRpcUrl, network: .testnet, sourceAccountKeyPair: source,
+            wasmHash: wasmHash, salt: WrappedData32(salt), enableServerLogging: false))
+        let deployer = try SCAddressXDR(accountId: source.accountId)
+        XCTAssertEqual(client.contractId, try ContractIdUtils.deriveContractId(deployer: deployer, salt: salt, network: .testnet))
+        let deployed = try await server.awaitTransaction(of: source, after: forced)
+        XCTAssertEqual(deployed.sequenceNumber - start.sequenceNumber, 3)
     }
 
-    func testContracts() async throws {
-        try await helloContractTest()
-        try await authContractTest()
-        try await atomicSwapTest()
-        
-        // Test with generated bindings
-        try await helloContractBindingTest()
-        try await authContractBindingTest()
-        try await atomicSwapBindingTest()
-    }
-    
-    func helloContractTest() async throws {
-        let helloContractWasmHash = try await installContract(fileName: helloContractFileName)
-        print("Installed hello contract wasm hash: \(helloContractWasmHash)")
-        
-        let client = try await deployContract(wasmHash: helloContractWasmHash)
-        print("Deployed hello contract contract id: \(client.contractId)")
-        
-        let methodNames = client.methodNames
-        XCTAssertEqual(1, methodNames.count)
-        XCTAssertEqual("hello", methodNames.first)
-        
-        let result = try await client.invokeMethod(name: "hello", args: [SCValXDR.symbol("John")])
-        guard let vec = result.vec else {
-            XCTFail("Hello contract invocation result is not a vector")
-            return
-        }
-        
-        XCTAssertEqual(2, vec.count)
-        guard let firstSym = vec[0].symbol, let secondSym = vec[1].symbol else {
-            XCTFail("Hello contract invocation result has unexpected values")
-            return
-        }
-        XCTAssertEqual("Hello, John", "\(firstSym), \(secondSym)")
-        
-        // contract spec test
+    func testInvokeWithContractSpec() async throws {
+        let hello = try await Self.helloContract.value
+        let client = try await SorobanClient.forClientOptions(options: testnetClientOptions(contractId: hello.contractId, source: hello.deployer))
+        XCTAssertEqual(client.methodNames, ["hello"])
+
         let spec = client.getContractSpec()
+        XCTAssertEqual(spec.funcs().map(\.name), ["hello"])
+        let function = try XCTUnwrap(spec.getFunc(name: "hello"))
+        XCTAssertEqual(function.name, "hello")
+        XCTAssertEqual(function.inputs.map(\.name), ["to"])
+
+        let greetingForJohn = try await client.invokeMethod(name: "hello", args: [.symbol("John")])
+        XCTAssertEqual(greetingForJohn.vec?.map(\.symbol), ["Hello", "John"])
+
         let args = try spec.funcArgsToXdrSCValues(name: "hello", args: ["to": "Maria"])
-        XCTAssertEqual(1, args.count)
-        let specResult = try await client.invokeMethod(name: "hello", args: args)
-        guard let specVec = specResult.vec else {
-            XCTFail("Hello contract spec invocation result is not a vector")
-            return
-        }
-        
-        XCTAssertEqual(2, specVec.count)
-        guard let firstSpecSym = specVec[0].symbol, let secondSpecSym = specVec[1].symbol else {
-            XCTFail("Hello contract spec invocation result has unexpected values")
-            return
-        }
-        XCTAssertEqual("Hello, Maria", "\(firstSpecSym), \(secondSpecSym)")
+        XCTAssertEqual(args.map(\.xdrEncoded), [SCValXDR.symbol("Maria").xdrEncoded])
+        let greetingForMaria = try await client.invokeMethod(name: "hello", args: args)
+        XCTAssertEqual(greetingForMaria.vec?.map(\.symbol), ["Hello", "Maria"])
     }
-    
-    func authContractTest() async throws {
-        let authContractWasmHash = try await installContract(fileName: authContractFileName)
-        print("Installed auth contract wasm hash: \(authContractWasmHash)")
-        
-        let deployedClient = try await deployContract(wasmHash: authContractWasmHash)
-        print("Deployed auth contract contract id: \(deployedClient.contractId)")
-        
-        // just a small test to check if it can load by contract id
-        
-        let client = try await SorobanClient.forClientOptions(options: ClientOptions(sourceAccountKeyPair: sourceAccountKeyPair,
-                                                                                     contractId: deployedClient.contractId,
-                                                                                     network: network,
-                                                                                     rpcUrl: testnetServerUrl))
-        XCTAssertEqual(deployedClient.contractId, client.contractId)
-        
-        let methodName = "increment"
-        let methodNames = client.methodNames
-        XCTAssertEqual(1, methodNames.count)
-        XCTAssertEqual(methodName, methodNames.first)
-        
-        // submitter and invoker use are the same
-        // no need to sign auth
-        
-        let invokerAccountId = sourceAccountKeyPair.accountId
-        let spec = client.getContractSpec()
-        var args = try spec.funcArgsToXdrSCValues(name: methodName, args: ["user": invokerAccountId, "value": 3])
-        let result = try await client.invokeMethod(name: methodName, args: args)
-        XCTAssertEqual(3, result.u32)
-        
-        // submitter and invoker use are NOT the same
-        // we need to sign the auth entry
-        
-        let invokerKeyPair = try KeyPair.generateRandomKeyPair()
-        await fundTestnetAccount(accountId: invokerKeyPair.accountId)
-        
-        let newInvokerAccountId = invokerKeyPair.accountId
-        args = try spec.funcArgsToXdrSCValues(name: methodName, args: ["user": newInvokerAccountId, "value": 4])
-        
-        do {
-            let _ = try await client.invokeMethod(name: methodName, args: args)
-            XCTFail("should not reach due to missing signature")
-        } catch {}
-        
-        let tx = try await client.buildInvokeMethodTx(name: methodName, args: args, enableServerLogging: true)
-        try await tx.signAuthEntries(signerKeyPair: invokerKeyPair)
-  
-        let response = try await tx.signAndSend()
-        guard let authResult = response.resultValue else {
-            XCTFail("no result value from auth contract invocation")
-            return
-        }
-        XCTAssertEqual(4, authResult.u32)
-    }
-    
-    func atomicSwapTest() async throws {
-        
-        let swapContractWasmHash = try await installContract(fileName: swapContractFilename)
-        print("Installed swap contract wasm hash: \(swapContractWasmHash)")
-        
-        let tokenContractWasmHash = try await installContract(fileName: tokenContractFilename)
-        print("Installed token contract wasm hash: \(tokenContractWasmHash)")
-        
-        let adminKeyPair = try KeyPair.generateRandomKeyPair()
-        let adminAccountId = adminKeyPair.accountId
-        let aliceKeyPair = try KeyPair.generateRandomKeyPair()
-        let aliceId = aliceKeyPair.accountId
-        let bobKeyPair = try KeyPair.generateRandomKeyPair()
-        let bobId = bobKeyPair.accountId
-        
-        await fundTestnetAccount(accountId: adminAccountId)
-        await fundTestnetAccount(accountId: aliceId)
-        await fundTestnetAccount(accountId: bobId)
-        
-        let atomicSwapClient = try await deployContract(wasmHash: swapContractWasmHash)
-        print("Deployed swap contract contract id: \(atomicSwapClient.contractId)")
-        
-        var tokenName = SCValXDR.string("TokenA")
-        var tokenSymbol = SCValXDR.string("TokenA")
-        let decimal = SCValXDR.u32(8)
-        let adminAddress = try SCAddressXDR(accountId: adminKeyPair.accountId)
-        let adminAddressScVal = SCValXDR.address(adminAddress)
-        
-        let tokenAClient = try await deployContract(wasmHash: tokenContractWasmHash,
-                                                    constructorArgs: [adminAddressScVal, decimal, tokenName, tokenSymbol])
-        let tokenAContractId = tokenAClient.contractId
-        print("Deployed token A contract contract id: \(tokenAContractId)")
-        
-        tokenName = SCValXDR.string("TokenB")
-        tokenSymbol = SCValXDR.string("TokenB")
-        
-        let tokenBClient = try await deployContract(wasmHash: tokenContractWasmHash,
-                                                    constructorArgs: [adminAddressScVal, decimal, tokenName, tokenSymbol])
-        let tokenBContractId = tokenBClient.contractId
-        print("Deployed token B contract contract id: \(tokenBContractId)")
-        
-        try await mint(tokenClient: tokenAClient, adminKp: adminKeyPair, toAccountId: aliceId, amount: 10000000000000)
-        try await mint(tokenClient: tokenBClient, adminKp: adminKeyPair, toAccountId: bobId, amount: 10000000000000)
-        print("Alice and Bob funded")
-        
-        let aliceTokenABalance = try await readBalance(forAccountId: aliceId, tokenClient: tokenAClient)
-        XCTAssertEqual(10000000000000, aliceTokenABalance)
-        
-        let bobTokenBBalance = try await readBalance(forAccountId: bobId, tokenClient: tokenBClient)
-        XCTAssertEqual(10000000000000, bobTokenBBalance)
 
-        let swapMethodName = "swap"
-        
-        let spec = atomicSwapClient.getContractSpec()
-        let args = try spec.funcArgsToXdrSCValues(name: swapMethodName, args: [
-            "a": aliceId,
-            "b": bobId,
-            "token_a": tokenAContractId,
-            "token_b": tokenBContractId,
+    func testAuthContract() async throws {
+        async let fundedSource = server.fundedKeyPair()
+        async let fundedUser = server.fundedKeyPair()
+        let (source, user) = try await (fundedSource, fundedUser)
+        let contractId = try await server.deployContract("soroban_auth_contract", source: source).contractId
+        let client = try await SorobanClient.forClientOptions(options: testnetClientOptions(contractId: contractId, source: source))
+        XCTAssertEqual(client.contractId, contractId)
+        XCTAssertEqual(client.methodNames, ["increment"])
+        let start = try await server.latestAccountState(of: source)
+
+        // The signature of the source account on the transaction covers its own authorization.
+        let ownCall = try await client.buildInvokeMethodTx(name: "increment", args: incrementArgs(client, user: source, value: 3)).signAndSend()
+        let ownCallLedger = try await server.awaitSuccess(ownCall)
+        XCTAssertEqual(ownCall.resultValue?.u32, 3)
+        let countAfterOwnCall = try await transactionCount(of: source, since: start, asOf: ownCallLedger)
+        XCTAssertEqual(countAfterOwnCall, 1)
+
+        // Another account has to sign its authorization entry.
+        let userArgs = try incrementArgs(client, user: user, value: 4)
+        do {
+            _ = try await client.invokeMethod(name: "increment", args: userArgs)
+            XCTFail("the call was accepted without the signature of the user")
+        } catch AssembledTransactionError.multipleSignersRequired {}
+        let countAfterRefusal = try await transactionCount(of: source, since: start)
+        XCTAssertEqual(countAfterRefusal, 1)
+
+        let tx = try await client.buildInvokeMethodTx(name: "increment", args: userArgs)
+        XCTAssertEqual(try tx.needsNonInvokerSigningBy(), [user.accountId])
+        XCTAssertEqual(try authorizationEntries(of: tx).map { $0.credentials.type() }, [SorobanCredentialsType.addressV2.rawValue])
+        try await tx.signAuthEntries(signerKeyPair: user)
+        let signedEntries = try authorizationEntries(of: tx)
+        XCTAssertEqual(signedEntries.map { $0.credentials.type() }, [SorobanCredentialsType.addressV2.rawValue])
+        let signedEntry = try XCTUnwrap(signedEntries.first)
+        let credentials = try XCTUnwrap(signedEntry.credentials.addressCredentials)
+        XCTAssertEqual(credentials.address.accountId, user.accountId)
+        try assertSignature(credentials.signature, of: user, over: signedEntry)
+
+        let userCall = try await tx.signAndSend()
+        let userCallLedger = try await server.awaitSuccess(userCall)
+        XCTAssertEqual(userCall.resultValue?.u32, 4)
+        // By default a signature expires 100 ledgers after the latest one. That one lay between the
+        // two calls.
+        XCTAssertTrue((ownCallLedger + 100 ..< userCallLedger + 100).contains(Int(credentials.signatureExpirationLedger)),
+                      "the signature expires in ledger \(credentials.signatureExpirationLedger)")
+        let userCallState = try await server.accountState(of: source, asOf: userCallLedger)
+        XCTAssertEqual(userCallState.sequenceNumber - start.sequenceNumber, 2)
+
+        // The contract keeps one counter per user and adds each value to it.
+        let sum = try await client.invokeMethod(name: "increment", args: incrementArgs(client, user: source, value: 5))
+        XCTAssertEqual(sum.u32, 8)
+        let end = try await server.awaitTransaction(of: source, after: userCallState)
+        XCTAssertEqual(end.sequenceNumber - start.sequenceNumber, 3)
+    }
+
+    /// Alice and Bob swap tokens in a transaction that a third account submits.
+    func testAtomicSwap() async throws {
+        async let fundedSource = server.fundedKeyPair()
+        async let fundedAlice = server.fundedKeyPair()
+        async let fundedBob = server.fundedKeyPair()
+        let (source, alice, bob) = try await (fundedSource, fundedAlice, fundedBob)
+        let swapClient = try await server.deployContract("soroban_atomic_swap_contract", source: source)
+        let tokenAId = try await server.deployToken("TokenA", admin: source).contractId
+        let tokenBId = try await server.deployToken("TokenB", admin: source).contractId
+        for contractId in [swapClient.contractId, tokenAId] {
+            let info = try await server.getContractInfoForContractId(contractId: contractId).get()
+            XCTAssertFalse(info.specEntries.isEmpty)
+            XCTAssertFalse(info.metaEntries.isEmpty)
+        }
+
+        let tokenA = try await SorobanClient.forClientOptions(options: testnetClientOptions(contractId: tokenAId, source: source))
+        let tokenB = try await SorobanClient.forClientOptions(options: testnetClientOptions(contractId: tokenBId, source: source))
+        let tokenSpec = tokenA.getContractSpec()
+        XCTAssertEqual(tokenSpec.funcs().map(\.name).sorted(), [
+            "__constructor", "allowance", "approve", "balance", "burn", "burn_from", "decimals",
+            "mint", "name", "set_admin", "symbol", "transfer", "transfer_from"
+        ])
+        XCTAssertEqual(tokenSpec.getFunc(name: "mint")?.name, "mint")
+
+        let mintedAmount = 10_000_000_000_000
+        try await mint(tokenA, to: alice, amount: mintedAmount)
+        try await mint(tokenB, to: bob, amount: mintedAmount)
+        try await assertBalance(of: alice, in: tokenA, equals: String(mintedAmount))
+        try await assertBalance(of: bob, in: tokenB, equals: String(mintedAmount))
+
+        let args = try swapClient.getContractSpec().funcArgsToXdrSCValues(name: "swap", args: [
+            "a": alice.accountId,
+            "b": bob.accountId,
+            "token_a": tokenAId,
+            "token_b": tokenBId,
             "amount_a": 1000,
             "min_b_for_a": 4500,
             "amount_b": 5000,
             "min_a_for_b": 950
         ])
-        try! await Task.sleep(nanoseconds: UInt64(5 * Double(NSEC_PER_SEC)))
-        let tx = try await atomicSwapClient.buildInvokeMethodTx(name: swapMethodName, args: args, enableServerLogging: true)
-        let whoElseNeedsToSign = try tx.needsNonInvokerSigningBy()
-        XCTAssertEqual(2, whoElseNeedsToSign.count)
-        XCTAssert(whoElseNeedsToSign.contains(aliceId))
-        XCTAssert(whoElseNeedsToSign.contains(bobId))
-        
-        try await tx.signAuthEntries(signerKeyPair: aliceKeyPair)
-        print("Signed by Alice")
-        
-        // test signing via callback
-        let bobPublicKeyKeypair = try KeyPair(accountId: bobId)
-        try await tx.signAuthEntries(signerKeyPair: bobPublicKeyKeypair, authorizeEntryCallback: { (entry, network) async throws in
-            print("Bob is signing")
-            // You can send it to some other server for signing by encoding it as a base64xdr string
-            let base64Entry = entry.xdrEncoded!
-            // send for signing ...
-            // and on the other server you can decode it:
-            var entryToSign = try SorobanAuthorizationEntryXDR.init(fromBase64: base64Entry)
-            // sign it
-            try entryToSign.sign(signer: bobKeyPair, network: network)
-            // encode as a base64xdr string and send it back
-            let signedBase64Entry = entryToSign.xdrEncoded!
-            print("Bob signed")
-            // here you can now decode it and return it
-            return try SorobanAuthorizationEntryXDR.init(fromBase64: signedBase64Entry)
-        })
-        print("Signed by Bob")
-        
-        let response = try await tx.signAndSend()
-        guard let result = response.resultValue else {
-            XCTFail("no result obtained for invoking swap")
-            return
-        }
-        XCTAssertEqual(SCValType.void.rawValue, result.type())
-        print("Swap done")
-        
-        // small spec functions test
-        let tokenSpec = tokenAClient.getContractSpec()
-        let functions = tokenSpec.funcs()
-        XCTAssertEqual(13, functions.count)
-        let mintFunc = tokenSpec.getFunc(name: "mint")
-        XCTAssertNotNil(mintFunc)
-        XCTAssertEqual("mint", mintFunc?.name)
-    }
-    
-    func mint(tokenClient:SorobanClient, adminKp:KeyPair, toAccountId:String, amount:UInt64) async throws {
-        // see https://soroban.stellar.org/docs/reference/interfaces/token-interface
-        
-        let methodName = "mint"
-        let spec = tokenClient.getContractSpec()
-        let args = try spec.funcArgsToXdrSCValues(name: methodName, args: [
-            "to": toAccountId,
-            "amount": Int(amount)
-        ])
-        let tx = try await tokenClient.buildInvokeMethodTx(name: methodName, args: args, enableServerLogging: true)
-        try await tx.signAuthEntries(signerKeyPair: adminKp)
-        let _ = try await tx.signAndSend()
-    }
-    
-    func readBalance(forAccountId:String, tokenClient:SorobanClient) async throws -> UInt64 {
-        // see https://soroban.stellar.org/docs/reference/interfaces/token-interface
+        let argsBuiltByHand: [SCValXDR] = [
+            .address(try SCAddressXDR(accountId: alice.accountId)),
+            .address(try SCAddressXDR(accountId: bob.accountId)),
+            .address(try SCAddressXDR(contractId: tokenAId)),
+            .address(try SCAddressXDR(contractId: tokenBId)),
+            try .i128(stringValue: "1000"),
+            try .i128(stringValue: "4500"),
+            try .i128(stringValue: "5000"),
+            try .i128(stringValue: "950")
+        ]
+        XCTAssertEqual(args.map(\.xdrEncoded), argsBuiltByHand.map(\.xdrEncoded))
 
-        let methodName = "balance"
-        let spec = tokenClient.getContractSpec()
-        let args = try spec.funcArgsToXdrSCValues(name: methodName, args: [
-            "id": forAccountId
-        ])
-        
-        let resultValue = try await tokenClient.invokeMethod(name: methodName, args: args)
-        guard let res = resultValue.i128?.lo else {
-            XCTFail("invalid response from get token balance request for account:\(forAccountId)")
-            return 0
-        }
-        return res
-        
-    }
-    
-    func installContract(fileName:String) async throws -> String {
-        guard let path = Bundle.module.path(forResource: fileName, ofType: "wasm") else {
-            // File not found
-            XCTFail("File \(fileName).wasm not found.")
-            return ""
-        }
-        guard let contractCode = FileManager.default.contents(atPath: path) else {
-            // File not found
-            XCTFail("File \(fileName).wasm could not be loaded.")
-            return ""
-        }
-        
-        let installRequest = InstallRequest(rpcUrl: testnetServerUrl,
-                                            network: network,
-                                            sourceAccountKeyPair: sourceAccountKeyPair,
-                                            wasmBytes: contractCode,
-                                            enableServerLogging: true)
-        return try await SorobanClient.install(installRequest: installRequest)
-    }
-    
-    func deployContract(wasmHash:String, constructorArgs: [SCValXDR]? = nil) async throws -> SorobanClient {
-        let deployRequest = DeployRequest(rpcUrl: testnetServerUrl,
-                                          network: network,
-                                          sourceAccountKeyPair: sourceAccountKeyPair,
-                                          wasmHash: wasmHash,
-                                          constructorArgs: constructorArgs,
-                                          enableServerLogging: true)
-        
-        return try await SorobanClient.deploy(deployRequest: deployRequest)
-    }
-    
-    func fundTestnetAccount(accountId:String) async {
-        do {
-            try await fundTestAccountAndAwaitVisibility(accountId: accountId,
-                                                        rpc: SorobanServer(endpoint: testnetServerUrl),
-                                                        useFuturenet: network.passphrase != Network.testnet.passphrase)
-        } catch {
-            XCTFail("could not create test account \(accountId): \(error)")
-            return
-        }
-    }
-    
-    // MARK: - Generated Binding Tests
-    
-    func helloContractBindingTest() async throws {
-        print("=== Starting helloContractBindingTest ===")
-        
-        let helloContractWasmHash = try await installContract(fileName: helloContractFileName)
-        print("Installed hello contract wasm hash: \(helloContractWasmHash)")
-        
-        let client = try await deployContract(wasmHash: helloContractWasmHash)
-        let contractId = client.contractId
-        print("Deployed hello contract contract id: \(contractId)")
-        
-        // Test with generated binding
-        let clientOptions = ClientOptions(sourceAccountKeyPair: sourceAccountKeyPair, contractId: contractId, network: network, rpcUrl: testnetServerUrl)
-        let helloContract = try await HelloContract.forClientOptions(options: clientOptions)
-        
-        // Test the hello method
-        let result: [String] = try await helloContract.hello(to: "World")
-        XCTAssertEqual(2, result.count)
-        XCTAssertEqual("Hello", result[0])
-        XCTAssertEqual("World", result[1])
-        print("HelloContract binding test passed with result: \(result[0]), \(result[1])")
-        
-        // Test with different name
-        let result2: [String] = try await helloContract.hello(to: "Stellar")
-        XCTAssertEqual(2, result2.count)
-        XCTAssertEqual("Hello", result2[0])
-        XCTAssertEqual("Stellar", result2[1])
-        print("HelloContract binding test passed with result: \(result2[0]), \(result2[1])")
-    }
-    
-    func authContractBindingTest() async throws {
-        print("=== Starting authContractBindingTest ===")
-        
-        let authContractWasmHash = try await installContract(fileName: authContractFileName)
-        print("Installed auth contract wasm hash: \(authContractWasmHash)")
-        
-        let deployedClient = try await deployContract(wasmHash: authContractWasmHash)
-        let contractId = deployedClient.contractId
-        print("Deployed auth contract contract id: \(contractId)")
-        
-        // Test with generated binding
-        let clientOptions = ClientOptions(sourceAccountKeyPair: sourceAccountKeyPair, contractId: contractId, network: network, rpcUrl: testnetServerUrl)
-        let authContract = try await AuthContract.forClientOptions(options: clientOptions)
-        
-        // Test when submitter and invoker are the same - no auth signing needed
-        let invokerAccountId = sourceAccountKeyPair.accountId
-        let userAddress = try SCAddressXDR(accountId: invokerAccountId)
-        
-        let result1 = try await authContract.increment(user: userAddress, value: 10)
-        XCTAssertEqual(10, result1)
-        print("AuthContract binding test (same invoker) passed with result: \(result1)")
-        
-        let result2 = try await authContract.increment(user: userAddress, value: 5)
-        XCTAssertEqual(15, result2) // 10 + 5
-        print("AuthContract binding test (cumulative) passed with result: \(result2)")
-        
-        // Test when submitter and invoker are different - need auth signing
-        let differentInvokerKeyPair = try KeyPair.generateRandomKeyPair()
-        await fundTestnetAccount(accountId: differentInvokerKeyPair.accountId)
-        
-        let differentInvokerAddress = try SCAddressXDR(accountId: differentInvokerKeyPair.accountId)
-        
-        // First try without signing - should fail
-        do {
-            let _ = try await authContract.increment(user: differentInvokerAddress, value: 7)
-            XCTFail("Should have failed due to missing signature")
-        } catch {
-            print("Expected failure due to missing signature: \(error)")
-        }
-        
-        // Now build transaction and sign auth entries
-        let tx = try await authContract.buildIncrementTx(user: differentInvokerAddress, value: 7)
-        try await tx.signAuthEntries(signerKeyPair: differentInvokerKeyPair)
-        
-        let response = try await tx.signAndSend()
-        guard let authResult = response.resultValue else {
-            XCTFail("No result value from auth contract invocation")
-            return
-        }
-        XCTAssertEqual(7, authResult.u32)
-        print("AuthContract binding test (different invoker with auth) passed with result: \(authResult.u32 ?? 0)")
-    }
-    
-    func atomicSwapBindingTest() async throws {
-        print("=== Starting atomicSwapBindingTest ===")
-        
-        // Install contracts
-        let swapContractWasmHash = try await installContract(fileName: swapContractFilename)
-        print("Installed swap contract wasm hash: \(swapContractWasmHash)")
-        
-        let tokenContractWasmHash = try await installContract(fileName: tokenContractFilename)
-        print("Installed token contract wasm hash: \(tokenContractWasmHash)")
-        
-        // Create accounts
-        let adminKeyPair = try KeyPair.generateRandomKeyPair()
-        let adminAccountId = adminKeyPair.accountId
-        let aliceKeyPair = try KeyPair.generateRandomKeyPair()
-        let aliceId = aliceKeyPair.accountId
-        let bobKeyPair = try KeyPair.generateRandomKeyPair()
-        let bobId = bobKeyPair.accountId
-        
-        await fundTestnetAccount(accountId: adminAccountId)
-        await fundTestnetAccount(accountId: aliceId)
-        await fundTestnetAccount(accountId: bobId)
-        
-        // Deploy contracts
-        let atomicSwapClient = try await deployContract(wasmHash: swapContractWasmHash)
-        let swapContractId = atomicSwapClient.contractId
-        print("Deployed swap contract contract id: \(swapContractId)")
-        
-        var tokenName = SCValXDR.string("TokenA")
-        var tokenSymbol = SCValXDR.string("TokenA")
-        let decimal = SCValXDR.u32(8)
-        let adminAddress = try SCAddressXDR(accountId: adminKeyPair.accountId)
-        let adminAddressScVal = SCValXDR.address(adminAddress)
-        
-        let tokenAClient = try await deployContract(wasmHash: tokenContractWasmHash,
-                                                    constructorArgs: [adminAddressScVal, decimal, tokenName, tokenSymbol])
-        let tokenAContractId = tokenAClient.contractId
-        print("Deployed token A contract contract id: \(tokenAContractId)")
-        
-        tokenName = SCValXDR.string("TokenB")
-        tokenSymbol = SCValXDR.string("TokenB")
-        
-        let tokenBClient = try await deployContract(wasmHash: tokenContractWasmHash,
-                                                    constructorArgs: [adminAddressScVal, decimal, tokenName, tokenSymbol])
-        
-        let tokenBContractId = tokenBClient.contractId
-        print("Deployed token B contract contract id: \(tokenBContractId)")
-        
-        // Initialize tokens using generated bindings
+        let tx = try await swapClient.buildInvokeMethodTx(name: "swap", args: args)
+        XCTAssertEqual(try tx.getSimulationData().auth?.count, 2)
+        XCTAssertEqual(try tx.needsNonInvokerSigningBy().sorted(), [alice.accountId, bob.accountId].sorted())
 
-        let tokenAOptions = ClientOptions(sourceAccountKeyPair: adminKeyPair, contractId: tokenAContractId, network: network, rpcUrl: testnetServerUrl)
-        let tokenAContract = try await TokenContract.forClientOptions(options: tokenAOptions)
-        
-        let tokenBOptions = ClientOptions(sourceAccountKeyPair: adminKeyPair, contractId: tokenBContractId, network: network, rpcUrl: testnetServerUrl)
-        let tokenBContract = try await TokenContract.forClientOptions(options: tokenBOptions)
-        
-        // Mint tokens to Alice and Bob
-        let aliceAddress = try SCAddressXDR(accountId: aliceId)
-        let bobAddress = try SCAddressXDR(accountId: bobId)
-        
-        // Build mint transactions with auth signing
-        let mintToAliceTx = try await tokenAContract.buildMintTx(to: aliceAddress, amount: "10000000000000")
-        try await mintToAliceTx.signAuthEntries(signerKeyPair: adminKeyPair)
-        let _ = try await mintToAliceTx.signAndSend()
-        
-        let mintToBobTx = try await tokenBContract.buildMintTx(to: bobAddress, amount: "10000000000000")
-        try await mintToBobTx.signAuthEntries(signerKeyPair: adminKeyPair)
-        let _ = try await mintToBobTx.signAndSend()
-        print("Alice and Bob funded using bindings")
-        
-        // Check initial balances
-        let aliceInitialBalance = try await tokenAContract.balance(id: aliceAddress)
-        XCTAssertEqual("10000000000000", aliceInitialBalance)
-        
-        let bobInitialBalance = try await tokenBContract.balance(id: bobAddress)
-        XCTAssertEqual("10000000000000", bobInitialBalance)
-        print("Initial balances verified")
-        
-        // Perform atomic swap using generated binding
-        let swapClientOptions = ClientOptions(sourceAccountKeyPair: sourceAccountKeyPair, contractId: swapContractId, network: network, rpcUrl: testnetServerUrl)
-        let atomicSwapContract = try await AtomicSwapContract.forClientOptions(options: swapClientOptions)
-        
-        let tokenAAddress = try SCAddressXDR(contractId: tokenAContractId)
-        let tokenBAddress = try SCAddressXDR(contractId: tokenBContractId)
-        
-        // Build swap transaction
-        let swapTx = try await atomicSwapContract.buildSwapTx(
-            a: aliceAddress,
-            b: bobAddress,
-            token_a: tokenAAddress,
-            token_b: tokenBAddress,
-            amount_a: "1000",
-            min_b_for_a: "4500",
-            amount_b: "5000",
-            min_a_for_b: "950"
-        )
-        
-        // Verify who needs to sign
-        let signers = try swapTx.needsNonInvokerSigningBy()
-        XCTAssertEqual(2, signers.count)
-        XCTAssert(signers.contains(aliceId))
-        XCTAssert(signers.contains(bobId))
-        
-        // Sign with Alice and Bob
-        try await swapTx.signAuthEntries(signerKeyPair: aliceKeyPair)
-        print("Signed by Alice")
-        
-        try await swapTx.signAuthEntries(signerKeyPair: bobKeyPair)
-        print("Signed by Bob")
-        
-        // Execute swap
-        let response = try await swapTx.signAndSend()
-        guard let result = response.resultValue else {
-            XCTFail("No result obtained for invoking swap")
-            return
+        let expirationLedger = UInt32(try await server.latestLedgerSequence()) + 50
+        try await tx.signAuthEntries(signerKeyPair: alice, validUntilLedgerSeq: expirationLedger)
+        // Bob signs elsewhere: the entry travels to the signer and back as base64 XDR.
+        try await tx.signAuthEntries(signerKeyPair: try KeyPair(accountId: bob.accountId), authorizeEntryCallback: { entry, network in
+            var receivedEntry = try SorobanAuthorizationEntryXDR(fromBase64: try XCTUnwrap(entry.xdrEncoded))
+            try receivedEntry.sign(signer: bob, network: network)
+            return try SorobanAuthorizationEntryXDR(fromBase64: try XCTUnwrap(receivedEntry.xdrEncoded))
+        }, validUntilLedgerSeq: expirationLedger)
+        for signer in [alice, bob] {
+            let entry = try XCTUnwrap(try authorizationEntries(of: tx).first { $0.credentials.addressCredentials?.address.accountId == signer.accountId })
+            let credentials = try XCTUnwrap(entry.credentials.addressCredentials)
+            XCTAssertEqual(credentials.signatureExpirationLedger, expirationLedger)
+            try assertSignature(credentials.signature, of: signer, over: entry)
         }
-        XCTAssertEqual(SCValType.void.rawValue, result.type())
-        print("Swap executed successfully using bindings!")
-        
-        // Verify final balances
-        let aliceFinalTokenA = try await tokenAContract.balance(id: aliceAddress)
-        let aliceFinalTokenB = try await tokenBContract.balance(id: aliceAddress)
-        let bobFinalTokenA = try await tokenAContract.balance(id: bobAddress)
-        let bobFinalTokenB = try await tokenBContract.balance(id: bobAddress)
-        
-        print("Final balances:")
-        print("  Alice - Token A: \(aliceFinalTokenA)")
-        print("  Alice - Token B: \(aliceFinalTokenB)")
-        print("  Bob - Token A: \(bobFinalTokenA)")
-        print("  Bob - Token B: \(bobFinalTokenB)")
-        
-        // Verify swap occurred
-        XCTAssertNotEqual("10000000000000", aliceFinalTokenA) // Alice spent some token A
-        XCTAssertNotEqual("0", aliceFinalTokenB) // Alice received some token B
-        XCTAssertNotEqual("0", bobFinalTokenA) // Bob received some token A
-        XCTAssertNotEqual("10000000000000", bobFinalTokenB) // Bob spent some token B
-        
-        print("AtomicSwapContract binding test completed successfully!")
+
+        try tx.sign()
+        let envelope = try XCTUnwrap(tx.signed).encodedEnvelope()
+        XCTAssertEqual(try Transaction(envelopeXdr: envelope).encodedEnvelope(), envelope)
+        let response = try await tx.send()
+        try await server.awaitSuccess(response)
+        XCTAssertEqual(response.resultValue?.isVoid, true)
+
+        // The contract transfers the minimum amounts: 950 of token A and 4500 of token B.
+        try await assertBalance(of: alice, in: tokenA, equals: "9999999999050")
+        try await assertBalance(of: alice, in: tokenB, equals: "4500")
+        try await assertBalance(of: bob, in: tokenA, equals: "950")
+        try await assertBalance(of: bob, in: tokenB, equals: "9999999995500")
+    }
+
+    func testBuildWithoutSimulation() async throws {
+        let source = try await server.fundedKeyPair()
+        let client = try await server.deployContract("soroban_auth_contract", source: source)
+        let fee: UInt32 = 2500
+        let value: UInt32 = 6
+
+        let tx = try await client.buildInvokeMethodTx(name: "increment", args: incrementArgs(client, user: source, value: value),
+                                                      methodOptions: MethodOptions(fee: fee, simulate: false))
+        XCTAssertNotNil(tx.raw)
+        XCTAssertNil(tx.tx)
+        XCTAssertNil(tx.simulationResponse)
+
+        try await tx.simulate()
+        try tx.sign()
+        let response = try await tx.send()
+        try await server.awaitSuccess(response)
+        XCTAssertEqual(response.resultValue?.u32, value)
+        let resourceFee = try XCTUnwrap(tx.simulationResponse?.minResourceFee)
+        XCTAssertEqual(response.transactionEnvelope?.txFee, fee + resourceFee)
+    }
+
+    func testForceSendReadCall() async throws {
+        let contractId = try await Self.helloContract.value.contractId
+        let source = try await server.fundedKeyPair()
+        let client = try await SorobanClient.forClientOptions(options: testnetClientOptions(contractId: contractId, source: source))
+        let start = try await server.latestAccountState(of: source)
+        let args = [SCValXDR.symbol("Maria")]
+
+        let tx = try await client.buildInvokeMethodTx(name: "hello", args: args)
+        XCTAssertTrue(try tx.isReadCall())
+        do {
+            try tx.sign()
+            XCTFail("a read call was signed without force")
+        } catch AssembledTransactionError.isReadCall {}
+
+        let simulatedGreeting = try await client.invokeMethod(name: "hello", args: args)
+        XCTAssertEqual(simulatedGreeting.vec?.map(\.symbol), ["Hello", "Maria"])
+        let countAfterReadCall = try await transactionCount(of: source, since: start)
+        XCTAssertEqual(countAfterReadCall, 0)
+
+        let sentGreeting = try await client.invokeMethod(name: "hello", args: args, force: true)
+        XCTAssertEqual(sentGreeting.vec?.map(\.symbol), ["Hello", "Maria"])
+        let end = try await server.awaitTransaction(of: source, after: start)
+        XCTAssertEqual(end.sequenceNumber - start.sequenceNumber, 1)
+    }
+
+    func testSimulationFailure() async throws {
+        let source = try await server.fundedKeyPair()
+        let contractId = try await server.deployContract("soroban_bindings_spec_test_contract", source: source).contractId
+        let client = try await SorobanClient.forClientOptions(options: testnetClientOptions(contractId: contractId, source: source))
+        let start = try await server.latestAccountState(of: source)
+        let numberMustBeOdd: UInt32 = 1
+
+        do {
+            _ = try await client.invokeMethod(name: "u32_fail_on_even", args: [.u32(2)])
+            XCTFail("the contract accepted an even number")
+        } catch let error as AssembledTransactionError {
+            guard case .simulationFailed = error else { throw error }
+            XCTAssertEqual(error.reportedContractError?.code, numberMustBeOdd)
+        }
+
+        let result = try await client.invokeMethod(name: "u32_fail_on_even", args: [.u32(3)])
+        XCTAssertEqual(result.u32, 3)
+
+        // A transaction that a call sent would be in one of the next two ledgers.
+        let secondLedger = try await server.latestLedgerSequence() + 2
+        let count = try await transactionCount(of: source, since: start, asOf: secondLedger)
+        XCTAssertEqual(count, 0)
+    }
+
+    /// The number of transactions of `source` since `start`, as of `ledger` or else the latest ledger.
+    private func transactionCount(of source: KeyPair, since start: AccountState, asOf ledger: Int? = nil) async throws -> Int64 {
+        let state: AccountState
+        if let ledger {
+            state = try await server.accountState(of: source, asOf: ledger)
+        } else {
+            state = try await server.latestAccountState(of: source)
+        }
+        return state.sequenceNumber - start.sequenceNumber
+    }
+
+    /// The authorization entries that the operation of a simulated transaction holds.
+    private func authorizationEntries(of tx: AssembledTransaction) throws -> [SorobanAuthorizationEntryXDR] {
+        return try XCTUnwrap(tx.tx?.operations.first as? InvokeHostFunctionOperation).auth
+    }
+
+    /// Arguments that add `value` to the counter of `user` in the auth contract.
+    private func incrementArgs(_ client: SorobanClient, user: KeyPair, value: UInt32) throws -> [SCValXDR] {
+        return try client.getContractSpec().funcArgsToXdrSCValues(name: "increment", args: ["user": user.accountId, "value": value])
+    }
+
+    private func mint(_ token: SorobanClient, to holder: KeyPair, amount: Int) async throws {
+        let args = try token.getContractSpec().funcArgsToXdrSCValues(name: "mint", args: ["to": holder.accountId, "amount": amount])
+        try await server.awaitSuccess(try await token.buildInvokeMethodTx(name: "mint", args: args).signAndSend())
+    }
+
+    private func assertBalance(of holder: KeyPair, in token: SorobanClient, equals expected: String,
+                               file: StaticString = #filePath, line: UInt = #line) async throws {
+        let args = try token.getContractSpec().funcArgsToXdrSCValues(name: "balance", args: ["id": holder.accountId])
+        let balance = try await token.invokeMethod(name: "balance", args: args)
+        XCTAssertEqual(balance.i128String, expected, file: file, line: line)
     }
 }
