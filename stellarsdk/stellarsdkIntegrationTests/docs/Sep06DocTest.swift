@@ -415,7 +415,7 @@ private class Sep06DocTransactionMock: ResponsesMock {
     }
 }
 
-/// Provides PATCH /transaction/:id mock for updating transactions.
+/// Provides PATCH /transactions/:id mock for updating transactions.
 private class Sep06DocPatchTransactionMock: ResponsesMock {
     let address: String
 
@@ -440,7 +440,7 @@ private class Sep06DocPatchTransactionMock: ResponsesMock {
         }
         return RequestMock(
             host: address,
-            path: "/transaction/*",
+            path: "/transactions/*",
             httpMethod: "PATCH",
             mockHandler: handler
         )
@@ -857,9 +857,11 @@ class Sep06DocTest: XCTestCase {
         let patchMock = Sep06DocPatchTransactionMock(address: anchorHost)
         let service = TransferServerService(serviceAddress: transferServerAddress)
 
-        let updateFields: [String: String] = [
-            "dest": "12345678901234",
-            "dest_extra": "021000021",
+        let updateFields: [String: [String: String]] = [
+            "transaction": [
+                "dest": "12345678901234",
+                "dest_extra": "021000021",
+            ]
         ]
         guard let body = try? JSONSerialization.data(withJSONObject: updateFields) else {
             XCTFail("Failed to encode patch body")

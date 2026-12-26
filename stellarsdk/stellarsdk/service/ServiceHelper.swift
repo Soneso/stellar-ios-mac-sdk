@@ -205,7 +205,7 @@ class ServiceHelper: @unchecked Sendable {
     /// - Returns: Result with response data on success or HorizonRequestError on failure
     open func PATCHRequestWithPath(path: String, jwtToken:String? = nil, contentType:String? = nil, body:Data? = nil) async -> Result {
         let requestUrl = requestUrlWithPath(path: path)
-        return await requestFromUrl(url: requestUrl, method: .patch, jwtToken: jwtToken, body: body)
+        return await requestFromUrl(url: requestUrl, method: .patch, contentType: contentType, jwtToken: jwtToken, body: body)
     }
     
     /// Performs a multipart POST request to the specified path.
