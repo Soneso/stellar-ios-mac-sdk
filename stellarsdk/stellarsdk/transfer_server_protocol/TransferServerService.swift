@@ -590,15 +590,22 @@ public final class TransferServerService: @unchecked Sendable {
         }
     }
     
-    /// Updates a SEP-6 transaction with additional customer information when requested by the anchor via pending_transaction_info_update status.
+    /// Corrects values of a SEP-6 transaction that the wallet sent for the `fields` of the anchor's `/info`.
     ///
-    /// - Parameter id: The anchor's transaction ID requiring additional information
+    /// SEP-6 deprecates these `fields`, so this method is for anchors that still use them. Call it when the
+    /// transaction has the status `pending_transaction_info_update`; its `required_info_updates` names the
+    /// values to correct. An anchor should reject an update that it did not ask for.
+    ///
+    /// Corrections of bank and personal data go through SEP-12 with `KycService.putCustomerInfo(request:)`. The
+    /// status for them is `pending_customer_info_update`.
+    ///
+    /// - Parameter id: The anchor's ID of the transaction
     /// - Parameter jwt: SEP-10 authentication token for the transaction owner
     /// - Parameter contentType: HTTP content type for the request body (e.g., application/json or multipart/form-data)
-    /// - Parameter body: Encoded request data containing the required customer information updates
+    /// - Parameter body: Encoded request body. For `application/json` it is an object with the member `transaction`, which holds the values by the names in `required_info_updates`, for example `{"transaction": {"dest": "12345678901234"}}`
     /// - Returns: AnchorTransactionResponseEnum with updated transaction details, or an error
     public func patchTransaction(id:String, jwt:String?, contentType:String, body:Data) async -> AnchorTransactionResponseEnum {
-        let requestPath = "/transaction/\(id.urlPathEncoded)"
+        let requestPath = "/transactions/\(id.urlPathEncoded)"
         
         let result = await serviceHelper.PATCHRequestWithPath(path: requestPath, jwtToken: jwt, contentType: contentType, body: body)
         switch result {

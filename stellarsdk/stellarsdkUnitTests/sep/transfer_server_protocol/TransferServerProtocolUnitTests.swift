@@ -872,6 +872,7 @@ final class TransferServerProtocolUnitTests: XCTestCase {
         XCTAssertEqual(AnchorTransactionStatus.completed.rawValue, "completed")
         XCTAssertEqual(AnchorTransactionStatus.pendingExternal.rawValue, "pending_external")
         XCTAssertEqual(AnchorTransactionStatus.pendingAnchor.rawValue, "pending_anchor")
+        XCTAssertEqual(AnchorTransactionStatus.onHold.rawValue, "on_hold")
         XCTAssertEqual(AnchorTransactionStatus.pendingStellar.rawValue, "pending_stellar")
         XCTAssertEqual(AnchorTransactionStatus.pendingTrust.rawValue, "pending_trust")
         XCTAssertEqual(AnchorTransactionStatus.pendingUser.rawValue, "pending_user")

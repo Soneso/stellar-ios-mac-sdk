@@ -37,6 +37,8 @@ public enum AnchorTransactionStatus: String, Sendable {
     case pendingExternal = "pending_external"
     /// deposit/withdrawal is being processed internally by anchor
     case pendingAnchor = "pending_anchor"
+    /// deposit/withdrawal is on hold for additional checks after the anchor received the user's funds, for example a compliance review. Afterwards the transaction follows the regular flow.
+    case onHold = "on_hold"
     /// deposit/withdrawal operation has been submitted to Stellar network, but is not yet confirmed
     case pendingStellar = "pending_stellar"
     /// the user must add a trust-line for the asset for the deposit to complete
@@ -317,11 +319,11 @@ public struct AnchorTransaction: Decodable , Sendable {
         withdrawMemo = try values.decodeIfPresent(String.self, forKey: .withdrawMemo)
         withdrawMemoType = try values.decodeIfPresent(String.self, forKey: .withdrawMemoType)
         
-        let startedAtStr = try values.decode(String.self, forKey: .startedAt)
-        if let startedAtDate = ISO8601DateFormatter.full.date(from: startedAtStr) {
+        if let startedAtStr = try values.decodeIfPresent(String.self, forKey: .startedAt),
+           let startedAtDate = ISO8601DateFormatter.full.date(from: startedAtStr) {
             startedAt = startedAtDate
         } else {
-            startedAt = try values.decode(Date.self, forKey: .startedAt)
+            startedAt = try values.decodeIfPresent(Date.self, forKey: .startedAt)
         }
         
         if let completedAtStr = try values.decodeIfPresent(String.self, forKey: .completedAt),
