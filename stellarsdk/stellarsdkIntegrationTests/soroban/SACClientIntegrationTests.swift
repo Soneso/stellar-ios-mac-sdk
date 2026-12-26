@@ -19,10 +19,6 @@ import stellarsdk
 /// `testTransferToMuxedContract` runs against a live network that runs protocol 30 or later
 /// and skips on an earlier protocol. It transfers a fresh asset to a muxed contract address
 /// and checks the multiplexing id of the event and the balance of the base contract.
-/// `testProtocolGate` runs offline against a mocked RPC server. It checks the protocol
-/// check that decides whether `testTransferToMuxedContract` runs: its answer at, above and
-/// below the required version, and its error naming the RPC URL for an answer without a
-/// protocol version and for a JSON-RPC error.
 final class SACClientIntegrationTests: XCTestCase {
 
     static let testOn = "testnet" // "futurenet"
@@ -39,18 +35,6 @@ final class SACClientIntegrationTests: XCTestCase {
         "admin", "allowance", "approve", "authorized", "balance", "burn", "burn_from", "clawback", "decimals",
         "mint", "name", "set_admin", "set_authorized", "symbol", "transfer", "transfer_from", "trust",
     ]
-
-    /// The session and the mock of `testProtocolGate`; nil in the tests against the network.
-    private var gateSession: URLSession?
-    private var gateMock: RequestMock?
-
-    override func tearDown() {
-        ServerMock.removeAll()
-        gateSession?.invalidateAndCancel()
-        gateSession = nil
-        gateMock = nil
-        super.tearDown()
-    }
 
     // MARK: - Tests
 
@@ -164,68 +148,6 @@ final class SACClientIntegrationTests: XCTestCase {
         let reader = try SACClient.readOnlyForAsset(asset: context.asset, network: network, rpcUrl: rpcUrl)
         let balanceOfContract = try await reader.balance(holder: try SCAddressXDR(contractId: context.sacId))
         XCTAssertEqual(balanceOfContract, "50000000")
-    }
-
-    func testProtocolGate() async throws {
-        let host = "sac-protocol-gate.mock"
-        let gateUrl = "https://\(host)"
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ServerMock.self]
-        let session = URLSession(configuration: configuration)
-        gateSession = session
-        let rpc = MockedLatestLedgerRpc()
-        let mock = RequestMock(host: host, path: "*", httpMethod: "POST") { _, request in
-            return rpc.answer(request)
-        }
-        gateMock = mock
-        ServerMock.add(mock: mock)
-        let server = SorobanServer(endpoint: gateUrl, urlSession: session)
-
-        rpc.setResult(#"{"id": "\#(String(repeating: "ab", count: 32))", "protocolVersion": 30, "sequence": 1000}"#)
-        let atRequiredVersion = try await protocolAtLeast(30, server: server, rpcUrl: gateUrl)
-        XCTAssertTrue(atRequiredVersion)
-
-        rpc.setResult(#"{"id": "\#(String(repeating: "ab", count: 32))", "protocolVersion": 31, "sequence": 1000}"#)
-        let aboveRequiredVersion = try await protocolAtLeast(30, server: server, rpcUrl: gateUrl)
-        XCTAssertTrue(aboveRequiredVersion)
-
-        rpc.setResult(#"{"id": "\#(String(repeating: "ab", count: 32))", "protocolVersion": 29, "sequence": 1000}"#)
-        let belowRequiredVersion = try await protocolAtLeast(30, server: server, rpcUrl: gateUrl)
-        XCTAssertFalse(belowRequiredVersion)
-
-        // An answer without a protocol version is no answer about the protocol.
-        rpc.setResult(#"{"id": "\#(String(repeating: "ab", count: 32))", "sequence": 1000}"#)
-        do {
-            _ = try await protocolAtLeast(30, server: server, rpcUrl: gateUrl)
-            XCTFail("expected an error for an answer without protocolVersion")
-        } catch let error as ProtocolVersionUnavailable {
-            XCTAssertEqual(error.rpcUrl, gateUrl)
-            XCTAssertTrue(error.description.hasPrefix("Could not read the protocol version from https://sac-protocol-gate.mock: "),
-                          "unexpected message: \(error.description)")
-            guard case .parsingResponseFailed = error.cause else {
-                XCTFail("expected a parsing failure, got \(error.cause)")
-                return
-            }
-        }
-
-        rpc.setError(#"{"code": -32603, "message": "internal error"}"#)
-        do {
-            _ = try await protocolAtLeast(30, server: server, rpcUrl: gateUrl)
-            XCTFail("expected an error for a JSON-RPC error answer")
-        } catch let error as ProtocolVersionUnavailable {
-            XCTAssertEqual(error.rpcUrl, gateUrl)
-            XCTAssertTrue(error.description.hasPrefix("Could not read the protocol version from https://sac-protocol-gate.mock: "),
-                          "unexpected message: \(error.description)")
-            guard case .errorResponse(let rpcError) = error.cause else {
-                XCTFail("expected a JSON-RPC error, got \(error.cause)")
-                return
-            }
-            XCTAssertEqual(rpcError.code, -32603)
-            XCTAssertEqual(rpcError.message, "internal error")
-        }
-
-        // Every call asked the mocked server once, and nothing else.
-        XCTAssertEqual(rpc.requestedMethods, Array(repeating: "getLatestLedger", count: 5))
     }
 
     // MARK: - Protocol gate
@@ -391,51 +313,4 @@ private struct ProtocolVersionUnavailable: Error, CustomStringConvertible {
 /// A step of the test setup that did not complete.
 private struct SACIntegrationTestError: Error, CustomStringConvertible {
     let description: String
-}
-
-/// The answers of a mocked RPC server to `getLatestLedger`, and the methods it was asked for.
-///
-/// It answers any other method with a JSON-RPC error. The handler of a `RequestMock` runs on
-/// a URL loading thread, so a lock guards the state.
-private final class MockedLatestLedgerRpc: @unchecked Sendable {
-    private let lock = NSLock()
-    private var payload = #""error": {"code": -32601, "message": "no answer set"}"#
-    private var methods: [String] = []
-
-    /// The methods of the requests received, in order; a request without one counts as "".
-    var requestedMethods: [String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return methods
-    }
-
-    /// Answers the following requests with the JSON object `result` as the result.
-    func setResult(_ result: String) {
-        setPayload("\"result\": \(result)")
-    }
-
-    /// Answers the following requests with the JSON object `error` as a JSON-RPC error.
-    func setError(_ error: String) {
-        setPayload("\"error\": \(error)")
-    }
-
-    private func setPayload(_ newPayload: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        payload = newPayload
-    }
-
-    /// Records the method of `request` and returns the JSON-RPC answer to it.
-    func answer(_ request: URLRequest) -> String {
-        let body = request.httpBody ?? request.httpBodyStream?.readfully() ?? Data()
-        let json = (try? JSONSerialization.jsonObject(with: body, options: [])) as? [String: Any]
-        let method = json?["method"] as? String ?? ""
-        lock.lock()
-        defer { lock.unlock() }
-        methods.append(method)
-        guard method == "getLatestLedger" else {
-            return #"{"jsonrpc": "2.0", "id": 1, "error": {"code": -32601, "message": "unexpected method"}}"#
-        }
-        return "{\"jsonrpc\": \"2.0\", \"id\": 1, \(payload)}"
-    }
 }

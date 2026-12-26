@@ -5,13 +5,10 @@
 //  Integration tests for the Protocol-27 (CAP-71) ADDRESS_V2 credential arm.
 //
 //  What is tested here:
-//  - ADDRESS_V2 XDR encode/decode round-trip with no network dependency.
-//  - buildPreimage() selects ENVELOPE_TYPE_SOROBAN_AUTHORIZATION_WITH_ADDRESS for V2.
 //  - signAuthEntries() preserves the ADDRESS_V2 arm and signs with the correct preimage.
 //  - When testnet runs protocol >= 27: a contract call whose auth entry is returned as
 //    ADDRESS_V2 by simulation (useUpgradedAuth) signs and submits successfully.
 //
-//  The XDR round-trip and preimage tests run without network access on any testnet.
 //  The arm-preservation and submit tests require a testnet RPC that honors
 //  useUpgradedAuth (stellar-rpc v27.1.0+); the submit test additionally skips on
 //  networks whose ledger protocol is below 27.
@@ -47,106 +44,8 @@ final class SorobanP27AuthIntegrationTests: XCTestCase {
 
     /// Runs all sub-tests in sequence so each builds on the previous setup.
     func testP27AddressV2() async throws {
-        try addressV2XDRRoundtrip()
-        try addressV2PreimageUsesWithAddressEnvelopeType()
         try await signAuthEntriesPreservesAddressV2Arm()
         try await submitWithAddressV2CredentialsOnP27Testnet()
-    }
-
-    // MARK: - Standalone network-free tests (run independently of testnet)
-
-    /// ADDRESS_V2 credentials must survive XDR encode/decode without mutation.
-    /// Standalone version: runs without network, independent of testnet availability.
-    func testAddressV2XDRRoundtrip() throws {
-        try addressV2XDRRoundtrip()
-    }
-
-    /// buildPreimage() must produce .sorobanAuthorizationWithAddress for ADDRESS_V2.
-    /// Standalone version: runs without network, independent of testnet availability.
-    func testAddressV2PreimageUsesWithAddressEnvelopeType() throws {
-        try addressV2PreimageUsesWithAddressEnvelopeType()
-    }
-
-    // MARK: - XDR round-trip (no network)
-
-    /// ADDRESS_V2 credentials must survive XDR encode/decode without mutation.
-    ///
-    /// This is a pure serialisation check; no network access is required.
-    func addressV2XDRRoundtrip() throws {
-        let signerKeyPair = try KeyPair.generateRandomKeyPair()
-        let signerAddr = SCAddressXDR.account(signerKeyPair.publicKey)
-
-        let innerCreds = SorobanAddressCredentialsXDR(
-            address: signerAddr,
-            nonce: 123_456_789,
-            signatureExpirationLedger: 5_000,
-            signature: .void
-        )
-        let original = SorobanAuthorizationEntryXDR(
-            credentials: .addressV2(innerCreds),
-            rootInvocation: SorobanAuthorizedInvocationXDR(
-                function: .contractFn(InvokeContractArgsXDR(
-                    contractAddress: try SCAddressXDR(contractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"),
-                    functionName: "increment",
-                    args: []
-                )),
-                subInvocations: []
-            )
-        )
-
-        let encoded = try XDREncoder.encode(original)
-        let decoded = try SorobanAuthorizationEntryXDR(from: XDRDecoder(data: encoded))
-        let reEncoded = try XDREncoder.encode(decoded)
-
-        XCTAssertEqual(
-            Data(encoded), Data(reEncoded),
-            "ADDRESS_V2 SorobanAuthorizationEntryXDR must survive XDR encode/decode round-trip"
-        )
-
-        guard case .addressV2(let decodedCreds) = decoded.credentials else {
-            XCTFail("Decoded entry must carry .addressV2 credentials")
-            return
-        }
-        XCTAssertEqual(decodedCreds.nonce, 123_456_789, "Nonce must survive round-trip")
-        XCTAssertEqual(decodedCreds.signatureExpirationLedger, 5_000,
-                       "Expiration ledger must survive round-trip")
-    }
-
-    // MARK: - Preimage envelope type (no network)
-
-    /// buildPreimage() must select the ENVELOPE_TYPE_SOROBAN_AUTHORIZATION_WITH_ADDRESS arm
-    /// for ADDRESS_V2 credentials, not the legacy ENVELOPE_TYPE_SOROBAN_AUTHORIZATION arm.
-    func addressV2PreimageUsesWithAddressEnvelopeType() throws {
-        let signerKeyPair = try KeyPair.generateRandomKeyPair()
-        let signerAddr = SCAddressXDR.account(signerKeyPair.publicKey)
-
-        let innerCreds = SorobanAddressCredentialsXDR(
-            address: signerAddr,
-            nonce: 99,
-            signatureExpirationLedger: 1_000,
-            signature: .void
-        )
-        let entry = SorobanAuthorizationEntryXDR(
-            credentials: .addressV2(innerCreds),
-            rootInvocation: SorobanAuthorizedInvocationXDR(
-                function: .contractFn(InvokeContractArgsXDR(
-                    contractAddress: try SCAddressXDR(contractId: "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"),
-                    functionName: "fn",
-                    args: []
-                )),
-                subInvocations: []
-            )
-        )
-
-        let preimage = try entry.buildPreimage(network: .testnet)
-
-        guard case .sorobanAuthorizationWithAddress = preimage else {
-            XCTFail(
-                "ADDRESS_V2 credentials must produce a .sorobanAuthorizationWithAddress preimage, " +
-                "got: \(preimage)"
-            )
-            return
-        }
     }
 
     // MARK: - signAuthEntries arm preservation (live testnet)

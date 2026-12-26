@@ -132,6 +132,7 @@ final class StellarTomlTestCase: XCTestCase {
         XCTAssertEqual(stellarToml.issuerDocumentation.orgName, "Minimal Org")
         XCTAssertNil(stellarToml.accountInformation.version)
         XCTAssertNil(stellarToml.accountInformation.federationServer)
+        XCTAssertTrue(stellarToml.accountInformation.accounts.isEmpty)
         XCTAssertTrue(stellarToml.currenciesDocumentation.isEmpty)
         XCTAssertTrue(stellarToml.validatorsInformation.isEmpty)
         XCTAssertTrue(stellarToml.pointsOfContact.isEmpty)

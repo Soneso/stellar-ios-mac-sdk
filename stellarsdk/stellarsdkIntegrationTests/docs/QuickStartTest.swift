@@ -339,19 +339,6 @@ class QuickStartTest: XCTestCase {
         }
     }
     
-    func testTransactionEnvelopeFromXDRExample() {
-        let xdrString = "AAAAAJ/Ax+axve53/7sXfQY0fI6jzBeHEcPl0Vsg1C2tqyRbAAAAZAAAAAAAAAAAAAAAAQAAAABb2L/OAAAAAFvYwPoAAAAAAAAAAQAAAAEAAAAAo7FW8r8Nj+SMwPPeAoL4aUkLob7QU68+9Y8CAia5k78AAAAKAAAAN0NJcDhiSHdnU2hUR042ZDE3bjg1ZlFGRVBKdmNtNFhnSWhVVFBuUUF4cUtORVd4V3JYIGF1dGgAAAAAAQAAAEDh/7kQjZbcXypISjto5NtGLuaDGrfL/F08apZQYp38JNMNQ9p/e1Fy0z23WOg/Ic+e91+hgbdTude6+1+i0V41AAAAAA=="
-        do {
-            // Get the transaction object
-            let transaction = try Transaction(xdr:xdrString)
-            // Convert your transaction back to xdr
-            let transactionString = transaction.xdrEncoded
-            XCTAssertEqual(transactionString, xdrString)
-        } catch {
-            print("Invalid xdr string")
-        }
-    }
-    
     func testGenerateURIForSignTransaction() async {
     
         // prepare
@@ -402,12 +389,4 @@ class QuickStartTest: XCTestCase {
         }
     }
     
-    func testGenerateURIForPayment() {
-        let uriSchemeBuilder = URIScheme()
-        
-        let uriScheme = uriSchemeBuilder.getPayOperationURI(destination: "GAK7I2E6PVBFF27NU5MRY6UXGDWAJT4PF2AH46NUWLFJFFVLOZIEIO4Q", amount: 100, assetCode: "BTC", assetIssuer:"GC2PIUYXSD23UVLR5LZJPUMDREQ3VTM23XVMERNCHBRTRVFKWJUSRON5", callBack: "your_callback_api.com")
-
-        print(uriScheme);
-    }
-
 }

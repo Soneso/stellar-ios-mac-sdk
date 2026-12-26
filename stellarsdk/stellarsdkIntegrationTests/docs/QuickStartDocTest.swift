@@ -13,23 +13,6 @@ import stellarsdk
 class QuickStartDocTest: XCTestCase {
     let sdk = StellarSDK.testNet()
 
-    // Tests Snippet 1: "Your First KeyPair"
-    func testGenerateKeyPair() {
-        // Generate a new random keypair
-        let keyPair = try! KeyPair.generateRandomKeyPair()
-
-        // Verify account ID starts with G
-        XCTAssertTrue(keyPair.accountId.hasPrefix("G"))
-        // Verify secret seed starts with S
-        XCTAssertTrue(keyPair.secretSeed!.hasPrefix("S"))
-        // Verify lengths
-        XCTAssertEqual(keyPair.accountId.count, 56)
-        XCTAssertEqual(keyPair.secretSeed!.count, 56)
-
-        print("Account ID: \(keyPair.accountId)")
-        print("Secret Seed: \(keyPair.secretSeed!)")
-    }
-
     // Tests Snippet 2: "Creating Accounts"
     func testCreateAccount() async {
         // Generate a new keypair

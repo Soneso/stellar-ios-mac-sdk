@@ -84,9 +84,11 @@ final class XdrJsonHelperUnitTests: XCTestCase {
     }
 
     func testBooleanReadingRejectsOtherTypes() {
-        XCTAssertThrowsError(try XdrJson.bool(.string("true"), type: type)) { error in
-            guard case XdrJsonError.unexpectedType = error else {
-                return XCTFail("wrong error: \(error)")
+        for value in [XdrJsonValue.string("true"), .number("1")] {
+            XCTAssertThrowsError(try XdrJson.bool(value, type: type)) { error in
+                guard case XdrJsonError.unexpectedType = error else {
+                    return XCTFail("wrong error: \(error)")
+                }
             }
         }
     }

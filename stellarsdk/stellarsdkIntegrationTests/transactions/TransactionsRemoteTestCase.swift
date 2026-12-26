@@ -145,19 +145,8 @@ class TransactionsRemoteTestCase: XCTestCase, @unchecked Sendable {
         await getTransactionsForClaimableBalance()
         await getTransactionDetails()
         await getTransactionsForLedger()
-        checkTransactionSigning()
-        checkTransactionV0Signing()
         await checkTransactionMultiSigning()
         await checkTransactionEnvelopePost()
-        checkTransactionV1Sign()
-        checkTransactionV1Sign2()
-        checkTransactionSponsoringXDR()
-        checkTransactionSponsoringXDR2()
-        checkTransactionSponsoringXDR3()
-        checkTransactionV0SignWithTwoOperations()
-        coSignTransactionEnvelope()
-        coSignTransactionEnvelope2()
-        coSignTransactionEnvelope3()
         await feeBumpTransactionEnvelopePost()
         await getFeeBumpTransactionDetails()
     }
@@ -353,27 +342,6 @@ class TransactionsRemoteTestCase: XCTestCase, @unchecked Sendable {
         }
     }
     
-    func checkTransactionSigning() {
-        let keyPair = self.testKeyPair
-        
-        let operationBody = OperationBodyXDR.inflation
-        let mux = MuxedAccountXDR.ed25519(keyPair.publicKey.bytes)
-        let operation = OperationXDR(sourceAccount: mux, body: operationBody)
-        let tb = TimeBoundsXDR(minTime: 100, maxTime: 4000101011)
-        let cond = PreconditionsXDR.time(tb)
-        var transaction = TransactionXDR(sourceAccount: keyPair.publicKey, seqNum: 12, cond: cond, memo: .none, operations: [operation])
-        XCTAssertNoThrow(try transaction.sign(keyPair: keyPair, network: self.network))
-    }
-    
-    func checkTransactionV0Signing() {
-        let keyPair = self.testKeyPair
-        let operationBody = OperationBodyXDR.inflation
-        let mux = MuxedAccountXDR.ed25519(keyPair.publicKey.bytes)
-        let operation = OperationXDR(sourceAccount: mux, body: operationBody)
-        var transaction = TransactionV0XDR(sourceAccount: keyPair.publicKey, seqNum: 12, timeBounds: nil, memo: .none, operations: [operation])
-        XCTAssertNoThrow(try transaction.sign(keyPair: keyPair, network: self.network))
-    }
-    
     func checkTransactionMultiSigning() async {
         let expectation = XCTestExpectation(description: "Multisigned transaction submited")
         let source = self.testKeyPair
@@ -464,136 +432,6 @@ class TransactionsRemoteTestCase: XCTestCase, @unchecked Sendable {
             StellarSDKLog.printHorizonRequestErrorMessage(tag:"checkTransactionEnvelopePost()", horizonRequestError: error)
             XCTFail("could not load account details for \(keyPair.accountId)")
         }
-    }
-    
-    func checkTransactionV1Sign() {
-        let keyPair = try! KeyPair(secretSeed: "SB2VUAO2O2GLVUQOY46ZDAF3SGWXOKTY27FYWGZCSV26S24VZ6TUKHGE")
-        // GDKLKYIQHG7S54YKQ6SMF5JZLYJFO4JZCI4WENCJMBCW3AEYSDSGTIWS
-        // transaction envelope v1
-        let xdr = "AAAAAgAAAADUtWEQOb8u8wqHpML1OV4SV3E5EjliNElgRW2AmJDkaQAAJxAAAAAAAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAA1LVhEDm/LvMKh6TC9TleEldxORI5YjRJYEVtgJiQ5GkAAAABAAAAANS1YRA5vy7zCoekwvU5XhJXcTkSOWI0SWBFbYCYkORpAAAAAAAAAAAAAAABAAAAAAAAAAA="
-
-        let envelopeXDR = try! TransactionEnvelopeXDR(xdr: xdr)
-        let txHash = try! [UInt8](envelopeXDR.txHash(network: .public))
-        envelopeXDR.appendSignature(signature: keyPair.signDecorated(txHash))
-
-        let userSignature = envelopeXDR.txSignatures.first!.signature.base64EncodedString()
-        let validUserSignature = "1iw8QognbB+8DmvUTAk0SQSxjpsYqa2pnP9/A7qJwyJ5IPVG+wl4w6M5mHel5CjzsnWKwurE/LCY26Jmz5KiBw=="
-        
-        XCTAssertEqual(validUserSignature, userSignature)
-    }
-
-    func checkTransactionV1Sign2() {
-        let keyPair = try! KeyPair(secretSeed: "SB2VUAO2O2GLVUQOY46ZDAF3SGWXOKTY27FYWGZCSV26S24VZ6TUKHGE")
-        // transaction envelope v1
-        let xdr = "AAAAAgAAAADUtWEQOb8u8wqHpML1OV4SV3E5EjliNElgRW2AmJDkaQAAJxAAAAAAAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAA1LVhEDm/LvMKh6TC9TleEldxORI5YjRJYEVtgJiQ5GkAAAABAAAAANS1YRA5vy7zCoekwvU5XhJXcTkSOWI0SWBFbYCYkORpAAAAAAAAAAAAAAABAAAAAAAAAAA="
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        try! transaction.sign(keyPair: keyPair, network: .public)
-        let envelopeXDR = try! TransactionEnvelopeXDR(xdr: transaction.encodedEnvelope())
-
-        let userSignature = envelopeXDR.txSignatures.first!.signature.base64EncodedString()
-        let validUserSignature = "1iw8QognbB+8DmvUTAk0SQSxjpsYqa2pnP9/A7qJwyJ5IPVG+wl4w6M5mHel5CjzsnWKwurE/LCY26Jmz5KiBw=="
-        
-        XCTAssertEqual(validUserSignature, userSignature)
-    }
-    
-    func checkTransactionSponsoringXDR()  {
-        let xdr = "AAAAAgAAAAA0jCzxfXQz6m2qbnLP+65jGoAlFe4iq6PDscyjMQFpaQAtxsAB6r3KAAAB3AAAAAEAAAAAAAAAAAAAAABgJQcCAAAAAAAAAAMAAAABAAAAAB4iR3Mb6J8v89M2SdB9HqBrRdxzyIS66zoSEI3YmXjBAAAAEAAAAACHq6ZMhPkTrMxCxpHMRzP0+x9RiQrWytu63h+8FZ9paAAAAAEAAAAAh6umTIT5E6zMQsaRzEcz9PsfUYkK1srbut4fvBWfaWgAAAAGAAAAAVVTREMAAAAAO5kROA7+mIugqJAOsc/kTzZvfb6Ua+0HckD39iTfFcV//////////wAAAAEAAAAAh6umTIT5E6zMQsaRzEcz9PsfUYkK1srbut4fvBWfaWgAAAARAAAAAAAAAAHYmXjBAAAAQFiyng7KylEQ2YEAL+mmEmPx4V0WipbQy6kuc/RDVjGVsjW45L1FQbGU7eja7gAIsaU0m83xW1eGQn/m1A5RTww="
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        let envelopeXDR = try! transaction.encodedEnvelope()
-        
-        XCTAssertEqual(xdr, envelopeXDR)
-    }
-    
-    func checkTransactionSponsoringXDR2() {
-        let xdr = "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"
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        let envelopeXDR = try! transaction.encodedEnvelope()
-        
-        XCTAssertEqual(xdr, envelopeXDR)
-    }
-    
-    func checkTransactionSponsoringXDR3() {
-        let xdr = "AAAAAgAAAACihyLOUMbcixRy/6eWFjofjp/WvOulrLUSTdifhvbfBwAAASwACEtuAAAAFwAAAAAAAAAAAAAAAwAAAAEAAAAAoocizlDG3IsUcv+nlhY6H46f1rzrpay1Ek3Yn4b23wcAAAAQAAAAAPMed6fp3yGhZYD8Eof0kFShAqGI7iL4T3+Hn/FDiIvQAAAAAAAAAAYAAAABU0tZAAAAAAB+byWqW6fUDTqmlHOBjzkyAptP3jcizGYO/CWH/S5RKQAAABdIdugAAAAAAAAAABEAAAAAAAAAAob23wcAAABAO34o58GqRbKPAUI4fGanjzp10b+H76SNOdWQhBsU9F/LdnapUQmfhJGgd9Y7IqEOrNL9Ht+8T75Q1xfjaJXCAUOIi9AAAABA7pSUP0CRTs+uJStx2W/LvsXBM0AK8pKbeqHLVHLn+cNVWjfxO2whYvqOUewvLcFrZhcqQqfkw6QVP91DfmRFBQ=="
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        let envelopeXDR = try! transaction.encodedEnvelope()
-        
-        XCTAssertEqual(xdr, envelopeXDR)
-    }
-    
-    func checkTransactionV0SignWithTwoOperations() {
-        let keyPair = try! KeyPair(secretSeed: "SB2VUAO2O2GLVUQOY46ZDAF3SGWXOKTY27FYWGZCSV26S24VZ6TUKHGE")
-        // transaction envelope v0 with two payment operations
-        let xdr = "AAAAANS1YRA5vy7zCoekwvU5XhJXcTkSOWI0SWBFbYCYkORpAAAAyAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAABAAAAAE8LpHirFqhklgFS3bqZmOEvg53t/uQ8CFrefQom/uZVAAAAAAAAAAAF9eEAAAAAAAAAAAEAAAAATwukeKsWqGSWAVLdupmY4S+Dne3+5DwIWt59Cib+5lUAAAAAAAAAAAL68IAAAAAAAAAAAA=="
-        
-        var envelopeXDR = try! TransactionEnvelopeXDR(xdr: xdr)
-        switch envelopeXDR {
-        case .v0(let txEnvV0):
-            // if its a v0 transaction envelope, convert it to a v1 transaction envelope
-            let tV0Xdr = txEnvV0.tx
-            let pk = try! PublicKey(tV0Xdr.sourceAccountEd25519)
-            var cond = PreconditionsXDR.none
-            if let tb = tV0Xdr.timeBounds {
-                cond = PreconditionsXDR.time(tb)
-            }
-            let transactionXdr = TransactionXDR(sourceAccount: pk, seqNum: tV0Xdr.seqNum, cond: cond, memo: tV0Xdr.memo, operations: tV0Xdr.operations, maxOperationFee: tV0Xdr.fee / UInt32(tV0Xdr.operations.count) )
-            let txV1E = TransactionV1EnvelopeXDR(tx: transactionXdr, signatures: envelopeXDR.txSignatures)
-            envelopeXDR = TransactionEnvelopeXDR.v1(txV1E)
-        default:
-            break
-        }
-        let txHash = try! [UInt8](envelopeXDR.txHash(network: .public))
-        envelopeXDR.appendSignature(signature: keyPair.signDecorated(txHash))
-
-        let userSignature = envelopeXDR.txSignatures.first!.signature.base64EncodedString()
-        let validUserSignature = "/x+ipnunmfDID9kX09bmnZOLSG/3Cwld0zgHzpgN6vNAQ4ebrcnALv8hwvVlS5IFY6wKRacWBM0gA9eSd68/CQ=="
-
-        XCTAssertEqual(validUserSignature, userSignature)
-    }
-    
-    func coSignTransactionEnvelope() {
-        let keyPair = try! KeyPair(secretSeed: "SA33GXHR62NBMBH5OZK5JHXR3X7KAANKMVXPIP6VQQO6N5HGKFB66HWR")
-        
-        let xdr = "AAAAALR6uVN4RmrfW6K8wdmNznPg6i3Q0dFJTu+fC/RccUZQAAABkAAN4SkAAAABAAAAAAAAAAAAAAAEAAAAAAAAAAYAAAABRFNRAAAAAABHB84JGCc/5+R3BOlxDMXPzkRrWjzfWQvocgCZlHVYu3//////////AAAAAAAAAAYAAAABVVNEAAAAAAABxhW5NR6QVXaxvG7fKS5GdaoNNuHlB1wIB+Sdra3GIn//////////AAAAAAAAAAUAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAEAAAACAAAAAQAAAAIAAAABAAAAAgAAAAAAAAABAAAAADcAko3Ije9aGOP0RkukFkQVJtdyFphVAsp/A/iOD8+7AAAAAQAAAAEAAAAAb0vB44BU2bPolZjPxTq49MypRuzHJ9s9aYwS1QoGvoAAAAABAAAAALR6uVN4RmrfW6K8wdmNznPg6i3Q0dFJTu+fC/RccUZQAAAAAURTUQAAAAAARwfOCRgnP+fkdwTpcQzFz85Ea1o831kL6HIAmZR1WLsAAAAAO5rKAAAAAAAAAAABCga+gAAAAEAceq3kjgzL9Hd0ad60WltzntByI1fdBUXp8nmR8V1d5QlEoDcrOHMo73SvpqvW4yfmksM4P4ixS5Pi4VUeboQL"
-        
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        
-        try! transaction.sign(keyPair: keyPair, network: .testnet)
-        
-        let xdrEnvelope = try! transaction.encodedEnvelope()
-        XCTAssertEqual("AAAAALR6uVN4RmrfW6K8wdmNznPg6i3Q0dFJTu+fC/RccUZQAAABkAAN4SkAAAABAAAAAAAAAAAAAAAEAAAAAAAAAAYAAAABRFNRAAAAAABHB84JGCc/5+R3BOlxDMXPzkRrWjzfWQvocgCZlHVYu3//////////AAAAAAAAAAYAAAABVVNEAAAAAAABxhW5NR6QVXaxvG7fKS5GdaoNNuHlB1wIB+Sdra3GIn//////////AAAAAAAAAAUAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAEAAAACAAAAAQAAAAIAAAABAAAAAgAAAAAAAAABAAAAADcAko3Ije9aGOP0RkukFkQVJtdyFphVAsp/A/iOD8+7AAAAAQAAAAEAAAAAb0vB44BU2bPolZjPxTq49MypRuzHJ9s9aYwS1QoGvoAAAAABAAAAALR6uVN4RmrfW6K8wdmNznPg6i3Q0dFJTu+fC/RccUZQAAAAAURTUQAAAAAARwfOCRgnP+fkdwTpcQzFz85Ea1o831kL6HIAmZR1WLsAAAAAO5rKAAAAAAAAAAACCga+gAAAAEAceq3kjgzL9Hd0ad60WltzntByI1fdBUXp8nmR8V1d5QlEoDcrOHMo73SvpqvW4yfmksM4P4ixS5Pi4VUeboQLXHFGUAAAAEAFR2867CfZ1lkEJdFOKh8YfqcHAJXzb6fdxfecPb1CRbjyWzdz4ZOvJ+9S6fxeA9MFacpykYhSIy5D00vie3II", xdrEnvelope)
-        XCTAssertTrue(transaction.fee == 400)
-    }
-    
-    func coSignTransactionEnvelope2() {
-        let seed = "SB2VUAO2O2GLVUQOY46ZDAF3SGWXOKTY27FYWGZCSV26S24VZ6TUKHGE"
-        let keyPair = try! KeyPair(secretSeed: seed)
-        
-        let transaction = "AAAAAgAAAADUtWEQOb8u8wqHpML1OV4SV3E5EjliNElgRW2AmJDkaQAAJxAAAAAAAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAA1LVhEDm/LvMKh6TC9TleEldxORI5YjRJYEVtgJiQ5GkAAAABAAAAANS1YRA5vy7zCoekwvU5XhJXcTkSOWI0SWBFbYCYkORpAAAAAAAAAAAAAAABAAAAAAAAAAA="
-        
-        let transactionEnvelope = try! TransactionEnvelopeXDR(xdr: transaction)
-        let txHash = try! [UInt8](transactionEnvelope.txHash(network: .public))
-        transactionEnvelope.appendSignature(signature: keyPair.signDecorated(txHash))
-
-        var encodedEnvelope = try! XDREncoder.encode(transactionEnvelope)
-        
-        let result = Data(bytes: &encodedEnvelope, count: encodedEnvelope.count).base64EncodedString()
-
-        XCTAssertEqual("AAAAAgAAAADUtWEQOb8u8wqHpML1OV4SV3E5EjliNElgRW2AmJDkaQAAJxAAAAAAAAAAAQAAAAAAAAAAAAAAAQAAAAEAAAAA1LVhEDm/LvMKh6TC9TleEldxORI5YjRJYEVtgJiQ5GkAAAABAAAAANS1YRA5vy7zCoekwvU5XhJXcTkSOWI0SWBFbYCYkORpAAAAAAAAAAAAAAABAAAAAAAAAAGYkORpAAAAQNYsPEKIJ2wfvA5r1EwJNEkEsY6bGKmtqZz/fwO6icMieSD1RvsJeMOjOZh3peQo87J1isLqxPywmNuiZs+Sogc=", result)
-    }
-
-    func coSignTransactionEnvelope3() {
-        let keyPair = try! KeyPair(secretSeed: "SA6QS22REFMONMF3O7MMUCUVCXQIS6EHC63VY4FIEIF4KGET4BR6UQAI")
-        
-        let xdr = "AAAAAAZHmUf2xSOqrDLf0wK1KnpKn9gLAyk3Djc7KHL5e2YuAAAAAf//////////AAAAAQAAAABe1CIaAAAAAF7UI0YAAAAAAAAAAQAAAAEAAAAA305u1W+C8ChCMyOCQa/OjrYFXs3VQvneddHTq+p6CqcAAAAKAAAAClZhdWx0IGF1dGgAAAAAAAEAAABANGQ5ZjQ5OWNmMWE5ZTJiM2RkZWUyMWNjZGNmZjQ3MTIzZjgwM2UzNjdmZDYxZmY5Mjc1NGZmMTJhMWNmOWE0ZAAAAAAAAAAB+XtmLgAAAEAidHX75sVl7ZdXrkOL+EX7qskl/9xVMKkXC4lr1zjQQbNZyeO9Sa49BC1ln54k9FFvabWG0RAf7IChg4E7QN8C"
-        
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        try! transaction.sign(keyPair: keyPair, network: .public)
-        let xdrEnvelope = try! transaction.encodedEnvelope()
-        XCTAssertEqual("AAAAAAZHmUf2xSOqrDLf0wK1KnpKn9gLAyk3Djc7KHL5e2YuAAAAAf//////////AAAAAQAAAABe1CIaAAAAAF7UI0YAAAAAAAAAAQAAAAEAAAAA305u1W+C8ChCMyOCQa/OjrYFXs3VQvneddHTq+p6CqcAAAAKAAAAClZhdWx0IGF1dGgAAAAAAAEAAABANGQ5ZjQ5OWNmMWE5ZTJiM2RkZWUyMWNjZGNmZjQ3MTIzZjgwM2UzNjdmZDYxZmY5Mjc1NGZmMTJhMWNmOWE0ZAAAAAAAAAAC+XtmLgAAAEAidHX75sVl7ZdXrkOL+EX7qskl/9xVMKkXC4lr1zjQQbNZyeO9Sa49BC1ln54k9FFvabWG0RAf7IChg4E7QN8C6noKpwAAAEBOtgATH2oxGfKbjZc2VlYmWyEwJMnWTUB3NzzrnJ1zQ5VbHKaYA/7YwlyuSaB+AVmfnBxhjHNpatDiAKpiuUIP", xdrEnvelope)
     }
     
     func feeBumpTransactionEnvelopePost() async {

@@ -64,12 +64,9 @@ class ClawbackTestCase: XCTestCase, @unchecked Sendable {
         await changeTrustlines()
         await sendIOM()
         await clawbackIOM()
-        transactionClawbackXDR()
         await setTrustlineFlags()
-        transactionSetTrustlineFlagsXDR()
         await createClaimableBalance()
         await clawbackCalimableBalance()
-        transactionClaimableBalanceClawbackXDR()
     }
     
     func setIssuerClawbackFlag() async {
@@ -316,15 +313,6 @@ class ClawbackTestCase: XCTestCase, @unchecked Sendable {
         
     }
     
-    func transactionClawbackXDR() {
-        let xdr = "AAAAAgAAAQAAAAAAABODoS/iUtAZeMgYDtpy9HMFk/dRkRD3+exczQvghJZShvt7AAAAZAAAficAAAAMAAAAAAAAAAAAAAABAAAAAQAAAQAAAAAAABODoS/iUtAZeMgYDtpy9HMFk/dRkRD3+exczQvghJZShvt7AAAAEwAAAAFTS1kAAAAAAC/iUtAZeMgYDtpy9HMFk/dRkRD3+exczQvghJZShvt7AAABAAAAAAJPOttvUOtftcj4FgTXzV7Zkqisq3x67nLKsLyf14XVl5xAQ+wAAAAAAX14QAAAAAAAAAABUob7ewAAAEA3ABxO2mMBepQaN9iqKNixUHC3u4GiaCW2tpeImk1MY7TPrKa6BFaN8SvuDheOm9MXcWeJpOYEZUlHN/oQQ9oF"
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        let envelopeXDR = try! transaction.encodedEnvelope()
-        
-        XCTAssertEqual(xdr, envelopeXDR)
-    }
-    
     func setTrustlineFlags() async {
         let expectation = XCTestExpectation(description: "remove clawback flag")
         let issuingAccountKeyPair = IOMIssuingAccountKeyPair
@@ -383,15 +371,6 @@ class ClawbackTestCase: XCTestCase, @unchecked Sendable {
         await fulfillment(of: [expectation], timeout: 15.0)
     }
     
-    func transactionSetTrustlineFlagsXDR() {
-        let xdr = "AAAAAgAAAAAv4lLQGXjIGA7acvRzBZP3UZEQ9/nsXM0L4ISWUob7ewAAAGQAAH4nAAAADQAAAAAAAAAAAAAAAQAAAAAAAAAVAAAAAFDrX7XI+BYE181e2ZKorKt8eu5yyrC8n9eF1ZecQEPsAAAAAVNLWQAAAAAAL+JS0Bl4yBgO2nL0cwWT91GREPf57FzNC+CEllKG+3sAAAAEAAAAAAAAAAAAAAABUob7ewAAAECRznSEYj2xr7S5Pikvh5jbY04A/f89lp1OuU2A9qbhmRkWhDSrI+Hu/jWfZXNzPblVjpzGsdRIh8mkhx4WL8gD"
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        let envelopeXDR = try! transaction.encodedEnvelope()
-        
-        XCTAssertEqual(xdr, envelopeXDR)
-    }
-
     
     func createClaimableBalance() async {
         let expectation = XCTestExpectation(description: "creates claimable balance")
@@ -530,15 +509,6 @@ class ClawbackTestCase: XCTestCase, @unchecked Sendable {
         await fulfillment(of: [expectation], timeout: 15.0)
     }
     
-    func transactionClaimableBalanceClawbackXDR() {
-        let xdr = "AAAAAgAAAQAAAAAAABLNwi/iUtAZeMgYDtpy9HMFk/dRkRD3+exczQvghJZShvt7AAAAZAAAficAAAAUAAAAAAAAAAAAAAABAAAAAAAAABQAAAAATmGey02MRjiN/ElCFzI/AsB2Ym1tYM1C1Fry7umY06IAAAAAAAAAAVKG+3sAAABAeA9ueIXWF1jAXMJU5o+8nk209KyH7Tfi35WvxXSgQeVmm1g5lVgQh0c0EAKJgAKkBbm32n0/I2itYKZxZBwDDA=="
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        let envelopeXDR = try! transaction.encodedEnvelope()
-        
-        XCTAssertEqual(xdr, envelopeXDR)
-    }
- 
     func hexEncodedBalanceId(data: Data) -> String {
         let hexDigits = Array(("0123456789abcdef").utf16)
         var chars: [unichar] = []

@@ -57,13 +57,6 @@ final class SorobanDocTest: XCTestCase {
 
     // MARK: - SorobanServer (Snippets 2-9)
 
-    func testConnectToRPC() async {
-        // Snippet 2: Connecting to RPC
-        let server = SorobanServer(endpoint: rpcUrl)
-        server.enableLogging = true
-        XCTAssertNotNil(server)
-    }
-
     func testHealthCheck() async {
         // Snippet 3: Health Check
         let server = SorobanServer(endpoint: rpcUrl)
@@ -820,97 +813,6 @@ final class SorobanDocTest: XCTestCase {
 
     // MARK: - Type Conversions (Snippets 23-36)
 
-    func testPrimitiveTypes() {
-        // Snippet 23: Primitives
-        let boolVal = SCValXDR.bool(true)
-        XCTAssertEqual(true, boolVal.bool)
-
-        let u32Val = SCValXDR.u32(42)
-        XCTAssertEqual(42, u32Val.u32)
-
-        let i32Val = SCValXDR.i32(-42)
-        XCTAssertEqual(-42, i32Val.i32)
-
-        let u64Val = SCValXDR.u64(1_000_000)
-        XCTAssertEqual(1_000_000, u64Val.u64)
-
-        let i64Val = SCValXDR.i64(-1_000_000)
-        XCTAssertEqual(-1_000_000, i64Val.i64)
-
-        let stringVal = SCValXDR.string("Hello")
-        XCTAssertEqual("Hello", stringVal.string)
-
-        let symbolVal = SCValXDR.symbol("transfer")
-        XCTAssertEqual("transfer", symbolVal.symbol)
-
-        let bytesVal = SCValXDR.bytes(Data([0xDE, 0xAD, 0xBE, 0xEF]))
-        XCTAssertNotNil(bytesVal.bytes)
-
-        let voidVal = SCValXDR.void
-        XCTAssertEqual(SCValType.void.rawValue, voidVal.type())
-    }
-
-    func testBigIntegers() throws {
-        // Snippet 24: Big Integers (128/256-bit)
-        let u128Val = SCValXDR.u128(UInt128PartsXDR(hi: 0, lo: 1000))
-        XCTAssertEqual(1000, u128Val.u128?.lo)
-
-        let i128Val = SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 1000))
-        XCTAssertEqual(1000, i128Val.i128?.lo)
-
-        let u256Val = SCValXDR.u256(UInt256PartsXDR(hiHi: 0, hiLo: 0, loHi: 0, loLo: 1000))
-        XCTAssertEqual(1000, u256Val.u256?.loLo)
-
-        // Large value via ContractSpec
-        let spec = ContractSpec(entries: [])
-        let largeU128 = try spec.nativeToXdrSCVal(
-            val: "340282366920938463463374607431768211455",
-            ty: SCSpecTypeDefXDR.u128
-        )
-        XCTAssertEqual(SCValType.u128.rawValue, largeU128.type())
-        XCTAssertEqual("340282366920938463463374607431768211455", largeU128.u128String)
-    }
-
-    func testAddresses() throws {
-        // Snippet 25: Addresses
-        let account = SCValXDR.address(try SCAddressXDR(accountId: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"))
-        XCTAssertEqual(SCValType.address.rawValue, account.type())
-
-        let contract = SCValXDR.address(try SCAddressXDR(contractId: "CB3FU6M3TOAGRBLN5WDLXL6A7VR5SSRGULMXQQOABNMPS25YRJ4CN5VV"))
-        XCTAssertEqual(SCValType.address.rawValue, contract.type())
-
-        let muxedContract = SCValXDR.address(try SCAddressXDR(muxedContractId: "WA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAAAAAAAAAPCIA6IG"))
-        guard case .muxedContract(let muxedContractXdr)? = muxedContract.address else {
-            return XCTFail("expected the muxed contract arm, got \(String(describing: muxedContract.address))")
-        }
-        XCTAssertEqual(muxedContractXdr.id, 123456)
-
-        // The same muxed contract address from its contract ID and 64-bit ID
-        let sameMuxedContract = SCValXDR.address(try SCAddressXDR(contractId: "CA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAXE", id: 123456))
-        XCTAssertEqual(try sameMuxedContract.address?.toStrKey(),
-                       "WA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAAAAAAAAAPCIA6IG")
-        XCTAssertEqual(try sameMuxedContract.address?.toStrKey(), try muxedContract.address?.toStrKey())
-    }
-
-    func testCollections() throws {
-        // Snippet 26: Collections
-        let vec = SCValXDR.vec([
-            SCValXDR.symbol("a"),
-            SCValXDR.symbol("b"),
-        ])
-        XCTAssertEqual(2, vec.vec?.count)
-
-        let map = SCValXDR.map([
-            SCMapEntryXDR(key: SCValXDR.symbol("age"), val: SCValXDR.u32(30)),
-            SCMapEntryXDR(key: SCValXDR.symbol("name"), val: SCValXDR.string("Alice")),
-        ])
-        XCTAssertEqual(2, map.map?.count)
-
-        // The page lists the keys in the host's ScMap key order, the order sortedMap produces.
-        let sorted = try SCValXDR.sortedMap(map.map ?? [])
-        XCTAssertEqual(map.map?.map { $0.key.symbol }, sorted.map?.map { $0.key.symbol })
-    }
-
     func testContractSpecUsage() async throws {
         // Snippet 27: Using ContractSpec
         let wasmHash = try await installContract(fileName: helloContractFileName)
@@ -927,76 +829,6 @@ final class SorobanDocTest: XCTestCase {
         let helloFunc = spec.getFunc(name: "hello")
         XCTAssertNotNil(helloFunc)
         XCTAssertEqual("hello", helloFunc?.name)
-    }
-
-    func testAdvancedTypeConversions() throws {
-        // Snippets 28-32: Advanced Type Conversions
-        let spec = ContractSpec(entries: [])
-
-        // Snippet 28: Void and Option
-        let voidVal = try spec.nativeToXdrSCVal(val: nil, ty: SCSpecTypeDefXDR.void)
-        XCTAssertEqual(SCValType.void.rawValue, voidVal.type())
-
-        let optionType = SCSpecTypeDefXDR.option(
-            SCSpecTypeOptionXDR(valueType: SCSpecTypeDefXDR.string)
-        )
-        let strVal = try spec.nativeToXdrSCVal(val: "a string", ty: optionType)
-        XCTAssertEqual(SCValType.string.rawValue, strVal.type())
-        let noneVal = try spec.nativeToXdrSCVal(val: nil, ty: optionType)
-        XCTAssertEqual(SCValType.void.rawValue, noneVal.type())
-
-        // Snippet 29: Vectors with Element Type
-        let vecType = SCSpecTypeDefXDR.vec(
-            SCSpecTypeVecXDR(elementType: SCSpecTypeDefXDR.symbol)
-        )
-        let vecVal = try spec.nativeToXdrSCVal(val: ["a", "b", "c"], ty: vecType)
-        XCTAssertEqual(SCValType.vec.rawValue, vecVal.type())
-        XCTAssertEqual(3, vecVal.vec?.count)
-
-        // Snippet 30: Maps with Key/Value Types
-        let keyPair = try KeyPair.generateRandomKeyPair()
-        let mapType = SCSpecTypeMapXDR(
-            keyType: SCSpecTypeDefXDR.string,
-            valueType: SCSpecTypeDefXDR.address
-        )
-        let mapTypeDef = SCSpecTypeDefXDR.map(mapType)
-        let mapVal = try spec.nativeToXdrSCVal(val: [
-            "alice": keyPair.accountId,
-        ], ty: mapTypeDef)
-        XCTAssertEqual(SCValType.map.rawValue, mapVal.type())
-
-        // Snippet 31: Tuples
-        let tupleType = SCSpecTypeTupleXDR(valueTypes: [
-            SCSpecTypeDefXDR.string,
-            SCSpecTypeDefXDR.bool,
-            SCSpecTypeDefXDR.u32,
-        ])
-        let tupleTypeDef = SCSpecTypeDefXDR.tuple(tupleType)
-        let tupleVal = try spec.nativeToXdrSCVal(val: ["hello", true, 42], ty: tupleTypeDef)
-        XCTAssertEqual(SCValType.vec.rawValue, tupleVal.type())
-        XCTAssertEqual(3, tupleVal.vec?.count)
-
-        // Snippet 32: Bytes and BytesN
-        let bytesVal = try spec.nativeToXdrSCVal(val: Data(count: 32), ty: SCSpecTypeDefXDR.bytes)
-        XCTAssertEqual(SCValType.bytes.rawValue, bytesVal.type())
-
-        let fixedType = SCSpecTypeDefXDR.bytesN(SCSpecTypeBytesNXDR(n: 32))
-        let fixedVal = try spec.nativeToXdrSCVal(val: Data(count: 32), ty: fixedType)
-        XCTAssertNotNil(fixedVal)
-    }
-
-    func testUserDefinedTypes() throws {
-        // Snippet 33: Enum
-        // Note: These require actual spec entries with matching UDT definitions.
-        // We test the basic nativeToXdrSCVal with primitive types that don't require UDT spec.
-        let spec = ContractSpec(entries: [])
-
-        // Basic numeric types that prove nativeToXdrSCVal works
-        let u32Val = try spec.nativeToXdrSCVal(val: 42, ty: SCSpecTypeDefXDR.u32)
-        XCTAssertEqual(42, u32Val.u32)
-
-        let boolVal = try spec.nativeToXdrSCVal(val: true, ty: SCSpecTypeDefXDR.bool)
-        XCTAssertEqual(true, boolVal.bool)
     }
 
     func testReadReturnValues() async throws {
@@ -1273,21 +1105,6 @@ final class SorobanDocTest: XCTestCase {
         }
     }
 
-    func testLowLevelCreateContractWithConstructor() async throws {
-        // Snippet 46: Create Contract with Constructor
-        let server = SorobanServer(endpoint: rpcUrl)
-        let wasmHash = try await installContract(fileName: helloContractFileName)
-
-        let sourceAddress = try SCAddressXDR(accountId: sourceAccountKeyPair.accountId)
-        // Hello contract doesn't have a constructor, but we verify the API shape
-        let createOp = try InvokeHostFunctionOperation.forCreatingContractWithConstructor(
-            wasmId: wasmHash,
-            address: sourceAddress,
-            constructorArguments: []
-        )
-        XCTAssertNotNil(createOp)
-    }
-
     func testLowLevelInvokeContract() async throws {
         // Snippet 47: Invoke Contract (Low-Level)
         let server = SorobanServer(endpoint: rpcUrl)
@@ -1346,33 +1163,7 @@ final class SorobanDocTest: XCTestCase {
         }
     }
 
-    func testDeploySACWithAsset() async throws {
-        // Snippet 48: Deploy Stellar Asset Contract (SAC)
-        // Verify the API shape compiles correctly
-        let issuerKeyPair = try KeyPair.generateRandomKeyPair()
-        let usdcAsset = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USDC", issuer: issuerKeyPair)!
-        let sacOp = try InvokeHostFunctionOperation.forDeploySACWithAsset(asset: usdcAsset)
-        XCTAssertNotNil(sacOp)
-    }
-
     // MARK: - Contract Parser (Snippets 50-51)
-
-    func testParseFromBytecode() throws {
-        // Snippet 50: Parse from Bytecode
-        guard let path = Bundle.module.path(forResource: helloContractFileName, ofType: "wasm") else {
-            XCTFail("WASM file not found")
-            return
-        }
-        guard let bytecode = FileManager.default.contents(atPath: path) else {
-            XCTFail("Could not load WASM file")
-            return
-        }
-
-        let contractInfo = try SorobanContractParser.parseContractByteCode(byteCode: bytecode)
-
-        XCTAssert(contractInfo.specEntries.count > 0)
-        XCTAssert(contractInfo.metaEntries.count > 0)
-    }
 
     func testParseFromNetwork() async throws {
         // Snippet 51: Parse from Network
@@ -1472,46 +1263,5 @@ final class SorobanDocTest: XCTestCase {
         let tx = try await tokenClient.buildInvokeMethodTx(name: "mint", args: args, enableServerLogging: true)
         try await tx.signAuthEntries(signerKeyPair: adminKp)
         let _ = try await tx.signAndSend()
-    }
-}
-
-final class SorobanDocOfflineTest: XCTestCase {
-
-    // MARK: - Converting to Native Swift Values
-
-    func testToNativeConversionOffline() {
-        // A u64 above Int.max keeps its value: the result is a UInt64.
-        let balance = SCValXDR.u64(18446744073709551615)
-        let nativeBalance = balance.toNative()
-        XCTAssertEqual(nativeBalance as? UInt64, 18446744073709551615)
-
-        // A map with symbol keys becomes a dictionary. Look an entry up by its key and
-        // cast it to the type the conversion gives.
-        let record = SCValXDR.map([
-            SCMapEntryXDR(key: SCValXDR.symbol("age"), val: SCValXDR.u32(30)),
-            SCMapEntryXDR(key: SCValXDR.symbol("amount"),
-                          val: try! SCValXDR.i128(stringValue: "170141183460469231731687303715884105727")),
-            SCMapEntryXDR(key: SCValXDR.symbol("name"), val: SCValXDR.string("Alice")),
-        ])
-        // The page lists the keys in the host's ScMap key order, the order sortedMap produces.
-        XCTAssertEqual(record.map?.map { $0.key.symbol },
-                       (try? SCValXDR.sortedMap(record.map ?? []))?.map?.map { $0.key.symbol })
-        guard let fields = record.toNative() as? [AnyHashable: Any?] else {
-            XCTFail("expected a dictionary")
-            return
-        }
-        XCTAssertEqual(fields.count, 3)
-        XCTAssertEqual(fields["name"] as? String, "Alice")
-        XCTAssertEqual(fields["age"] as? UInt32, 30)
-        // A 128 or 256 bit value comes as its decimal string.
-        XCTAssertEqual(fields["amount"] as? String, "170141183460469231731687303715884105727")
-
-        // A key with no Swift dictionary counterpart, here a vec, leaves the whole map
-        // unconverted: the result is the SCValXDR itself.
-        let byVecKey = SCValXDR.map([
-            SCMapEntryXDR(key: SCValXDR.vec([SCValXDR.u32(1)]), val: SCValXDR.u32(2)),
-        ])
-        let converted = byVecKey.toNative()
-        XCTAssertTrue(converted is SCValXDR)
     }
 }

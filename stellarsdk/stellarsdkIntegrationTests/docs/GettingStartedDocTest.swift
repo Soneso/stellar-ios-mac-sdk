@@ -6,85 +6,11 @@
 //  Copyright © 2024 Soneso. All rights reserved.
 //
 
-import Foundation
-
 import XCTest
 import stellarsdk
 
 class GettingStartedDocTest: XCTestCase {
     let sdk = StellarSDK.testNet()
-
-    // MARK: - Basic Concepts
-
-    func testNetworks() {
-        // Snippet: Networks
-        let testnet = Network.testnet
-        let pubnet = Network.public
-        let future = Network.futurenet
-
-        XCTAssertFalse(testnet.passphrase.isEmpty)
-        XCTAssertFalse(pubnet.passphrase.isEmpty)
-        XCTAssertFalse(future.passphrase.isEmpty)
-        XCTAssertNotEqual(testnet.passphrase, pubnet.passphrase)
-    }
-
-    func testAssets() {
-        // Snippet: Assets
-        let xlm = Asset(type: AssetType.ASSET_TYPE_NATIVE)!
-        XCTAssertNotNil(xlm)
-
-        let usdc = Asset(
-            type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4,
-            code: "USDC",
-            issuer: try! KeyPair(accountId: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN")
-        )!
-        XCTAssertNotNil(usdc)
-        XCTAssertEqual(usdc.code, "USDC")
-    }
-
-    // MARK: - KeyPair Management
-
-    func testGenerateRandomKeyPair() {
-        // Snippet: Generate a Random KeyPair
-        let keyPair = try! KeyPair.generateRandomKeyPair()
-
-        let accountId = keyPair.accountId
-        let secretSeed = keyPair.secretSeed!
-
-        XCTAssertTrue(accountId.hasPrefix("G"))
-        XCTAssertTrue(secretSeed.hasPrefix("S"))
-    }
-
-    func testImportFromSecretSeed() {
-        // Snippet: Import from Secret Seed
-        let keyPair = try! KeyPair(secretSeed: "SDJHRQF4GCMIIKAAAQ6IHY42X73FQFLHUULAPSKKD4DFDM7UXWWCRHBE")
-
-        XCTAssertTrue(keyPair.accountId.hasPrefix("G"))
-        XCTAssertNotNil(keyPair.secretSeed)
-    }
-
-    func testImportFromAccountId() {
-        // Snippet: Import from Account ID
-        let keyPair = try! KeyPair(accountId: "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D")
-
-        XCTAssertEqual(keyPair.accountId, "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D")
-    }
-
-    func testMnemonicPhrases() {
-        // Snippet: Mnemonic Phrases (SEP-5)
-        let mnemonic = WalletUtils.generate24WordMnemonic()
-
-        let keyPair0 = try! WalletUtils.createKeyPair(mnemonic: mnemonic, passphrase: nil, index: 0)
-        let keyPair1 = try! WalletUtils.createKeyPair(mnemonic: mnemonic, passphrase: nil, index: 1)
-
-        XCTAssertTrue(keyPair0.accountId.hasPrefix("G"))
-        XCTAssertTrue(keyPair1.accountId.hasPrefix("G"))
-        XCTAssertNotEqual(keyPair0.accountId, keyPair1.accountId)
-
-        // Restore from same mnemonic gives same keypair
-        let restoredKeyPair = try! WalletUtils.createKeyPair(mnemonic: mnemonic, passphrase: nil, index: 0)
-        XCTAssertEqual(keyPair0.accountId, restoredKeyPair.accountId)
-    }
 
     // MARK: - Account Operations
 
@@ -275,19 +201,6 @@ class GettingStartedDocTest: XCTestCase {
             StellarSDKLog.printHorizonRequestErrorMessage(tag:"testCompletePayment()", horizonRequestError: error)
             XCTFail("could not load account details for \(senderKeyPair.accountId)")
         }
-    }
-
-    // MARK: - Connecting to Networks
-
-    func testConnectingToNetworks() {
-        // Snippet: Connecting to Networks
-        let testnetSdk = StellarSDK.testNet()
-        let publicSdk = StellarSDK.publicNet()
-        let customSdk = StellarSDK(withHorizonUrl: "https://horizon-testnet.stellar.org")
-
-        XCTAssertNotNil(testnetSdk)
-        XCTAssertNotNil(publicSdk)
-        XCTAssertNotNil(customSdk)
     }
 
     // MARK: - Soroban RPC

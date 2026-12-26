@@ -237,6 +237,12 @@ class TransactionEnvelopeXDRUnitTests: XCTestCase {
 
     // MARK: - Round Trip Tests
 
+    func testTransactionEnvelopeXDRFromTextThatIsNoEnvelope() {
+        XCTAssertThrowsError(try TransactionEnvelopeXDR(xdr: "not_valid_xdr")) { error in
+            guard case XDRDecoder.Error.prematureEndOfData = error else { return XCTFail("\(error)") }
+        }
+    }
+
     func testTransactionEnvelopeXDRRoundTrip() throws {
         let keyPair = try KeyPair.generateRandomKeyPair()
         let sourcePublicKey = keyPair.publicKey
