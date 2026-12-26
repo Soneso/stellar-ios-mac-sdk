@@ -227,7 +227,8 @@ class Sep45DocTest: XCTestCase {
         // Empty signers list — no signatures will be added
         let jwtResult = await webAuth.jwtToken(
             forContractAccount: clientContractId,
-            signers: []
+            signers: [],
+            signatureExpirationLedger: 1500000
         )
 
         switch jwtResult {

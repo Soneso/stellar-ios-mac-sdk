@@ -112,8 +112,8 @@ public final class WebAuthForContracts: @unchecked Sendable {
     public let network: Network
     /// Whether to use application/x-www-form-urlencoded (true) or application/json (false) for requests.
     public var useFormUrlEncoded: Bool = true
-    /// The URL of the Soroban RPC server that `jwtToken` asks for the latest ledger when it signs
-    /// without a `signatureExpirationLedger`.
+    /// The URL of the Soroban RPC server that `jwtToken` asks for the latest ledger when it gets no
+    /// `signatureExpirationLedger`.
     ///
     /// Testnet has a default; on every other network the value is nil unless it is given to the
     /// initializer or set here, also on an instance from `from(domain:network:secure:)`. A login
@@ -195,7 +195,7 @@ public final class WebAuthForContracts: @unchecked Sendable {
     /// - Parameter serverSigningKey: The server public key (G... address), taken from stellar.toml.
     /// - Parameter serverHomeDomain: The server home domain of the server where the stellar.toml was loaded from.
     /// - Parameter network: The network used.
-    /// - Parameter sorobanRpcUrl: Optional Soroban RPC URL. Only testnet has a default; on every other network, `jwtToken` with signers needs this URL or a `signatureExpirationLedger`.
+    /// - Parameter sorobanRpcUrl: Optional Soroban RPC URL. Only testnet has a default; on every other network, `jwtToken` needs this URL or a `signatureExpirationLedger`.
     /// - Throws: WebAuthForContractsError if parameters are invalid
     public init(
         authEndpoint: String,
@@ -263,7 +263,7 @@ public final class WebAuthForContracts: @unchecked Sendable {
     /// - Parameter clientDomain: Domain of the client application for mutual authentication
     /// - Parameter clientDomainAccountKeyPair: KeyPair for client domain signing. If it includes a private key, it will be used directly
     /// - Parameter clientDomainSigningCallback: Function for remote client domain signing. Accepts SorobanAuthorizationEntryXDR, returns signed entry
-    /// - Parameter signatureExpirationLedger: Optional expiration ledger for signatures. If nil and signers are provided, set to the latest ledger of the server at `sorobanRpcUrl` + 10; without that URL the login fails with `.parsingError`
+    /// - Parameter signatureExpirationLedger: Optional ledger at which the authorization entries of the client and the client domain expire, needed with and without signers. If nil, set to the latest ledger of the server at `sorobanRpcUrl` + 10; without that URL the login fails with `.parsingError`
     /// - Returns: GetContractJWTTokenResponseEnum with JWT token on success or error details on failure
     ///
     /// Example:
@@ -357,9 +357,9 @@ public final class WebAuthForContracts: @unchecked Sendable {
                 return .failure(error: .parsingError(message: "Challenge validation failed: \(error.localizedDescription)"))
             }
 
-            // Auto-fill signatureExpirationLedger if not provided and signers are present
+            // The network refuses an entry whose expiration ledger has passed, also when the entry needs no signature.
             var effectiveExpirationLedger = signatureExpirationLedger
-            if !signers.isEmpty && effectiveExpirationLedger == nil {
+            if effectiveExpirationLedger == nil {
                 guard let rpcUrl = sorobanRpcUrl else {
                     return .failure(error: .parsingError(message: "No Soroban RPC URL to read the latest ledger from. Set sorobanRpcUrl, or pass signatureExpirationLedger."))
                 }
@@ -441,6 +441,9 @@ public final class WebAuthForContracts: @unchecked Sendable {
                 return .failure(error: .parsingError(message: "Invalid JSON"))
             }
         case .failure(let error):
+            if case .badRequest(let message, _) = error {
+                return .failure(error: .challengeRequestError(message: SepErrorMessage.text(ofBody: message)))
+            }
             return .failure(error: .requestError(error: error))
         }
     }
@@ -752,7 +755,7 @@ public final class WebAuthForContracts: @unchecked Sendable {
                 }
                 // Check for HTTP 400 bad request with error message
                 if case .badRequest(let message, _) = error {
-                    return .failure(error: .submitChallengeError(message: message))
+                    return .failure(error: .submitChallengeError(message: SepErrorMessage.text(ofBody: message)))
                 }
                 return .failure(error: .requestError(error: error))
             }
