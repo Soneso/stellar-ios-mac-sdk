@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `createTestAccount` and `createFutureNetTestAccount` return `.failure` with Friendbot's reason when Friendbot refuses to fund the account. This includes an account that still holds its starting balance, which gives `.badRequest`. In 3.19.0, a refusal returned `.success` with Friendbot's error document.
+
 ## [3.19.0] - 2026-12-23
 
 Version 3.19.0 affects only apps that use smart accounts, the types around `OZSmartAccountKit`. The [migration guide](docs/migration/3.19.0.md) has the steps for the breaking changes.
