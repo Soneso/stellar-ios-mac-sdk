@@ -108,6 +108,15 @@ extension GetLatestLedgerResponseEnum {
     }
 }
 
+extension GetLedgersResponseEnum {
+    func get() throws -> GetLedgersResponse {
+        switch self {
+        case .success(let response): return response
+        case .failure(let error): throw SorobanTestError.request(error)
+        }
+    }
+}
+
 extension GetLedgerEntriesResponseEnum {
     func get() throws -> GetLedgerEntriesResponse {
         switch self {

@@ -15,7 +15,7 @@ swift test --filter stellarsdkIntegrationTests
 
 - `swift build` takes about half a minute from a clean tree. The unit suite (about 9,900 tests) takes about 80 seconds with a warm build; the first `swift test` after a build compiles both test targets and takes longer. The unit suite passes with outbound IP connections denied; some error-path tests attempt a connection and expect it to fail.
 - `--filter` is a regular expression. Anchor a method name with `$`, otherwise `testIsValid` also runs `testIsValidPreAuthTx` and `testIsValidSha256Hash`. The XCTest line `Executed N tests` is the result; the Swift Testing line `0 tests in 0 suites` after it is noise.
-- The integration suite runs against live testnet with Friendbot funding, is not part of CI, and runs long. A test class can select futurenet through its `static let testOn`.
+- The integration suite runs against live testnet with Friendbot funding, is not part of CI, and runs long.
 - CI runs the unit suite on Xcode 16.0, 26.6, and 27.2; only Xcode 27.2 uses `--enable-code-coverage` and exports `coverage/lcov.info` through `xcrun llvm-cov export`.
 - There is no lint or format configuration in the repository. Compiler warnings do not fail CI.
 - The API documentation builds with `jazzy` into the gitignored `api-docs/` and takes about 20 minutes; it is release work.

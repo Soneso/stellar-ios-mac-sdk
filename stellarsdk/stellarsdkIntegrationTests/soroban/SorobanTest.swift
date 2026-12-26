@@ -50,15 +50,11 @@ class SorobanTest: XCTestCase {
 
         let latestLedger = try await server.getLatestLedger().get()
         XCTAssertEqual(latestLedger.protocolVersion, network.protocolVersion)
-        let headerXdr = try XCTUnwrap(latestLedger.headerXdr)
-        let header = try XDRDecoder.decode(LedgerHeaderXDR.self, data: try XCTUnwrap(Data(base64Encoded: headerXdr)))
-        XCTAssertEqual(header.xdrEncoded, headerXdr)
+        let header = try decode(LedgerHeaderXDR.self, from: latestLedger.headerXdr)
         XCTAssertEqual(header.ledgerSeq, latestLedger.sequence)
         XCTAssertEqual(Int(header.ledgerVersion), latestLedger.protocolVersion)
         XCTAssertEqual(String(header.scpValue.closeTime), latestLedger.closeTime)
-        let metadataXdr = try XCTUnwrap(latestLedger.metadataXdr)
-        let metadata = try XDRDecoder.decode(LedgerCloseMetaXDR.self, data: try XCTUnwrap(Data(base64Encoded: metadataXdr)))
-        XCTAssertEqual(metadata.xdrEncoded, metadataXdr)
+        _ = try decode(LedgerCloseMetaXDR.self, from: latestLedger.metadataXdr)
     }
 
     func testTransactionsPageByPage() async throws {
@@ -78,6 +74,44 @@ class SorobanTest: XCTestCase {
 
         let unknown = try await server.getTransaction(transactionHash: randomBytes32().base16EncodedString()).get()
         XCTAssertEqual(unknown.status, GetTransactionResponse.STATUS_NOT_FOUND)
+    }
+
+    func testLedgersPageByPage() async throws {
+        let startLedger = UInt32(try await server.latestLedgerSequence() - 10)
+        // The two pages hold four ledgers, the page without a limit at least one more.
+        try await server.awaitLedger(Int(startLedger) + 4)
+        let firstPage = try await server.getLedgers(startLedger: startLedger, paginationOptions: PaginationOptions(limit: 2)).get()
+        let secondPage = try await server.getLedgers(paginationOptions: PaginationOptions(cursor: firstPage.cursor, limit: 2)).get()
+        let paged = firstPage.ledgers + secondPage.ledgers
+        XCTAssertEqual(firstPage.ledgers.count, 2)
+        XCTAssertEqual(paged.map(\.sequence), Array(startLedger ..< startLedger + 4))
+
+        var previousHash: HashXDR?
+        for ledger in paged {
+            let entry = try decode(LedgerHeaderHistoryEntryXDR.self, from: ledger.headerXdr)
+            XCTAssertEqual(entry.header.ledgerSeq, ledger.sequence)
+            XCTAssertEqual(String(entry.header.scpValue.closeTime), ledger.ledgerCloseTime)
+            // The hash of a ledger is the SHA-256 of its header, and the header holds the hash of the
+            // ledger before.
+            XCTAssertEqual(ledger.ledgerHash, Data(try XDREncoder.encode(entry.header)).sha256Hash.base16EncodedString())
+            XCTAssertEqual(entry.hash.wrapped.base16EncodedString(), ledger.ledgerHash)
+            if let previousHash {
+                XCTAssertEqual(entry.header.previousLedgerHash, previousHash)
+            }
+            previousHash = entry.hash
+
+            guard case .v2(let metadata) = try decode(LedgerCloseMetaXDR.self, from: ledger.metadataXdr) else {
+                return XCTFail("the metadata of ledger \(ledger.sequence) has another version than 2")
+            }
+            XCTAssertEqual(metadata.ledgerHeader.xdrEncoded, ledger.headerXdr)
+        }
+
+        // Without a limit the page goes on to the latest ledger of the server.
+        let withoutLimit = try await server.getLedgers(startLedger: startLedger).get()
+        XCTAssertGreaterThan(withoutLimit.ledgers.count, paged.count)
+        XCTAssertEqual(withoutLimit.ledgers.map(\.sequence), Array(startLedger ..< startLedger + UInt32(withoutLimit.ledgers.count)))
+        XCTAssertEqual(withoutLimit.ledgers.last?.sequence, withoutLimit.latestLedger)
+        XCTAssertEqual(withoutLimit.ledgers.prefix(4).map(\.ledgerHash), paged.map(\.ledgerHash))
     }
 
     func testContractLifecycle() async throws {
@@ -293,6 +327,15 @@ class SorobanTest: XCTestCase {
     }
 
     // MARK: - Reads
+
+    /// Decodes base64 XDR and checks that the value encodes to the same text.
+    private func decode<Value: XDRCodable>(_ type: Value.Type, from base64: String?,
+                                           file: StaticString = #filePath, line: UInt = #line) throws -> Value {
+        let base64 = try XCTUnwrap(base64, file: file, line: line)
+        let value = try XDRDecoder.decode(type, data: try XCTUnwrap(Data(base64Encoded: base64), file: file, line: line))
+        XCTAssertEqual(value.xdrEncoded, base64, file: file, line: line)
+        return value
+    }
 
     /// The last ledgers of the given entries, and the ledger of the answer.
     private func lifetimes(of keys: [LedgerKeyXDR], asOf ledger: Int) async throws -> (liveUntil: [Int], latestLedger: Int) {

@@ -24,13 +24,8 @@ final class WebAuthForContractsUnitTests: XCTestCase {
     // Valid web auth contract ID (must start with C)
     let webAuthContractId = "CDZJIDQW5WTPAZ64PGIJGVEIDNK72LL3LKUZWG3G6GWXYQKI2JNIVFNV"
 
-    // Client contract IDs for various test scenarios
+    // Client contract ID
     let validClientContractId = "CDZJIDQW5WTPAZ64PGIJGVEIDNK72LL3LKUZWG3G6GWXYQKI2JNIVFNV"
-    let challengeErrorTestClient = "CLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLAPGFE"
-
-    // Client domain keys
-    let clientDomainPublicKey = "GAIWNNJMDNZTSKEIWBZIERE3WCRIW2LCA3PK3GRX2K7DGWDA7Z5MVUZN"
-    let clientDomainPrivateKey = "SBXFU2EMT2Y3IRGN2MSXIBIAXEPT77PYKN5HHQSDBLNCT7OCYYBA3G4L"
 
     // Mock instances
     var tomlServerMock: WebAuthForContractsTomlUnitMock!
