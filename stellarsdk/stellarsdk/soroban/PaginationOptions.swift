@@ -19,22 +19,16 @@ import Foundation
 ///
 /// Example:
 /// ```swift
-/// // Fetch first page with limit
-/// let firstPageOptions = PaginationOptions(limit: 100)
-/// let response1 = await server.getEvents(
+/// // Fetch the first page from a start ledger
+/// let firstPage = await server.getEvents(
 ///     startLedger: 1000000,
-///     paginationOptions: firstPageOptions
+///     paginationOptions: PaginationOptions(limit: 100)
 /// )
 ///
-/// // Fetch next page using cursor from first response
-/// if let cursor = response1.cursor {
-///     let nextPageOptions = PaginationOptions(
-///         cursor: cursor,
-///         limit: 100
-///     )
-///     let response2 = await server.getEvents(
-///         startLedger: 1000000,
-///         paginationOptions: nextPageOptions
+/// // Fetch the next page with the cursor of the first page and without a start ledger
+/// if case .success(let events) = firstPage, let cursor = events.cursor {
+///     let nextPage = await server.getEvents(
+///         paginationOptions: PaginationOptions(cursor: cursor, limit: 100)
 ///     )
 /// }
 /// ```

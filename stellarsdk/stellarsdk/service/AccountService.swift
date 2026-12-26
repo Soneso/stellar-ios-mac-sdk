@@ -185,7 +185,10 @@ open class AccountService: @unchecked Sendable {
     /// - Parameter accountId: A Stellar account ID (public key starting with G). Generate using
     ///                        KeyPair.generateRandomKeyPair().accountId
     ///
-    /// - Returns: CreateTestAccountResponseEnum with success or error
+    /// - Returns: `.success` with Friendbot's JSON answer when it funded the account, otherwise `.failure`.
+    ///            The error's message is the text of Friendbot's refusal, and `horizonErrorResponse` has
+    ///            its title and detail when that text is a problem document. Friendbot also refuses an
+    ///            account that already holds the starting balance, with `.badRequest`.
     ///
     /// Example:
     /// ```swift
@@ -207,25 +210,7 @@ open class AccountService: @unchecked Sendable {
     /// - createFutureNetTestAccount for creating accounts on futurenet
     /// - [Stellar developer docs](https://developers.stellar.org)
     open func createTestAccount(accountId:String) async -> CreateTestAccountResponseEnum {
-        if let refusal = ServiceHelper.secretSeedRefusal(["accountId": accountId]) {
-            return .failure(error: refusal)
-        }
-        let url = URL(string: "https://horizon-testnet.stellar.org/friendbot")
-        let components = NSURLComponents(url: url!, resolvingAgainstBaseURL: false)
-        let item = URLQueryItem(name: "addr", value: accountId)
-        components?.queryItems = [item]
-
-        guard let requestURL = components?.url else {
-            return .failure(error: HorizonRequestError.requestFailed(message: "Invalid URL", horizonErrorResponse: nil))
-        }
-
-        do {
-            let (data, _) = try await URLSession.shared.data(from: requestURL)
-            let json = try JSONSerialization.jsonObject(with: data, options: [])
-            return .success(details: json)
-        } catch {
-            return .failure(error: HorizonRequestError.requestFailed(message: error.localizedDescription, horizonErrorResponse: nil))
-        }
+        return await fundTestAccount(accountId: accountId, friendbotUrl: "https://horizon-testnet.stellar.org/friendbot")
     }
     
     /// Creates and funds a test account on Stellar's futurenet using Friendbot.
@@ -236,7 +221,10 @@ open class AccountService: @unchecked Sendable {
     /// - Parameter accountId: A Stellar account ID (public key starting with G). Generate using
     ///                        KeyPair.generateRandomKeyPair().accountId
     ///
-    /// - Returns: CreateTestAccountResponseEnum with success or error
+    /// - Returns: `.success` with Friendbot's JSON answer when it funded the account, otherwise `.failure`.
+    ///            The error's message is the text of Friendbot's refusal, and `horizonErrorResponse` has
+    ///            its title and detail when that text is a problem document. Friendbot also refuses an
+    ///            account that already holds the starting balance, with `.badRequest`.
     ///
     /// Example:
     /// ```swift
@@ -253,24 +241,24 @@ open class AccountService: @unchecked Sendable {
     /// See also:
     /// - createTestAccount for creating accounts on testnet
     open func createFutureNetTestAccount(accountId:String) async -> CreateTestAccountResponseEnum {
+        return await fundTestAccount(accountId: accountId, friendbotUrl: "https://friendbot-futurenet.stellar.org")
+    }
+
+    /// Requests the funding of an account from the Friendbot at `friendbotUrl`.
+    private func fundTestAccount(accountId: String, friendbotUrl: String) async -> CreateTestAccountResponseEnum {
         if let refusal = ServiceHelper.secretSeedRefusal(["accountId": accountId]) {
             return .failure(error: refusal)
         }
-        let url = URL(string: "https://friendbot-futurenet.stellar.org")
-        let components = NSURLComponents(url: url!, resolvingAgainstBaseURL: false)
-        let item = URLQueryItem(name: "addr", value: accountId)
-        components?.queryItems = [item]
-
-        guard let requestURL = components?.url else {
-            return .failure(error: HorizonRequestError.requestFailed(message: "Invalid URL", horizonErrorResponse: nil))
-        }
-
-        do {
-            let (data, _) = try await URLSession.shared.data(from: requestURL)
-            let json = try JSONSerialization.jsonObject(with: data, options: [])
-            return .success(details: json)
-        } catch {
-            return .failure(error: HorizonRequestError.requestFailed(message: error.localizedDescription, horizonErrorResponse: nil))
+        let result = await serviceHelper.GETRequestFromUrl(url: "\(friendbotUrl)?addr=\(accountId.urlQueryValueEncoded)")
+        switch result {
+        case .success(let data):
+            do {
+                return .success(details: try JSONSerialization.jsonObject(with: data))
+            } catch {
+                return .failure(error: .parsingResponseFailed(message: error.localizedDescription))
+            }
+        case .failure(let error):
+            return .failure(error: error)
         }
     }
     

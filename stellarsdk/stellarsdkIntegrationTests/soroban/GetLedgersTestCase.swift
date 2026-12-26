@@ -42,6 +42,7 @@ class GetLedgersTestCase: XCTestCase {
         let startLedger = currentLedger > 100 ? currentLedger - 100 : 1
         var ledgersResponseEnum = await sorobanServer.getLedgers(startLedger: startLedger, paginationOptions: PaginationOptions(limit: 5))
         var cursor: String? = nil
+        var lastSequence: UInt32 = 0
 
         switch ledgersResponseEnum {
         case .success(let ledgersResponse):
@@ -61,6 +62,7 @@ class GetLedgersTestCase: XCTestCase {
                 XCTFail("No ledgers returned in response")
             }
             cursor = ledgersResponse.cursor
+            lastSequence = ledgersResponse.ledgers.last?.sequence ?? 0
         case .failure(let error):
             self.printError(error: error)
             XCTFail("Failed to get ledgers with basic request")
@@ -68,19 +70,15 @@ class GetLedgersTestCase: XCTestCase {
         }
         XCTAssertNotNil(cursor, "Cursor from first request should not be nil")
 
-        // Test 2: Pagination with cursor
-        // Note: Cursor pagination might return fewer results or empty if we've reached the end
-        ledgersResponseEnum = await sorobanServer.getLedgers(startLedger: startLedger, paginationOptions: PaginationOptions(cursor: cursor, limit: 3))
+        // Test 2: Next page by cursor
+        ledgersResponseEnum = await sorobanServer.getLedgers(paginationOptions: PaginationOptions(cursor: cursor, limit: 3))
         switch ledgersResponseEnum {
         case .success(let ledgersResponse):
-            // Validate the response structure even if no more ledgers
-            XCTAssert(ledgersResponse.ledgers.count <= 3, "Should not exceed requested limit of 3")
+            XCTAssertEqual(ledgersResponse.ledgers.map(\.sequence), [lastSequence + 1, lastSequence + 2, lastSequence + 3], "The next page should continue after the last ledger of the first page")
             XCTAssert(ledgersResponse.latestLedger > 0, "Latest ledger should be greater than 0")
-            // This test passes even with 0 results since we may have paginated past available ledgers
         case .failure(let error):
-            // Log the error but don't fail - cursor pagination past the end might error
             self.printError(error: error)
-            print("Note: Cursor pagination error may be expected if paginating past available ledgers")
+            XCTFail("Failed to get the next page by cursor")
         }
 
         // Test 3: Request without pagination options (should use default limit)
