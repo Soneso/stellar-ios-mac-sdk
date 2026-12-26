@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `SorobanServer.getLedgers` returns the next page when you pass the cursor of the previous response. `startLedger` can be left out then, and it is not sent together with a cursor. In 3.19.0, every request with a cursor failed, because the SDK sent both and the RPC server refuses that.
+
 ## [3.19.0] - 2026-12-23
 
 Version 3.19.0 affects only apps that use smart accounts, the types around `OZSmartAccountKit`. The [migration guide](docs/migration/3.19.0.md) has the steps for the breaking changes.

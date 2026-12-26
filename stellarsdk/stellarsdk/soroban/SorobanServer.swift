@@ -516,13 +516,17 @@ public class SorobanServer: @unchecked Sendable {
     /// the user specified starting point that you can paginate as long as the pages
     /// fall within the history retention of their corresponding RPC provider.
     ///
-    /// - Parameter startLedger: Starting ledger sequence number
+    /// The first page needs `startLedger`. Each further page needs the cursor of the previous
+    /// response in `paginationOptions`, for example
+    /// `getLedgers(paginationOptions: PaginationOptions(cursor: cursor, limit: 5))`.
+    ///
+    /// - Parameter startLedger: Sequence number of the first ledger. Not sent when `paginationOptions` has a cursor, because the RPC server refuses a request with both.
     /// - Parameter paginationOptions: Pagination settings (limit, cursor)
     /// - Parameter format: XDR encoding format preference
     /// - Returns: List of ledger details within the requested range
     ///
     /// See: [Stellar developer docs](https://developers.stellar.org)
-    public func getLedgers(startLedger: UInt32, paginationOptions: PaginationOptions? = nil, format: String? = nil) async -> GetLedgersResponseEnum {
+    public func getLedgers(startLedger: UInt32 = 0, paginationOptions: PaginationOptions? = nil, format: String? = nil) async -> GetLedgersResponseEnum {
 
         let result = await request(body: try? buildRequestJson(method: "getLedgers", args: buildLedgersRequestParams(startLedger: startLedger, paginationOptions: paginationOptions, format: format)))
         switch result {
@@ -1229,11 +1233,14 @@ public class SorobanServer: @unchecked Sendable {
     }
 
     /// Constructs request parameters for the getLedgers RPC call.
-    /// Assembles starting ledger, XDR format preference, and pagination settings into the request parameter dictionary.
+    /// Assembles starting ledger or cursor, XDR format preference, and limit into the request parameter dictionary.
     private func buildLedgersRequestParams(startLedger: UInt32, paginationOptions: PaginationOptions? = nil, format: String? = nil) -> [String : Any] {
         var result: [String : Any] = [:]
 
-        result["startLedger"] = startLedger
+        // The RPC server refuses a request with both a start ledger and a cursor.
+        if (paginationOptions?.cursor ?? "").isEmpty {
+            result["startLedger"] = startLedger
+        }
 
         // format (xdrFormat parameter)
         if let format = format {
