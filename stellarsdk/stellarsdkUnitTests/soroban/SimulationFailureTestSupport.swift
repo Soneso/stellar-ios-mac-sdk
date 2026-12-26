@@ -263,7 +263,7 @@ final class SimulationRpcRouter: @unchecked Sendable {
     /// A successful simulation that asks for a restore first.
     static func restorePreambleBody(contractId: String) -> String {
         return """
-        {"jsonrpc": "2.0", "id": 1, "result": {"latestLedger": 1000000, "restorePreamble": {"transactionData": "\(transactionData(contractId: contractId))", "minResourceFee": "5000"}}}
+        {"jsonrpc": "2.0", "id": 1, "result": {"latestLedger": 1000000, "restorePreamble": {"transactionData": "\(transactionData(contractId: contractId))", "minResourceFee": "10000"}}}
         """
     }
 
