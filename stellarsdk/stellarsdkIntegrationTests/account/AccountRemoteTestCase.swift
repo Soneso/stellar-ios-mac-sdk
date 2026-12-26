@@ -19,7 +19,7 @@ class AccountRemoteTestCase: XCTestCase {
         let sponsor: KeyPair
         let sponsored: KeyPair
         let issuer: KeyPair
-        let sponsorBalanceBefore: String
+        let sponsorBalanceBefore: Decimal
         let sponsorSequenceBefore: Int64
         let transaction: TransactionResponse
     }
@@ -50,17 +50,9 @@ class AccountRemoteTestCase: XCTestCase {
         return Sponsorship(sponsor: sponsor,
                            sponsored: sponsored,
                            issuer: issuer,
-                           sponsorBalanceBefore: try nativeBalance(of: account),
+                           sponsorBalanceBefore: try account.nativeBalance(),
                            sponsorSequenceBefore: sequenceBefore,
                            transaction: transaction)
-    }
-
-    private func nativeBalance(of account: AccountResponse) throws -> String {
-        return try XCTUnwrap(account.balances.first { $0.assetType == AssetTypeAsString.NATIVE }).balance
-    }
-
-    private func amount(_ balance: String) throws -> Decimal {
-        return try XCTUnwrap(Decimal(string: balance))
     }
 
     func testAccountDetails() async throws {
@@ -75,8 +67,8 @@ class AccountRemoteTestCase: XCTestCase {
             try await sdk.accounts.getAccountDetails(accountId: sponsoredId).get()
         }
 
-        let fee = try amount(transaction.feeCharged) / Decimal(StellarProtocolConstants.stroopsPerXlm)
-        XCTAssertEqual(try amount(nativeBalance(of: sponsor)), try amount(sponsorship.sponsorBalanceBefore) - 10 - fee)
+        let fee = try XCTUnwrap(Decimal(string: transaction.feeCharged)) / Decimal(StellarProtocolConstants.stroopsPerXlm)
+        XCTAssertEqual(try sponsor.nativeBalance(), sponsorship.sponsorBalanceBefore - 10 - fee)
         XCTAssertEqual(sponsor.subentryCount, 1)
         XCTAssertEqual(sponsor.numSponsoring, 3)
         XCTAssertEqual(sponsor.numSponsored, 0)
@@ -86,7 +78,7 @@ class AccountRemoteTestCase: XCTestCase {
         XCTAssertEqual(sponsor.sequenceLedger, transaction.ledger)
         XCTAssertEqual(sponsor.sequenceTime, String(Int(transaction.createdAt.timeIntervalSince1970)))
 
-        XCTAssertEqual(try nativeBalance(of: sponsored), "10.0000000")
+        XCTAssertEqual(try sponsored.nativeBalance(), 10)
         XCTAssertEqual(sponsored.subentryCount, 2)
         XCTAssertEqual(sponsored.numSponsoring, 0)
         XCTAssertEqual(sponsored.numSponsored, 3)
@@ -187,7 +179,7 @@ class AccountRemoteTestCase: XCTestCase {
             try await events.waitForOpen()
             let received = try await events.next()
             XCTAssertEqual(received.accountId, receiver.accountId)
-            XCTAssertEqual(try amount(nativeBalance(of: received)), try amount(nativeBalance(of: receiverBefore)) + paid)
+            XCTAssertEqual(try received.nativeBalance(), try receiverBefore.nativeBalance() + paid)
         }
     }
 }

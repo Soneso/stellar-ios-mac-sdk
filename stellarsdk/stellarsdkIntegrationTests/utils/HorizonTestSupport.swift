@@ -82,6 +82,34 @@ private extension HorizonRequestError {
 
 // Each `get()` returns the value of a service result or throws `HorizonTestError`.
 
+extension OperationDetailsResponseEnum {
+    func get() throws -> OperationResponse {
+        switch self {
+        case .success(let details): return details
+        case .failure(let error): throw HorizonTestError.request(error)
+        }
+    }
+}
+
+extension ClaimableBalanceDetailsResponseEnum {
+    func get() throws -> ClaimableBalanceResponse {
+        switch self {
+        case .success(let details): return details
+        case .failure(let error): throw HorizonTestError.request(error)
+        }
+    }
+}
+
+extension TransactionPostAsyncResponseEnum {
+    func get() throws -> SubmitTransactionAsyncResponse {
+        switch self {
+        case .success(let details): return details
+        case .destinationRequiresMemo(let accountId): throw HorizonTestError.destinationRequiresMemo(accountId: accountId)
+        case .failure(let error): throw HorizonTestError.request(error)
+        }
+    }
+}
+
 extension PageResponse.ResponseEnum {
     func get() throws -> PageResponse<Element> {
         switch self {
@@ -197,6 +225,26 @@ extension LiquidityPoolTradesResponseEnum {
         case .success(let details): return details
         case .failure(let error): throw HorizonTestError.request(error)
         }
+    }
+}
+
+// MARK: - Values of Horizon's answers
+
+extension AccountResponse {
+
+    /// The XLM balance as a number, for calculations with amounts and fees.
+    func nativeBalance() throws -> Decimal {
+        let balance = try XCTUnwrap(balances.first { $0.assetType == AssetTypeAsString.NATIVE }).balance
+        return try XCTUnwrap(Decimal(string: balance))
+    }
+}
+
+extension String {
+
+    /// The "B..." ID of a claimable balance in the form of Horizon's records. Horizon writes the
+    /// type of the ID with four bytes, the "B..." form with one.
+    func horizonClaimableBalanceId() throws -> String {
+        return "000000" + (try decodeClaimableBalanceIdToHex())
     }
 }
 
