@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Breaking: `AnchorTransactionStatus` (SEP-6) has the new case `onHold` for a transaction that the anchor holds for additional checks. A `switch` over the status without `default` must handle it. In 3.19.0, `getTransaction` and `getTransactions` failed with `.parsingResponseFailed` when the anchor sent this status.
+
 ### Fixed
 - A SEP-45 login with `WebAuthForContracts.jwtToken` says so when it has no RPC URL to read the latest ledger from. The error is `.parsingError`, and its message names `sorobanRpcUrl` and `signatureExpirationLedger`. Only testnet has a default URL. In 3.19.0, the default for every other network was `https://soroban.stellar.org`, a website, and the login failed without naming the cause.
 - `SorobanServer.getLedgers` returns the next page when you pass the cursor of the previous response. `startLedger` can be left out then, and it is not sent together with a cursor. In 3.19.0, every request with a cursor failed, because the SDK sent both and the RPC server refuses that.
@@ -15,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The transaction that restores archived state, with `restore: true` or `restoreFootprint`, offers the fee from `MethodOptions` plus its resource fee. In 3.19.0, it offered a second resource fee in place of the fee from `MethodOptions`.
 - A SEP-45 login that the server refuses with HTTP 400 gives the server's error text: `.challengeRequestError` when it refuses the challenge request, `.submitChallengeError` when it refuses the signed challenge. In 3.19.0, the first was a `.requestError`, and the second held the raw JSON of the answer.
 - `WebAuthForContracts.jwtToken` logs in a contract account that needs no signature, with `signers: []`. Outside testnet, this needs `sorobanRpcUrl` or `signatureExpirationLedger`, as a login with signers does. In 3.19.0, such a login failed at the server without a `signatureExpirationLedger`, because the SDK left the expiration ledger at 0.
+- SEP-6 transactions without `started_at` can be read, and `startedAt` is nil then. In 3.19.0, `getTransaction` and `getTransactions` failed with `.parsingResponseFailed`.
+- `TransferServerService.patchTransaction`, the SEP-6 update for anchors that still use the deprecated `fields` of `/info`, sends its request to `/transactions/:id`, with the content type you pass. In 3.19.0, it used `/transaction/:id`, which SEP-6 does not define, and left out the content type.
 
 ## [3.19.0] - 2026-12-23
 

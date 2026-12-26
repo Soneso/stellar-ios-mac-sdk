@@ -1055,6 +1055,26 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         ServerMock.remove(mock: mock)
     }
 
+    func testGetTransactionsWithStatusOnHold() async {
+        ServerMock.add(mock: RequestMock(host: testHost, path: "/transactions", httpMethod: "GET") { _, _ in
+            """
+            {
+                "transactions": [
+                    {"id": "1", "kind": "deposit", "status": "on_hold", "started_at": "2017-03-20T17:05:32Z"},
+                    {"id": "2", "kind": "deposit", "status": "completed", "started_at": "2017-03-20T17:05:32Z"}
+                ]
+            }
+            """
+        })
+
+        let result = await transferServerService.getTransactions(request: AnchorTransactionsRequest(assetCode: "XLM", account: "GTEST"))
+
+        guard case .success(let response) = result else {
+            return XCTFail("Expected success, got \(result)")
+        }
+        XCTAssertEqual(response.transactions.map(\.status), [.onHold, .completed])
+    }
+
     func testGetTransactionsParsingError() async {
         let mockHandler: MockHandler = { mock, request in
             mock.statusCode = 200
@@ -1312,17 +1332,60 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         ServerMock.remove(mock: mock)
     }
 
+    /// SEP-6 declares `started_at` optional.
+    func testGetTransactionWithoutStartedAt() async {
+        for fields in [#""status": "incomplete""#, #""status": "incomplete", "started_at": null"#] {
+            let mock = addTransactionMock(fields: fields)
+
+            let result = await transferServerService.getTransaction(request: AnchorTransactionRequest(id: "1"))
+
+            if case .success(let response) = result {
+                XCTAssertEqual(response.transaction.status, .incomplete, fields)
+                XCTAssertNil(response.transaction.startedAt, fields)
+            } else {
+                XCTFail("\(fields): expected success, got \(result)")
+            }
+            ServerMock.remove(mock: mock)
+        }
+    }
+
+    func testGetTransactionWithWrongStartedAt() async {
+        for startedAt in [#""yesterday""#, "true"] {
+            let mock = addTransactionMock(fields: #""status": "incomplete", "started_at": \#(startedAt)"#)
+
+            let result = await transferServerService.getTransaction(request: AnchorTransactionRequest(id: "1"))
+
+            if case .failure(.parsingResponseFailed) = result {
+                // Pattern match succeeded - test passes
+            } else {
+                XCTFail("\(startedAt): expected parsingResponseFailed, got \(result)")
+            }
+            ServerMock.remove(mock: mock)
+        }
+    }
+
+    /// Answers `GET /transaction` with a deposit that has the JSON members `fields`.
+    private func addTransactionMock(fields: String) -> RequestMock {
+        let mock = RequestMock(host: testHost, path: "/transaction", httpMethod: "GET") { _, _ in
+            #"{"transaction": {"id": "1", "kind": "deposit", \#(fields)}}"#
+        }
+        ServerMock.add(mock: mock)
+        return mock
+    }
+
     // MARK: - patchTransaction Tests (Additional Coverage)
 
     func testPatchTransactionSuccess() async {
         let mockHandler: MockHandler = { mock, request in
             XCTAssertEqual(request.httpMethod, "PATCH")
+            XCTAssertEqual(request.url?.path, "/transactions/patch_tx")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer patch_jwt")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
 
-            let authHeader = request.allHTTPHeaderFields?["Authorization"]
-            XCTAssertEqual(authHeader, "Bearer patch_jwt")
-
-            // Note: Content-Type header may not be available in MockURLProtocol request context
-            // The actual implementation handles this correctly via ServiceHelper
+            let body = request.httpBodyStream?.readfully() ?? Data()
+            XCTAssertEqual(try? JSONSerialization.jsonObject(with: body) as? NSDictionary, [
+                "transaction": ["dest": "12345678901234", "dest_extra": "021000021"]
+            ])
 
             mock.statusCode = 200
             return """
@@ -1339,7 +1402,7 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
 
         let mock = RequestMock(
             host: testHost,
-            path: "/transaction/patch_tx",
+            path: "*",
             httpMethod: "PATCH",
             mockHandler: mockHandler
         )
@@ -1347,8 +1410,10 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
 
         let patchData = """
         {
-            "dest": "updated_destination",
-            "dest_extra": "updated_extra"
+            "transaction": {
+                "dest": "12345678901234",
+                "dest_extra": "021000021"
+            }
         }
         """.data(using: .utf8)!
 
@@ -1371,9 +1436,12 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
     }
 
     func testPatchTransactionWithMultipartFormData() async {
+        let formData = "--test-boundary\r\nContent-Disposition: form-data; name=\"photo\"\r\n\r\nphoto_data\r\n--test-boundary--".data(using: .utf8)!
+
         let mockHandler: MockHandler = { mock, request in
-            // Note: Content-Type header may not be available in MockURLProtocol request context
-            // The actual implementation handles this correctly via ServiceHelper
+            XCTAssertEqual(request.url?.path, "/transactions/multipart_tx")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "multipart/form-data; boundary=test-boundary")
+            XCTAssertEqual(request.httpBodyStream?.readfully(), formData)
 
             mock.statusCode = 200
             return """
@@ -1390,13 +1458,11 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
 
         let mock = RequestMock(
             host: testHost,
-            path: "/transaction/multipart_tx",
+            path: "*",
             httpMethod: "PATCH",
             mockHandler: mockHandler
         )
         ServerMock.add(mock: mock)
-
-        let formData = "--test-boundary\r\nContent-Disposition: form-data; name=\"photo\"\r\n\r\nphoto_data\r\n--test-boundary--".data(using: .utf8)!
 
         let result = await transferServerService.patchTransaction(
             id: "multipart_tx",
@@ -1423,7 +1489,7 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
 
         let mock = RequestMock(
             host: testHost,
-            path: "/transaction/error_tx",
+            path: "/transactions/error_tx",
             httpMethod: "PATCH",
             mockHandler: mockHandler
         )
