@@ -291,6 +291,26 @@ extension SorobanServer {
     }
 }
 
+// MARK: - Token contracts
+
+extension SorobanServer {
+
+    /// Mints `amount` of a token to `holder` and waits until the RPC serves the ledger. The source
+    /// account of `token` must be the admin of the token.
+    func mint(_ amount: Int, of token: SorobanClient, to holder: KeyPair) async throws {
+        let args = try token.getContractSpec().funcArgsToXdrSCValues(name: "mint", args: ["to": holder.accountId, "amount": amount])
+        try await awaitSuccess(try await token.buildInvokeMethodTx(name: "mint", args: args).signAndSend())
+    }
+}
+
+/// Checks the balance of an account in a token contract, in the smallest unit of the token.
+func assertTokenBalance(of holder: KeyPair, in token: SorobanClient, equals expected: String,
+                        file: StaticString = #filePath, line: UInt = #line) async throws {
+    let args = try token.getContractSpec().funcArgsToXdrSCValues(name: "balance", args: ["id": holder.accountId])
+    let balance = try await token.invokeMethod(name: "balance", args: args)
+    XCTAssertEqual(balance.i128String, expected, file: file, line: line)
+}
+
 // MARK: - Accounts
 
 /// What the RPC holds of the account entry of a transaction source.

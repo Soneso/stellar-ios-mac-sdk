@@ -1,313 +1,194 @@
 //
 //  ErrorHandlingDocTest.swift
-//  stellarsdk
+//  stellarsdkIntegrationTests
 //
-//  Created for documentation testing.
-//  Copyright © 2026 Soneso. All rights reserved.
+//  Runs the examples of docs/error-handling.md that need testnet, with the example of
+//  docs/getting-started.md that shows the same.
 //
 
 import XCTest
 import stellarsdk
 
+private let sdk = StellarSDK.testNet()
+
 class ErrorHandlingDocTest: XCTestCase {
-    let sdk = StellarSDK.testNet()
 
-    // MARK: - Helper
-
-    private func fundAccount(_ keyPair: KeyPair) async {
-        let response = await sdk.accounts.createTestAccount(accountId: keyPair.accountId)
-        switch response {
-        case .success(_):
-            break
-        case .failure(let error):
-            XCTFail("Failed to fund \(keyPair.accountId): \(error)")
-        }
-    }
-
-    // MARK: - Transaction Submission Errors
-
-    func testHandlingSubmissionResults() async throws {
-        let senderKeyPair = try KeyPair.generateRandomKeyPair()
-        let receiverKeyPair = try KeyPair.generateRandomKeyPair()
-
-        await fundAccount(senderKeyPair)
-        await fundAccount(receiverKeyPair)
-
-        let accountResponse = await sdk.accounts.getAccountDetails(accountId: senderKeyPair.accountId)
-        guard case .success(let account) = accountResponse else {
-            XCTFail("Failed to load account")
-            return
-        }
-
-        let payment = try PaymentOperation(
-            sourceAccountId: nil,
-            destinationAccountId: receiverKeyPair.accountId,
-            asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-            amount: 10.0
-        )
-
-        let transaction = try Transaction(
-            sourceAccount: account,
-            operations: [payment],
-            memo: nil
-        )
-
-        try transaction.sign(keyPair: senderKeyPair, network: .testnet)
-
-        // Snippet: Handling Submission Results
-        // Note: .destinationRequiresMemo requires a specific SEP-29 account
-        // configuration on testnet which cannot be reliably set up in isolation.
-        let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-        switch submitResponse {
-        case .success(let details):
-            XCTAssertFalse(details.transactionHash.isEmpty)
-        case .destinationRequiresMemo(let destinationAccountId):
-            XCTFail("Unexpected destinationRequiresMemo: \(destinationAccountId)")
-        case .failure(let error):
-            XCTFail("Submission failed: \(error)")
-        }
-    }
-
-    func testExtractingResultCodes() async throws {
-        let senderKeyPair = try KeyPair.generateRandomKeyPair()
-        let receiverKeyPair = try KeyPair.generateRandomKeyPair()
-
-        await fundAccount(senderKeyPair)
-        // Do not fund receiver -- payment to unfunded account should still
-        // succeed for native asset. Instead, send more than the balance to
-        // trigger op_underfunded.
-
-        let accountResponse = await sdk.accounts.getAccountDetails(accountId: senderKeyPair.accountId)
-        guard case .success(let account) = accountResponse else {
-            XCTFail("Failed to load account")
-            return
-        }
-
-        // Try to pay more XLM than the account has to trigger a failure
-        let payment = try PaymentOperation(
-            sourceAccountId: nil,
-            destinationAccountId: receiverKeyPair.accountId,
-            asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-            amount: 999_999_999.0
-        )
-
-        let transaction = try Transaction(
-            sourceAccount: account,
-            operations: [payment],
-            memo: nil
-        )
-
-        try transaction.sign(keyPair: senderKeyPair, network: .testnet)
-
-        // Snippet: Extracting Result Codes
-        let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-        switch submitResponse {
-        case .success(_):
-            XCTFail("Expected failure but transaction succeeded")
-        case .destinationRequiresMemo(_):
-            XCTFail("Unexpected destinationRequiresMemo")
-        case .failure(let error):
-            if case .badRequest(let message, let errorResponse) = error {
-                XCTAssertFalse(message.isEmpty)
-
-                if let extras = errorResponse?.extras,
-                   let resultCodes = extras.resultCodes {
-                    XCTAssertEqual(resultCodes.transaction, "tx_failed")
-                    XCTAssertNotNil(resultCodes.operations)
-                    // Sending to an unfunded account with an amount exceeding
-                    // the sender's balance produces op_no_destination or
-                    // op_underfunded depending on which check Stellar Core
-                    // evaluates first.
-                    let opCodes = resultCodes.operations ?? []
-                    XCTAssertFalse(opCodes.isEmpty)
-                    print("Operation result codes: \(opCodes)")
-                } else {
-                    XCTFail("Expected extras with resultCodes")
-                }
-
-                XCTAssertNotNil(errorResponse?.extras?.resultXdr)
-            } else {
-                XCTFail("Expected badRequest but got: \(error)")
-            }
-        }
-    }
-
-    func testFixingTxBadSeqPrevention() async throws {
-        // Tests the recommended pattern for preventing tx_bad_seq:
-        // reload the account immediately before building the transaction.
-        let sourceKeyPair = try KeyPair.generateRandomKeyPair()
-        let destKeyPair = try KeyPair.generateRandomKeyPair()
-
-        await fundAccount(sourceKeyPair)
-        await fundAccount(destKeyPair)
-
-        // Snippet: Fixing tx_bad_seq
-        // Reload account right before building to get the current sequence number
-        let accountResponse = await sdk.accounts.getAccountDetails(accountId: sourceKeyPair.accountId)
-        guard case .success(let account) = accountResponse else {
-            XCTFail("Failed to load account")
-            return
-        }
-
-        let payment = try PaymentOperation(
-            sourceAccountId: nil,
-            destinationAccountId: destKeyPair.accountId,
-            asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-            amount: 10.0
-        )
-
-        let transaction = try Transaction(
-            sourceAccount: account,
-            operations: [payment],
-            memo: nil
-        )
-
+    /// docs/error-handling.md, "Handling Submission Results"
+    /// docs/error-handling.md, "Extracting Result Codes"
+    func testExtractResultCodes() async throws {
+        let (sourceKeyPair, destinationKeyPair) = try await sdk.twoFundedKeyPairs()
+        let account = try await sdk.accounts.getAccountDetails(accountId: sourceKeyPair.accountId).get()
+        // Friendbot starts an account with 10,000 XLM.
+        let transaction = try Transaction(sourceAccount: account,
+                                          operations: [try payment(of: 10_001, to: destinationKeyPair.accountId)],
+                                          memo: nil)
         try transaction.sign(keyPair: sourceKeyPair, network: .testnet)
 
         let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
         switch submitResponse {
         case .success(let details):
-            XCTAssertFalse(details.transactionHash.isEmpty)
+            XCTFail("the payment above the balance was accepted: \(details.transactionHash)")
         case .destinationRequiresMemo(let destinationAccountId):
-            XCTFail("Unexpected destinationRequiresMemo: \(destinationAccountId)")
+            throw HorizonTestError.destinationRequiresMemo(accountId: destinationAccountId)
         case .failure(let error):
-            XCTFail("Submission failed: \(error)")
-        }
-    }
+            guard case .badRequest(let message, let errorResponse) = error else {
+                throw HorizonTestError.request(error)
+            }
+            XCTAssertTrue(message.contains("tx_failed"))
+            let extras = try XCTUnwrap(errorResponse?.extras)
+            let resultCodes = try XCTUnwrap(extras.resultCodes)
+            XCTAssertEqual(resultCodes.transaction, "tx_failed")
+            XCTAssertEqual(resultCodes.operations, ["op_underfunded"])
 
-    func testFeeStats() async throws {
-        // Snippet: Setting Appropriate Fees
-        let feeResponse = await sdk.feeStats.getFeeStats()
-        switch feeResponse {
-        case .success(let feeStats):
-            let fee = UInt32(feeStats.maxFee.p90) ?? Transaction.minBaseFee
-            XCTAssertGreaterThanOrEqual(fee, Transaction.minBaseFee)
-        case .failure(let error):
-            XCTFail("Failed to load fee stats: \(error)")
-        }
-    }
-
-    // MARK: - Horizon Query Errors
-
-    func testHorizonQueryNotFound() async throws {
-        // Snippet: Horizon Query Errors
-        // Use a valid-format but unfunded account to trigger a 404
-        let nonExistentKeyPair = try KeyPair.generateRandomKeyPair()
-        let response = await sdk.accounts.getAccountDetails(accountId: nonExistentKeyPair.accountId)
-        switch response {
-        case .success(_):
-            XCTFail("Expected notFound for non-existent account")
-        case .failure(let error):
-            if case .notFound(let message, let horizonError) = error {
-                let problem = try XCTUnwrap(horizonError)
-                let description = problem.detail ?? problem.title
-                XCTAssertFalse(description.isEmpty)
-                XCTAssertEqual(problem.httpStatusCode, 404)
-                XCTAssertFalse(message.isEmpty)
-            } else {
-                XCTFail("Expected notFound but got: \(error)")
+            let resultXdr = try XCTUnwrap(extras.resultXdr)
+            let result = try XDRDecoder.decode(TransactionResultXDR.self, data: try XCTUnwrap(Data(base64Encoded: resultXdr)))
+            guard case .failed(let operationResults) = result.result,
+                  case .tr(.paymentResult(.underfunded))? = operationResults.first else {
+                return XCTFail("the result XDR does not hold an underfunded payment")
             }
         }
     }
 
-    // MARK: - Soroban RPC Errors
+    /// docs/error-handling.md, "Fixing tx_bad_seq"
+    func testReloadAccountAfterBadSequenceNumber() async throws {
+        let (sourceKeyPair, destinationKeyPair) = try await sdk.twoFundedKeyPairs()
+        let firstAccount = try await sdk.accounts.getAccountDetails(accountId: sourceKeyPair.accountId).get()
+        let staleSequenceNumber = firstAccount.sequenceNumber
+        let first = try await sdk.submit([try payment(of: 1, to: destinationKeyPair.accountId)], source: firstAccount, signers: [sourceKeyPair])
 
-    func testSorobanRpcHealth() async {
-        // Snippet: SorobanRpcRequestError
-        // Note: failure branches (.requestFailed, .errorResponse, .parsingResponseFailed)
-        // cannot be reliably triggered in tests -- they require network failures or
-        // a misconfigured RPC server. This test verifies the happy path and that
-        // the pattern-matching code compiles.
-        let sorobanServer = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
-
-        let healthResponse = await sorobanServer.getHealth()
-        switch healthResponse {
-        case .success(let health):
-            XCTAssertEqual(health.status, "healthy")
-        case .failure(let error):
-            switch error {
-            case .requestFailed(let message):
-                XCTFail("Network error: \(message)")
-            case .errorResponse(let rpcError):
-                XCTFail("RPC error \(rpcError.code): \(rpcError.message ?? "unknown")")
-            case .parsingResponseFailed(let message, _):
-                XCTFail("Parse error: \(message)")
-            }
+        // Horizon answers a repeated transaction with its earlier result, so this one pays another amount.
+        let staleAccount = Account(keyPair: sourceKeyPair, sequenceNumber: staleSequenceNumber)
+        let staleTransaction = try Transaction(sourceAccount: staleAccount, operations: [try payment(of: 2, to: destinationKeyPair.accountId)], memo: nil)
+        try staleTransaction.sign(keyPair: sourceKeyPair, network: .testnet)
+        let staleResponse = await sdk.transactions.submitTransaction(transaction: staleTransaction)
+        guard case .failure(.badRequest(_, let errorResponse)) = staleResponse else {
+            return XCTFail("the used sequence number was not refused as a bad request")
         }
-    }
-
-    func testSorobanSendTransactionError() async throws {
-        // Snippet: Sending Soroban Transactions
-        // Submit an unsigned transaction to trigger STATUS_ERROR
-        let sourceKeyPair = try KeyPair.generateRandomKeyPair()
-        await fundAccount(sourceKeyPair)
+        XCTAssertEqual(errorResponse?.extras?.resultCodes?.transaction, "tx_bad_seq")
+        _ = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: first.transactionHash).get()
+        }
 
         let accountResponse = await sdk.accounts.getAccountDetails(accountId: sourceKeyPair.accountId)
         guard case .success(let account) = accountResponse else {
-            XCTFail("Failed to load account")
-            return
+            return XCTFail("the source account was not loaded")
         }
-
-        // Build a minimal transaction but do not sign it
-        let payment = try PaymentOperation(
-            sourceAccountId: nil,
-            destinationAccountId: sourceKeyPair.accountId,
-            asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-            amount: 1.0
-        )
         let transaction = try Transaction(
             sourceAccount: account,
-            operations: [payment],
+            operations: [try payment(of: 10.0, to: destinationKeyPair.accountId)],
             memo: nil
         )
-
-        let sorobanServer = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
-
-        let sendResponse = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendResponse {
-        case .success(let result):
-            switch result.status {
-            case SendTransactionResponse.STATUS_PENDING:
-                // Unlikely for unsigned tx, but handle the branch
-                XCTAssertFalse(result.transactionId.isEmpty)
-            case SendTransactionResponse.STATUS_ERROR:
-                // Expected -- unsigned transaction rejected
-                XCTAssertFalse(result.transactionId.isEmpty)
-            case SendTransactionResponse.STATUS_DUPLICATE:
-                print("Transaction already submitted")
-            case SendTransactionResponse.STATUS_TRY_AGAIN_LATER:
-                print("Server busy")
-            default:
-                XCTFail("Unexpected status: \(result.status)")
-            }
+        try transaction.sign(keyPair: sourceKeyPair, network: .testnet)
+        let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
+        switch submitResponse {
+        case .success(let details):
+            XCTAssertEqual(details.sourceAccountSequence, String(staleSequenceNumber + 2))
+        case .destinationRequiresMemo(let destinationAccountId):
+            throw HorizonTestError.destinationRequiresMemo(accountId: destinationAccountId)
         case .failure(let error):
-            // RPC-level failure is also acceptable here
-            print("RPC error: \(error)")
+            throw HorizonTestError.request(error)
         }
     }
 
-    func testSorobanGetTransactionNotFound() async {
-        // Snippet: Polling Transaction Status
-        // Poll for a non-existent transaction hash to trigger STATUS_NOT_FOUND
-        let sorobanServer = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
-        let fakeHash = "0000000000000000000000000000000000000000000000000000000000000000"
+    /// docs/error-handling.md, "Setting Appropriate Fees"
+    func testSetFeeFromFeeStats() async throws {
+        let (sourceKeyPair, destinationKeyPair) = try await sdk.twoFundedKeyPairs()
+        let account = try await sdk.accounts.getAccountDetails(accountId: sourceKeyPair.accountId).get()
 
-        let txResponse = await sorobanServer.getTransaction(transactionHash: fakeHash)
-        switch txResponse {
-        case .success(let txInfo):
-            switch txInfo.status {
-            case GetTransactionResponse.STATUS_SUCCESS:
-                XCTFail("Expected NOT_FOUND for fake hash")
-            case GetTransactionResponse.STATUS_FAILED:
-                XCTFail("Expected NOT_FOUND for fake hash")
-            case GetTransactionResponse.STATUS_NOT_FOUND:
-                // Expected -- transaction does not exist
-                break
+        let feeResponse = await sdk.feeStats.getFeeStats()
+        switch feeResponse {
+        case .success(let feeStats):
+            let fee = try XCTUnwrap(UInt32(feeStats.maxFee.p90), "not a fee: \(feeStats.maxFee.p90)")
+            let transaction = try Transaction(
+                sourceAccount: account,
+                operations: [try payment(of: 10.0, to: destinationKeyPair.accountId)],
+                memo: nil,
+                maxOperationFee: fee
+            )
+            try transaction.sign(keyPair: sourceKeyPair, network: .testnet)
+            let submitted = try await sdk.transactions.submitTransaction(transaction: transaction).get()
+            let shown = try await readIngested {
+                try await sdk.transactions.getTransactionDetails(transactionHash: submitted.transactionHash).get()
+            }
+            XCTAssertEqual(shown.maxFee, String(fee))
+        case .failure(let error):
+            throw HorizonTestError.request(error)
+        }
+    }
+
+    /// docs/error-handling.md, "Horizon Query Errors"
+    /// docs/getting-started.md, "Horizon Request Errors"
+    func testHorizonQueryErrors() async throws {
+        let unfundedAccountId = try KeyPair.generateRandomKeyPair().accountId
+        let response = await sdk.accounts.getAccountDetails(accountId: unfundedAccountId)
+        switch response {
+        case .success:
+            XCTFail("Horizon returned an account that was never created")
+        case .failure(let error):
+            switch error {
+            case .notFound(let message, let errorResponse):
+                XCTAssertTrue(message.contains("Resource Missing"))
+                let problem = try XCTUnwrap(errorResponse)
+                XCTAssertEqual(problem.httpStatusCode, 404)
+                XCTAssertEqual(problem.title, "Resource Missing")
+                XCTAssertFalse(try XCTUnwrap(problem.detail).isEmpty)
             default:
-                XCTFail("Unexpected status: \(txInfo.status)")
+                throw HorizonTestError.request(error)
+            }
+        }
+
+        let malformedResponse = await sdk.accounts.getAccountDetails(accountId: "GINVALIDACCOUNTID")
+        switch malformedResponse {
+        case .success:
+            XCTFail("Horizon returned an account for a malformed ID")
+        case .failure(let error):
+            switch error {
+            case .badRequest(let message, let errorResponse):
+                XCTAssertTrue(message.contains("Bad Request"))
+                let problem = try XCTUnwrap(errorResponse)
+                XCTAssertEqual(problem.httpStatusCode, 400)
+                XCTAssertEqual(problem.extras?.invalidField, "account_id")
+            default:
+                throw HorizonTestError.request(error)
+            }
+        }
+    }
+
+    /// docs/error-handling.md, "Sending Soroban Transactions"
+    /// docs/error-handling.md, "Polling Transaction Status"
+    func testSorobanTransactionStatus() async throws {
+        let sorobanServer = SorobanServer(endpoint: testnetRpcUrl)
+        let sourceKeyPair = try await sorobanServer.fundedKeyPair()
+        let unsignedTransaction = try await sorobanServer.buildTransaction(try payment(of: 1, to: sourceKeyPair.accountId), source: sourceKeyPair)
+
+        let sendResponse = await sorobanServer.sendTransaction(transaction: unsignedTransaction)
+        switch sendResponse {
+        case .success(let result):
+            XCTAssertEqual(result.status, SendTransactionResponse.STATUS_ERROR)
+            XCTAssertEqual(result.transactionId, try unsignedTransaction.getTransactionHash(network: .testnet))
+            guard case .badAuth = try XCTUnwrap(result.errorResult).result else {
+                return XCTFail("the result does not name the missing signature")
             }
         case .failure(let error):
-            XCTFail("RPC error: \(error)")
+            throw SorobanTestError.request(error)
         }
+
+        let unknownHash = randomBytes32().base16EncodedString()
+        let txResponse = await sorobanServer.getTransaction(transactionHash: unknownHash)
+        switch txResponse {
+        case .success(let txInfo):
+            XCTAssertEqual(txInfo.status, GetTransactionResponse.STATUS_NOT_FOUND)
+        case .failure(let error):
+            throw SorobanTestError.request(error)
+        }
+    }
+
+    private func payment(of amount: Decimal, to destinationAccountId: String) throws -> PaymentOperation {
+        return try PaymentOperation(
+            sourceAccountId: nil,
+            destinationAccountId: destinationAccountId,
+            asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
+            amount: amount
+        )
     }
 }

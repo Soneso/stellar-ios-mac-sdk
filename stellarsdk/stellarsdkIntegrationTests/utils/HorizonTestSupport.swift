@@ -239,12 +239,35 @@ extension AccountResponse {
     }
 }
 
+extension TransactionResponse {
+
+    /// The ID of the first operation: the ID of the transaction plus the position from 1 on.
+    func firstOperationId() throws -> String {
+        return String(try XCTUnwrap(Int64(pagingToken)) + 1)
+    }
+}
+
 extension String {
 
     /// The "B..." ID of a claimable balance in the form of Horizon's records. Horizon writes the
     /// type of the ID with four bytes, the "B..." form with one.
     func horizonClaimableBalanceId() throws -> String {
         return "000000" + (try decodeClaimableBalanceIdToHex())
+    }
+}
+
+// MARK: - Accounts
+
+extension StellarSDK {
+
+    /// Two new accounts, funded at the same time, that Horizon serves.
+    func twoFundedKeyPairs() async throws -> (KeyPair, KeyPair) {
+        let first = try KeyPair.generateRandomKeyPair()
+        let second = try KeyPair.generateRandomKeyPair()
+        async let firstFunding: Void = fundTestAccountAndAwaitVisibility(accountId: first.accountId, horizon: self)
+        async let secondFunding: Void = fundTestAccountAndAwaitVisibility(accountId: second.accountId, horizon: self)
+        _ = try await (firstFunding, secondFunding)
+        return (first, second)
     }
 }
 

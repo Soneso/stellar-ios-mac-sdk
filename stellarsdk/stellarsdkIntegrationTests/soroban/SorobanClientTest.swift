@@ -149,10 +149,10 @@ class SorobanClientTest: XCTestCase {
         XCTAssertEqual(tokenSpec.getFunc(name: "mint")?.name, "mint")
 
         let mintedAmount = 10_000_000_000_000
-        try await mint(tokenA, to: alice, amount: mintedAmount)
-        try await mint(tokenB, to: bob, amount: mintedAmount)
-        try await assertBalance(of: alice, in: tokenA, equals: String(mintedAmount))
-        try await assertBalance(of: bob, in: tokenB, equals: String(mintedAmount))
+        try await server.mint(mintedAmount, of: tokenA, to: alice)
+        try await server.mint(mintedAmount, of: tokenB, to: bob)
+        try await assertTokenBalance(of: alice, in: tokenA, equals: String(mintedAmount))
+        try await assertTokenBalance(of: bob, in: tokenB, equals: String(mintedAmount))
 
         let args = try swapClient.getContractSpec().funcArgsToXdrSCValues(name: "swap", args: [
             "a": alice.accountId,
@@ -203,10 +203,10 @@ class SorobanClientTest: XCTestCase {
         XCTAssertEqual(response.resultValue?.isVoid, true)
 
         // The contract transfers the minimum amounts: 950 of token A and 4500 of token B.
-        try await assertBalance(of: alice, in: tokenA, equals: "9999999999050")
-        try await assertBalance(of: alice, in: tokenB, equals: "4500")
-        try await assertBalance(of: bob, in: tokenA, equals: "950")
-        try await assertBalance(of: bob, in: tokenB, equals: "9999999995500")
+        try await assertTokenBalance(of: alice, in: tokenA, equals: "9999999999050")
+        try await assertTokenBalance(of: alice, in: tokenB, equals: "4500")
+        try await assertTokenBalance(of: bob, in: tokenA, equals: "950")
+        try await assertTokenBalance(of: bob, in: tokenB, equals: "9999999995500")
     }
 
     func testBuildWithoutSimulation() async throws {
@@ -298,17 +298,5 @@ class SorobanClientTest: XCTestCase {
     /// Arguments that add `value` to the counter of `user` in the auth contract.
     private func incrementArgs(_ client: SorobanClient, user: KeyPair, value: UInt32) throws -> [SCValXDR] {
         return try client.getContractSpec().funcArgsToXdrSCValues(name: "increment", args: ["user": user.accountId, "value": value])
-    }
-
-    private func mint(_ token: SorobanClient, to holder: KeyPair, amount: Int) async throws {
-        let args = try token.getContractSpec().funcArgsToXdrSCValues(name: "mint", args: ["to": holder.accountId, "amount": amount])
-        try await server.awaitSuccess(try await token.buildInvokeMethodTx(name: "mint", args: args).signAndSend())
-    }
-
-    private func assertBalance(of holder: KeyPair, in token: SorobanClient, equals expected: String,
-                               file: StaticString = #filePath, line: UInt = #line) async throws {
-        let args = try token.getContractSpec().funcArgsToXdrSCValues(name: "balance", args: ["id": holder.accountId])
-        let balance = try await token.invokeMethod(name: "balance", args: args)
-        XCTAssertEqual(balance.i128String, expected, file: file, line: line)
     }
 }

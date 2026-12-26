@@ -1,571 +1,310 @@
 //
 //  SdkUsageTradingDocTest.swift
-//  stellarsdk
+//  stellarsdkIntegrationTests
 //
-//  Created for documentation testing.
-//  Copyright © 2024 Soneso. All rights reserved.
+//  Runs the trading examples of docs/sdk-usage.md: operations and queries for offers, the order
+//  book, trades and payment paths.
 //
 
-import Foundation
 import XCTest
 import stellarsdk
 
+private let sdk = StellarSDK.testNet()
+
 class SdkUsageTradingDocTest: XCTestCase {
-    let sdk = StellarSDK.testNet()
 
-    // MARK: - Helper
+    /// docs/sdk-usage.md, "Create Sell Offer"
+    /// docs/sdk-usage.md, "Create Buy Offer"
+    /// docs/sdk-usage.md, "Update Offer"
+    /// docs/sdk-usage.md, "Cancel Offer"
+    /// docs/sdk-usage.md, "Passive Sell Offer"
+    /// docs/sdk-usage.md, "Get Single Offer"
+    /// docs/sdk-usage.md, "Offers by Account"
+    /// docs/sdk-usage.md, "Offers by Asset"
+    /// docs/sdk-usage.md, "Order Book Queries"
+    func testOffersAndOrderBook() async throws {
+        let (traderKeyPair, issuerKeyPair) = try await sdk.twoFundedKeyPairs()
+        let traderAccount = try await sdk.accounts.getAccountDetails(accountId: traderKeyPair.accountId).get()
+        let usdTrustAsset = ChangeTrustAsset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USD", issuer: issuerKeyPair)!
+        let usdAsset = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USD", issuer: issuerKeyPair)!
 
-    private func fundAccount(_ keyPair: KeyPair) async {
-        let response = await sdk.accounts.createTestAccount(accountId: keyPair.accountId)
+        /// Submits operations of the trader and returns the offers the trader has afterwards.
+        func offers(after operations: [stellarsdk.Operation]) async throws -> [OfferResponse] {
+            let transaction = try await sdk.submit(operations, source: traderAccount, signers: [traderKeyPair])
+            _ = try await readIngested {
+                try await sdk.transactions.getTransactionDetails(transactionHash: transaction.transactionHash).get()
+            }
+            let response = await sdk.offers.getOffers(
+                forAccount: traderKeyPair.accountId,
+                limit: 50
+            )
+            switch response {
+            case .success(let page):
+                return page.records
+            case .failure(let error):
+                throw HorizonTestError.request(error)
+            }
+        }
+
+        let sellOp = ManageSellOfferOperation(
+            sourceAccountId: nil,
+            selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
+            buying: usdAsset,
+            amount: 100,
+            price: Price(numerator: 1, denominator: 5),  // 0.20
+            offerId: 0  // 0 = new offer
+        )
+        let afterSell = try await offers(after: [ChangeTrustOperation(sourceAccountId: nil, asset: usdTrustAsset), sellOp])
+        XCTAssertEqual(afterSell.map(Self.amountAndPrice), ["100.0000000 at 0.2000000"])
+        let sellOfferId = try XCTUnwrap(afterSell.first).id
+
+        let buyOp = ManageBuyOfferOperation(
+            sourceAccountId: nil,
+            selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
+            buying: usdAsset,
+            amount: 50,
+            price: Price(numerator: 1, denominator: 5),  // 0.20
+            offerId: 0
+        )
+        let afterBuy = try await offers(after: [buyOp])
+        // The price of a buy offer is in the asset it sells: 50 USD at 0.20 XLM. The network stores
+        // it as the offer that sells 10 XLM at 5 USD.
+        XCTAssertEqual(afterBuy.map(Self.amountAndPrice), ["100.0000000 at 0.2000000", "10.0000000 at 5.0000000"])
+        let buyOfferId = try XCTUnwrap(afterBuy.last).id
+
+        let passiveOp = CreatePassiveSellOfferOperation(
+            sourceAccountId: nil,
+            selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
+            buying: usdAsset,
+            amount: 100,
+            price: Price(numerator: 1, denominator: 5)  // 0.20
+        )
+        let afterPassive = try await offers(after: [passiveOp])
+        XCTAssertEqual(afterPassive.map(Self.amountAndPrice), ["100.0000000 at 0.2000000", "10.0000000 at 5.0000000", "100.0000000 at 0.2000000"])
+        let passiveOfferId = try XCTUnwrap(afterPassive.last).id
+
+        let updateOp = ManageSellOfferOperation(
+            sourceAccountId: nil,
+            selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
+            buying: usdAsset,
+            amount: 150,
+            price: Price(numerator: 11, denominator: 50),  // 0.22
+            offerId: try XCTUnwrap(Int64(sellOfferId))
+        )
+        let afterUpdate = try await offers(after: [updateOp])
+        XCTAssertEqual(afterUpdate.map(\.id), [sellOfferId, buyOfferId, passiveOfferId])
+        XCTAssertEqual(afterUpdate.first.map(Self.amountAndPrice), "150.0000000 at 0.2200000")
+
+        let cancelOp = ManageSellOfferOperation(
+            sourceAccountId: nil,
+            selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
+            buying: usdAsset,
+            amount: 0,       // zero amount cancels the offer
+            price: Price(numerator: 1, denominator: 5),
+            offerId: try XCTUnwrap(Int64(sellOfferId))
+        )
+        let afterCancel = try await offers(after: [cancelOp])
+        XCTAssertEqual(afterCancel.map(\.id), [buyOfferId, passiveOfferId])
+
+        let response = await sdk.offers.getOfferDetails(offerId: buyOfferId)
         switch response {
-        case .success(_):
-            break
+        case .success(let offer):
+            XCTAssertEqual("\(offer.amount) \(offer.selling.assetCode ?? "XLM")", "10.0000000 XLM")
+            XCTAssertEqual(offer.buying.assetCode, "USD")
+            XCTAssertEqual(offer.price, "5.0000000")
         case .failure(let error):
-            XCTFail("Failed to fund \(keyPair.accountId): \(error)")
-        }
-    }
-
-    // MARK: - Sell Offer
-
-    func testCreateSellOffer() async {
-        // Snippet: Create Sell Offer
-        let issuerKeyPair = try! KeyPair.generateRandomKeyPair()
-        let traderKeyPair = try! KeyPair.generateRandomKeyPair()
-
-        await fundAccount(issuerKeyPair)
-        await fundAccount(traderKeyPair)
-
-        // Trader must trust the asset first
-        let usdAsset = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USD", issuer: issuerKeyPair)!
-
-        let accResponse = await sdk.accounts.getAccountDetails(accountId: traderKeyPair.accountId)
-        switch accResponse {
-        case .success(let account):
-            do {
-                let trustOp = ChangeTrustOperation(
-                    sourceAccountId: nil,
-                    asset: ChangeTrustAsset(canonicalForm: usdAsset.toCanonicalForm())!,
-                    limit: 10000
-                )
-                let transaction = try Transaction(
-                    sourceAccount: account,
-                    operations: [trustOp],
-                    memo: Memo.none
-                )
-                try transaction.sign(keyPair: traderKeyPair, network: Network.testnet)
-                let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-                switch submitResponse {
-                case .success(_):
-                    break
-                case .destinationRequiresMemo(let destinationAccountId):
-                    XCTFail("Destination \(destinationAccountId) requires memo")
-                    return
-                case .failure(let error):
-                    XCTFail("Submit error: \(error)")
-                    return
-                }
-            } catch {
-                XCTFail("Error: \(error)")
-                return
-            }
-        case .failure(let error):
-            XCTFail("Error loading account: \(error)")
-            return
+            throw HorizonTestError.request(error)
         }
 
-        // Issue some USD to the trader
-        let issuerAccResponse = await sdk.accounts.getAccountDetails(accountId: issuerKeyPair.accountId)
-        switch issuerAccResponse {
-        case .success(let issuerAccount):
-            do {
-                let paymentOp = try PaymentOperation(
-                    sourceAccountId: nil,
-                    destinationAccountId: traderKeyPair.accountId,
-                    asset: usdAsset,
-                    amount: 500
-                )
-                let transaction = try Transaction(
-                    sourceAccount: issuerAccount,
-                    operations: [paymentOp],
-                    memo: Memo.none
-                )
-                try transaction.sign(keyPair: issuerKeyPair, network: Network.testnet)
-                let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-                switch submitResponse {
-                case .success(_):
-                    break
-                case .destinationRequiresMemo(let destinationAccountId):
-                    XCTFail("Destination \(destinationAccountId) requires memo")
-                    return
-                case .failure(let error):
-                    XCTFail("Submit error: \(error)")
-                    return
-                }
-            } catch {
-                XCTFail("Error: \(error)")
-                return
-            }
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-            return
-        }
-
-        // Create a sell offer: sell 100 XLM at 0.20 USD per XLM
-        let traderAccResponse = await sdk.accounts.getAccountDetails(accountId: traderKeyPair.accountId)
-        switch traderAccResponse {
-        case .success(let traderAccount):
-            do {
-                let sellOp = ManageSellOfferOperation(
-                    sourceAccountId: nil,
-                    selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-                    buying: usdAsset,
-                    amount: 100,
-                    price: Price(numerator: 1, denominator: 5),  // 0.20
-                    offerId: 0  // 0 = new offer
-                )
-                let transaction = try Transaction(
-                    sourceAccount: traderAccount,
-                    operations: [sellOp],
-                    memo: Memo.none
-                )
-                try transaction.sign(keyPair: traderKeyPair, network: Network.testnet)
-                let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-                switch submitResponse {
-                case .success(let details):
-                    XCTAssertTrue(details.operationCount > 0)
-                case .destinationRequiresMemo(let destinationAccountId):
-                    XCTFail("Destination \(destinationAccountId) requires memo")
-                case .failure(let error):
-                    XCTFail("Submit error: \(error)")
-                }
-            } catch {
-                XCTFail("Error: \(error)")
-            }
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-        }
-    }
-
-    // MARK: - Buy Offer
-
-    func testCreateBuyOffer() async {
-        // Snippet: Create Buy Offer
-        let issuerKeyPair = try! KeyPair.generateRandomKeyPair()
-        let traderKeyPair = try! KeyPair.generateRandomKeyPair()
-
-        await fundAccount(issuerKeyPair)
-        await fundAccount(traderKeyPair)
-
-        let usdAsset = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USD", issuer: issuerKeyPair)!
-
-        // Trust the asset
-        let accResponse = await sdk.accounts.getAccountDetails(accountId: traderKeyPair.accountId)
-        switch accResponse {
-        case .success(let account):
-            do {
-                let trustOp = ChangeTrustOperation(
-                    sourceAccountId: nil,
-                    asset: ChangeTrustAsset(canonicalForm: usdAsset.toCanonicalForm())!,
-                    limit: 10000
-                )
-                let transaction = try Transaction(
-                    sourceAccount: account,
-                    operations: [trustOp],
-                    memo: Memo.none
-                )
-                try transaction.sign(keyPair: traderKeyPair, network: Network.testnet)
-                let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-                switch submitResponse {
-                case .success(_):
-                    break
-                case .destinationRequiresMemo(let destinationAccountId):
-                    XCTFail("Destination \(destinationAccountId) requires memo")
-                    return
-                case .failure(let error):
-                    XCTFail("Submit error: \(error)")
-                    return
-                }
-            } catch {
-                XCTFail("Error: \(error)")
-                return
-            }
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-            return
-        }
-
-        // Create a buy offer: buy 50 USD paying with XLM at 0.20 USD per XLM
-        let traderAccResponse = await sdk.accounts.getAccountDetails(accountId: traderKeyPair.accountId)
-        switch traderAccResponse {
-        case .success(let traderAccount):
-            do {
-                let buyOp = ManageBuyOfferOperation(
-                    sourceAccountId: nil,
-                    selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-                    buying: usdAsset,
-                    amount: 50,
-                    price: Price(numerator: 1, denominator: 5),  // 0.20
-                    offerId: 0
-                )
-                let transaction = try Transaction(
-                    sourceAccount: traderAccount,
-                    operations: [buyOp],
-                    memo: Memo.none
-                )
-                try transaction.sign(keyPair: traderKeyPair, network: Network.testnet)
-                let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-                switch submitResponse {
-                case .success(let details):
-                    XCTAssertTrue(details.operationCount > 0)
-                case .destinationRequiresMemo(let destinationAccountId):
-                    XCTFail("Destination \(destinationAccountId) requires memo")
-                case .failure(let error):
-                    XCTFail("Submit error: \(error)")
-                }
-            } catch {
-                XCTFail("Error: \(error)")
-            }
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-        }
-    }
-
-    // MARK: - Passive Sell Offer
-
-    func testCreatePassiveSellOffer() async {
-        // Snippet: Passive Sell Offer
-        let issuerKeyPair = try! KeyPair.generateRandomKeyPair()
-        let traderKeyPair = try! KeyPair.generateRandomKeyPair()
-
-        await fundAccount(issuerKeyPair)
-        await fundAccount(traderKeyPair)
-
-        let usdAsset = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USD", issuer: issuerKeyPair)!
-
-        // Trust the asset
-        let accResponse = await sdk.accounts.getAccountDetails(accountId: traderKeyPair.accountId)
-        switch accResponse {
-        case .success(let account):
-            do {
-                let trustOp = ChangeTrustOperation(
-                    sourceAccountId: nil,
-                    asset: ChangeTrustAsset(canonicalForm: usdAsset.toCanonicalForm())!,
-                    limit: 10000
-                )
-                let transaction = try Transaction(
-                    sourceAccount: account,
-                    operations: [trustOp],
-                    memo: Memo.none
-                )
-                try transaction.sign(keyPair: traderKeyPair, network: Network.testnet)
-                let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-                switch submitResponse {
-                case .success(_):
-                    break
-                case .destinationRequiresMemo(let destinationAccountId):
-                    XCTFail("Destination \(destinationAccountId) requires memo")
-                    return
-                case .failure(let error):
-                    XCTFail("Submit error: \(error)")
-                    return
-                }
-            } catch {
-                XCTFail("Error: \(error)")
-                return
-            }
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-            return
-        }
-
-        // Create passive sell offer
-        let traderAccResponse = await sdk.accounts.getAccountDetails(accountId: traderKeyPair.accountId)
-        switch traderAccResponse {
-        case .success(let traderAccount):
-            do {
-                let passiveOp = CreatePassiveSellOfferOperation(
-                    sourceAccountId: nil,
-                    selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-                    buying: usdAsset,
-                    amount: 100,
-                    price: Price(numerator: 1, denominator: 5)  // 0.20
-                )
-                let transaction = try Transaction(
-                    sourceAccount: traderAccount,
-                    operations: [passiveOp],
-                    memo: Memo.none
-                )
-                try transaction.sign(keyPair: traderKeyPair, network: Network.testnet)
-                let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-                switch submitResponse {
-                case .success(let details):
-                    XCTAssertTrue(details.operationCount > 0)
-                case .destinationRequiresMemo(let destinationAccountId):
-                    XCTFail("Destination \(destinationAccountId) requires memo")
-                case .failure(let error):
-                    XCTFail("Submit error: \(error)")
-                }
-            } catch {
-                XCTFail("Error: \(error)")
-            }
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-        }
-    }
-
-    // MARK: - Offer Queries
-
-    func testGetOffersForAccount() async {
-        // Snippet: Get Offers for Account
-        let keyPair = try! KeyPair.generateRandomKeyPair()
-        await fundAccount(keyPair)
-
-        let response = await sdk.offers.getOffers(forAccount: keyPair.accountId)
-        switch response {
-        case .success(let page):
-            // New account has no offers; that's expected
-            XCTAssertNotNil(page.records)
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-        }
-    }
-
-    func testGetSingleOffer() async {
-        // Snippet: Get Single Offer
-        // Create an offer first, then query it
-        let issuerKeyPair = try! KeyPair.generateRandomKeyPair()
-        let traderKeyPair = try! KeyPair.generateRandomKeyPair()
-
-        await fundAccount(issuerKeyPair)
-        await fundAccount(traderKeyPair)
-
-        let usdAsset = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USD", issuer: issuerKeyPair)!
-
-        // Trust asset
-        let accResponse = await sdk.accounts.getAccountDetails(accountId: traderKeyPair.accountId)
-        switch accResponse {
-        case .success(let account):
-            do {
-                let trustOp = ChangeTrustOperation(
-                    sourceAccountId: nil,
-                    asset: ChangeTrustAsset(canonicalForm: usdAsset.toCanonicalForm())!,
-                    limit: 10000
-                )
-                let transaction = try Transaction(
-                    sourceAccount: account,
-                    operations: [trustOp],
-                    memo: Memo.none
-                )
-                try transaction.sign(keyPair: traderKeyPair, network: Network.testnet)
-                let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-                switch submitResponse {
-                case .success(_):
-                    break
-                case .destinationRequiresMemo(_):
-                    XCTFail("Destination requires memo")
-                    return
-                case .failure(let error):
-                    XCTFail("Submit error: \(error)")
-                    return
-                }
-            } catch {
-                XCTFail("Error: \(error)")
-                return
-            }
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-            return
-        }
-
-        // Place a sell offer
-        let traderAccResponse = await sdk.accounts.getAccountDetails(accountId: traderKeyPair.accountId)
-        switch traderAccResponse {
-        case .success(let traderAccount):
-            do {
-                let sellOp = ManageSellOfferOperation(
-                    sourceAccountId: nil,
-                    selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-                    buying: usdAsset,
-                    amount: 50,
-                    price: Price(numerator: 1, denominator: 5),
-                    offerId: 0
-                )
-                let transaction = try Transaction(
-                    sourceAccount: traderAccount,
-                    operations: [sellOp],
-                    memo: Memo.none
-                )
-                try transaction.sign(keyPair: traderKeyPair, network: Network.testnet)
-                let submitResponse = await sdk.transactions.submitTransaction(transaction: transaction)
-                switch submitResponse {
-                case .success(_):
-                    break
-                case .destinationRequiresMemo(_):
-                    XCTFail("Destination requires memo")
-                    return
-                case .failure(let error):
-                    XCTFail("Submit error: \(error)")
-                    return
-                }
-            } catch {
-                XCTFail("Error: \(error)")
-                return
-            }
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-            return
-        }
-
-        // Query offers for account
-        let offersResponse = await sdk.offers.getOffers(forAccount: traderKeyPair.accountId)
+        let offersResponse = await sdk.offers.getOffers(
+            seller: nil,
+            sellingAssetType: "native",
+            buyingAssetType: "credit_alphanum4",
+            buyingAssetCode: "USD",
+            buyingAssetIssuer: issuerKeyPair.accountId
+        )
         switch offersResponse {
         case .success(let page):
-            guard let firstOffer = page.records.first else {
-                XCTFail("No offers found")
-                return
-            }
-
-            // Query the specific offer by ID
-            let offerResponse = await sdk.offers.getOfferDetails(offerId: firstOffer.id)
-            switch offerResponse {
-            case .success(let offer):
-                XCTAssertEqual(offer.id, firstOffer.id)
-                XCTAssertFalse(offer.amount.isEmpty)
-                XCTAssertFalse(offer.price.isEmpty)
-            case .failure(let error):
-                XCTFail("Error: \(error)")
-            }
+            XCTAssertEqual(page.records.map(\.id), [buyOfferId, passiveOfferId])
         case .failure(let error):
-            XCTFail("Error: \(error)")
+            throw HorizonTestError.request(error)
         }
-    }
 
-    // MARK: - Order Book Queries
-
-    func testOrderBookQuery() async {
-        // Snippet: Order Book Query
-        let response = await sdk.orderbooks.getOrderbook(
-            sellingAssetType: AssetTypeAsString.NATIVE,
-            buyingAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
+        let orderBookResponse = await sdk.orderbooks.getOrderbook(
+            sellingAssetType: "native",
+            buyingAssetType: "credit_alphanum4",
             buyingAssetCode: "USD",
-            buyingAssetIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-            limit: 10
+            buyingAssetIssuer: issuerKeyPair.accountId
         )
-        switch response {
-        case .success(let orderbook):
-            XCTAssertNotNil(orderbook.bids)
-            XCTAssertNotNil(orderbook.asks)
+        switch orderBookResponse {
+        case .success(let orderBook):
+            XCTAssertTrue(orderBook.bids.isEmpty)
+            XCTAssertEqual(orderBook.asks.map { "\($0.amount) XLM at \($0.price) USD" }, [
+                "100.0000000 XLM at 0.2000000 USD",
+                "10.0000000 XLM at 5.0000000 USD"
+            ])
         case .failure(let error):
-            XCTFail("Error: \(error)")
+            throw HorizonTestError.request(error)
         }
     }
 
-    // MARK: - Trade Queries
-
-    func testTradesForAccount() async {
-        // Snippet: Trades for Account
-        let keyPair = try! KeyPair.generateRandomKeyPair()
-        await fundAccount(keyPair)
-
-        let response = await sdk.trades.getTrades(forAccount: keyPair.accountId)
-        switch response {
-        case .success(let page):
-            // New account likely has no trades
-            XCTAssertNotNil(page.records)
-        case .failure(let error):
-            XCTFail("Error: \(error)")
+    /// docs/sdk-usage.md, "Trades by Account"
+    /// docs/sdk-usage.md, "Trades by Asset Pair"
+    /// docs/sdk-usage.md, "Trades by Offer"
+    /// docs/sdk-usage.md, "Trade Aggregations (OHLCV)"
+    func testTradeQueries() async throws {
+        let (makerKeyPair, issuerKeyPair) = try await sdk.twoFundedKeyPairs()
+        let native = try XCTUnwrap(Asset(type: AssetType.ASSET_TYPE_NATIVE))
+        let usd = try XCTUnwrap(ChangeTrustAsset(canonicalForm: "USD:\(issuerKeyPair.accountId)"))
+        let makerAccount = try await sdk.accounts.getAccountDetails(accountId: makerKeyPair.accountId).get()
+        let creation = try await sdk.submit([
+            ChangeTrustOperation(sourceAccountId: nil, asset: usd),
+            ManageSellOfferOperation(sourceAccountId: nil, selling: native, buying: usd, amount: 100, price: Price(numerator: 1, denominator: 5), offerId: 0)
+        ], source: makerAccount, signers: [makerKeyPair])
+        _ = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: creation.transactionHash).get()
         }
-    }
+        let offers = try await sdk.offers.getOffers(forAccount: makerKeyPair.accountId).get().records
+        let offerId = try XCTUnwrap(offers.first).id
 
-    func testTradesByAssetPair() async {
-        // Snippet: Trades by Asset Pair
-        let response = await sdk.trades.getTrades(
-            baseAssetType: AssetTypeAsString.NATIVE,
-            counterAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
-            counterAssetCode: "USD",
-            counterAssetIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-            limit: 10
+        let fill = try await sdk.submit([
+            ManageSellOfferOperation(sourceAccountId: issuerKeyPair.accountId, selling: usd, buying: native, amount: 20, price: Price(numerator: 5, denominator: 1), offerId: 0)
+        ], source: makerAccount, signers: [makerKeyPair, issuerKeyPair])
+        _ = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: fill.transactionHash).get()
+        }
+
+        let accountResponse = await sdk.trades.getTrades(
+            forAccount: makerKeyPair.accountId,
+            order: .descending,
+            limit: 50
         )
-        switch response {
+        let tradeId: String
+        switch accountResponse {
         case .success(let page):
-            XCTAssertNotNil(page.records)
+            XCTAssertEqual(page.records.count, 1)
+            let trade = try XCTUnwrap(page.records.first)
+            tradeId = trade.id
+            // Without an asset pair in the request, Horizon chooses which asset is the base.
+            XCTAssertEqual(Set([
+                "\(trade.baseAmount) \(trade.baseAssetCode ?? "XLM")",
+                "\(trade.counterAmount) \(trade.counterAssetCode ?? "XLM")"
+            ]), ["100.0000000 XLM", "20.0000000 USD"])
         case .failure(let error):
-            // 404 notFound is acceptable: the asset pair may have no trading history on testnet.
-            // The test validates the API call pattern, not that data exists.
-            if case .notFound = error {
-                break
-            }
-            XCTFail("Unexpected error: \(error)")
+            throw HorizonTestError.request(error)
         }
-    }
 
-    // MARK: - Trade Aggregations
-
-    func testTradeAggregations() async {
-        // Snippet: Trade Aggregations (OHLCV)
-        let oneDayAgo = Int64(Date().timeIntervalSince1970 * 1000) - (24 * 60 * 60 * 1000)
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-
-        let response = await sdk.tradeAggregations.getTradeAggregations(
-            startTime: oneDayAgo,
-            endTime: now,
-            resolution: 3600000,  // 1 hour in milliseconds
-            baseAssetType: AssetTypeAsString.NATIVE,
-            counterAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
+        let pairResponse = await sdk.trades.getTrades(
+            baseAssetType: "native",
+            counterAssetType: "credit_alphanum4",
             counterAssetCode: "USD",
-            counterAssetIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            counterAssetIssuer: issuerKeyPair.accountId,
+            order: .descending,
+            limit: 50
+        )
+        switch pairResponse {
+        case .success(let page):
+            XCTAssertEqual(page.records.map { "\($0.baseAmount) XLM for \($0.counterAmount) USD" }, ["100.0000000 XLM for 20.0000000 USD"])
+            XCTAssertEqual(page.records.map { "\($0.price.n)/\($0.price.d)" }, ["1/5"])
+        case .failure(let error):
+            throw HorizonTestError.request(error)
+        }
+
+        let offerResponse = await sdk.trades.getTrades(offerId: offerId)
+        switch offerResponse {
+        case .success(let page):
+            XCTAssertEqual(page.records.map(\.id), [tradeId])
+        case .failure(let error):
+            throw HorizonTestError.request(error)
+        }
+
+        let secondsPerHour = 3600
+        let closeTime = Int(fill.createdAt.timeIntervalSince1970)
+        let hourOfTrade = closeTime - closeTime % secondsPerHour
+        // Horizon leaves out an hour that is not over at the end time.
+        let endTime = Int64((hourOfTrade + secondsPerHour) * 1000)
+        let startTime = endTime - Int64(24 * secondsPerHour * 1000)
+        let aggregationResponse = await sdk.tradeAggregations.getTradeAggregations(
+            startTime: startTime,
+            endTime: endTime,
+            resolution: Int64(secondsPerHour * 1000),
+            baseAssetType: "native",
+            counterAssetType: "credit_alphanum4",
+            counterAssetCode: "USD",
+            counterAssetIssuer: issuerKeyPair.accountId,
             limit: 24
         )
-        switch response {
+        switch aggregationResponse {
         case .success(let page):
-            XCTAssertNotNil(page.records)
+            XCTAssertEqual(page.records.count, 1)
+            let candle = try XCTUnwrap(page.records.first)
+            XCTAssertEqual(candle.timestamp, String(hourOfTrade * 1000))
+            XCTAssertEqual([candle.openPrice, candle.highPrice, candle.lowPrice, candle.closePrice], Array(repeating: "0.2000000", count: 4))
+            XCTAssertEqual(candle.baseVolume, "100.0000000")
+            XCTAssertEqual(candle.counterVolume, "20.0000000")
         case .failure(let error):
-            // 404 notFound is acceptable: the asset pair may have no aggregation data on testnet.
-            // The test validates the API call pattern, not that data exists.
-            if case .notFound = error {
-                break
+            throw HorizonTestError.request(error)
+        }
+    }
+
+    /// docs/sdk-usage.md, "Strict Send Paths"
+    /// docs/sdk-usage.md, "Strict Receive Paths"
+    func testPaymentPaths() async throws {
+        let (senderKeyPair, issuerKeyPair) = try await sdk.twoFundedKeyPairs()
+        let native = try XCTUnwrap(Asset(type: AssetType.ASSET_TYPE_NATIVE))
+        let usd = try XCTUnwrap(Asset(canonicalForm: "USD:\(issuerKeyPair.accountId)"))
+        let issuerAccount = try await sdk.accounts.getAccountDetails(accountId: issuerKeyPair.accountId).get()
+        let creation = try await sdk.submit([
+            ManageSellOfferOperation(sourceAccountId: nil, selling: usd, buying: native, amount: 100, price: Price(numerator: 5, denominator: 1), offerId: 0)
+        ], source: issuerAccount, signers: [issuerKeyPair])
+        _ = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: creation.transactionHash).get()
+        }
+
+        let sendPaths = try await awaitPaths {
+            await sdk.paymentPaths.strictSend(
+                sourceAmount: "100",
+                sourceAssetType: "native",
+                destinationAssets: "USD:\(issuerKeyPair.accountId)"
+            )
+        }
+        XCTAssertEqual(sendPaths.map(\.destinationAmount), ["20.0000000"])
+
+        let receivePaths = try await awaitPaths {
+            await sdk.paymentPaths.strictReceive(
+                sourceAccount: senderKeyPair.accountId,
+                destinationAssetType: "credit_alphanum4",
+                destinationAssetCode: "USD",
+                destinationAssetIssuer: issuerKeyPair.accountId,
+                destinationAmount: "100"
+            )
+        }
+        XCTAssertEqual(receivePaths.map(\.sourceAmount), ["500.0000000"])
+    }
+
+    private static func amountAndPrice(of offer: OfferResponse) -> String {
+        return "\(offer.amount) at \(offer.price)"
+    }
+
+    /// Asks for payment paths until there is one. The path search reads an order book that Horizon
+    /// keeps in memory, and that one can be behind the ledgers Horizon serves.
+    ///
+    /// - Throws: `HorizonTestError.notIngested` when there is no path after 30 seconds.
+    private func awaitPaths(_ search: () async -> PaymentPathsResponseEnum) async throws -> [PaymentPathResponse] {
+        let deadline = Date().addingTimeInterval(30)
+        while true {
+            switch await search() {
+            case .success(let paths):
+                if !paths.records.isEmpty {
+                    return paths.records
+                }
+            case .failure(let error):
+                throw HorizonTestError.request(error)
             }
-            XCTFail("Unexpected error: \(error)")
-        }
-    }
-
-    // MARK: - Payment Path Queries
-
-    func testStrictSendPaths() async {
-        // Snippet: Strict Send Paths
-        let response = await sdk.paymentPaths.strictSend(
-            sourceAmount: "10",
-            sourceAssetType: AssetTypeAsString.NATIVE,
-            sourceAssetCode: nil,
-            sourceAssetIssuer: nil,
-            destinationAssets: "USD:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
-        )
-        switch response {
-        case .success(let paths):
-            XCTAssertNotNil(paths.records)
-        case .failure(let error):
-            XCTFail("Error: \(error)")
-        }
-    }
-
-    func testStrictReceivePaths() async {
-        // Snippet: Strict Receive Paths
-        let keyPair = try! KeyPair.generateRandomKeyPair()
-        await fundAccount(keyPair)
-
-        let response = await sdk.paymentPaths.strictReceive(
-            sourceAccount: keyPair.accountId,
-            sourceAssets: nil,
-            destinationAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
-            destinationAssetCode: "USD",
-            destinationAssetIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-            destinationAmount: "10"
-        )
-        switch response {
-        case .success(let paths):
-            XCTAssertNotNil(paths.records)
-        case .failure(let error):
-            XCTFail("Error: \(error)")
+            guard Date() < deadline else {
+                throw HorizonTestError.notIngested(lastAnswer: "no payment path")
+            }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
         }
     }
 }

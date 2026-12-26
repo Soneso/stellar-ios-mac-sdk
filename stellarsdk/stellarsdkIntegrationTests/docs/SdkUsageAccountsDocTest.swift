@@ -1,114 +1,63 @@
 //
 //  SdkUsageAccountsDocTest.swift
-//  stellarsdk
+//  stellarsdkIntegrationTests
 //
-//  Created for documentation testing.
-//  Copyright © 2024 Soneso. All rights reserved.
+//  Runs the examples of the chapter "Keypairs & Accounts" of docs/sdk-usage.md that need testnet,
+//  with the examples of the page and of docs/getting-started.md that show the same.
 //
 
 import XCTest
 import stellarsdk
 
+private let sdk = StellarSDK.testNet()
+
 class SdkUsageAccountsDocTest: XCTestCase {
-    let sdk = StellarSDK.testNet()
 
-    // MARK: - Loading an Account
+    /// docs/sdk-usage.md, "Check if Account Exists"
+    /// docs/sdk-usage.md, "Funding Testnet Accounts"
+    /// docs/sdk-usage.md, "Loading an Account"
+    /// docs/getting-started.md, "Fund on Testnet"
+    func testFundAndLoadAccount() async throws {
+        let keyPair = try KeyPair.generateRandomKeyPair()
+        let existsBeforeFunding = try await accountExists(keyPair.accountId)
+        XCTAssertFalse(existsBeforeFunding)
 
-    func testLoadAccount() async {
-        // Snippet: Loading an Account
-        let keyPair = try! KeyPair.generateRandomKeyPair()
-
-        // Fund via friendbot first
-        let fundResponse = await sdk.accounts.createTestAccount(accountId: keyPair.accountId)
-        switch fundResponse {
-        case .success(_):
+        let fundingResponse = await sdk.accounts.createTestAccount(accountId: keyPair.accountId)
+        switch fundingResponse {
+        case .success:
             break
         case .failure(let error):
-            XCTFail("Failed to fund: \(error)")
-            return
+            throw HorizonTestError.request(error)
         }
+        _ = try await readIngested {
+            try await sdk.accounts.getAccountDetails(accountId: keyPair.accountId).get()
+        }
+        let existsAfterFunding = try await accountExists(keyPair.accountId)
+        XCTAssertTrue(existsAfterFunding)
 
-        // Load account data from network
         let response = await sdk.accounts.getAccountDetails(accountId: keyPair.accountId)
         switch response {
         case .success(let account):
-            XCTAssertEqual(account.accountId, keyPair.accountId)
-            XCTAssertTrue(account.sequenceNumber > 0)
-
-            // Check balances
-            var foundNative = false
-            for balance in account.balances {
-                switch balance.assetType {
-                case AssetTypeAsString.NATIVE:
-                    XCTAssertFalse(balance.balance.isEmpty)
-                    foundNative = true
-                default:
-                    break
-                }
-            }
-            XCTAssertTrue(foundNative)
+            // An account starts with the ledger of its creation in the upper 32 bits.
+            XCTAssertEqual(account.sequenceNumber, Int64(account.lastModifiedLedger) << 32)
+            XCTAssertEqual(account.balances.map(\.assetType), [AssetTypeAsString.NATIVE])
+            XCTAssertEqual(account.balances.map(\.balance), ["10000.0000000"])
         case .failure(let error):
-            XCTFail("Error loading account: \(error)")
+            throw HorizonTestError.request(error)
         }
     }
 
-    // MARK: - Funding Testnet Accounts
-
-    func testFundTestnetAccount() async {
-        // Snippet: Funding Testnet Accounts
-        let keyPair = try! KeyPair.generateRandomKeyPair()
-
-        let response = await sdk.accounts.createTestAccount(accountId: keyPair.accountId)
+    private func accountExists(_ accountId: String) async throws -> Bool {
+        let response = await sdk.accounts.getAccountDetails(accountId: accountId)
         switch response {
-        case .success(_):
-            // Verify account exists
-            let accResponse = await sdk.accounts.getAccountDetails(accountId: keyPair.accountId)
-            switch accResponse {
-            case .success(let account):
-                XCTAssertEqual(account.accountId, keyPair.accountId)
-            case .failure(let error):
-                XCTFail("Account not found after funding: \(error)")
-            }
-        case .failure(let error):
-            XCTFail("Failed to fund: \(error)")
-        }
-    }
-
-    // MARK: - Check Account Exists
-
-    func testCheckAccountExists() async {
-        // Snippet: Check if Account Exists
-        let keyPair = try! KeyPair.generateRandomKeyPair()
-
-        // Account does not exist yet
-        let response1 = await sdk.accounts.getAccountDetails(accountId: keyPair.accountId)
-        switch response1 {
-        case .success(_):
-            XCTFail("Account should not exist yet")
+        case .success:
+            return true
         case .failure(let error):
             if case .notFound = error {
-                // Expected
+                return false
             } else {
-                XCTFail("Unexpected error: \(error)")
+                throw HorizonTestError.request(error)
             }
-        }
-
-        // Fund and check again
-        let fundResponse = await sdk.accounts.createTestAccount(accountId: keyPair.accountId)
-        switch fundResponse {
-        case .success(_):
-            break
-        case .failure(let error):
-            XCTFail("Failed to fund: \(error)")
-            return
-        }
-
-        let response2 = await sdk.accounts.getAccountDetails(accountId: keyPair.accountId)
-        switch response2 {
-        case .success(let account):
-            XCTAssertEqual(account.accountId, keyPair.accountId)
-        case .failure(let error):
-            XCTFail("Account should exist now: \(error)")
         }
     }
 }
