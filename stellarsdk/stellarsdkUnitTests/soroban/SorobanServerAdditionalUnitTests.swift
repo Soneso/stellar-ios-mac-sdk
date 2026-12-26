@@ -552,8 +552,59 @@ final class SorobanServerAdditionalUnitTests: XCTestCase {
         }
     }
 
+    func testGetLedgersWithStartLedgerSendsStartLedger() async {
+        let requests = logLedgersRequests()
+
+        _ = await server.getLedgers(startLedger: 1000000)
+        _ = await server.getLedgers(startLedger: 1000000, paginationOptions: PaginationOptions(limit: 50), format: "json")
+
+        XCTAssertEqual(requests.params as NSArray, [
+            ["startLedger": 1000000],
+            ["startLedger": 1000000, "xdrFormat": "json", "pagination": ["limit": 50]]
+        ] as NSArray)
+    }
+
+    /// The RPC server refuses a request with a cursor and a start ledger.
     func testGetLedgersWithPagination() async {
-        let mockResponse = """
+        let requests = logLedgersRequests()
+
+        let pagination = PaginationOptions(cursor: "test_cursor", limit: 50)
+        let response = await server.getLedgers(startLedger: 1000000, paginationOptions: pagination, format: "json")
+
+        switch response {
+        case .success(let ledgers):
+            XCTAssertEqual(ledgers.ledgers.count, 0)
+        case .failure(let error):
+            XCTFail("Expected success, got error: \(error)")
+        }
+        XCTAssertEqual(requests.params as NSArray, [
+            ["xdrFormat": "json", "pagination": ["cursor": "test_cursor", "limit": 50]]
+        ] as NSArray)
+    }
+
+    func testGetLedgersWithCursorOnlySendsNoStartLedger() async {
+        let requests = logLedgersRequests()
+
+        _ = await server.getLedgers(paginationOptions: PaginationOptions(cursor: "test_cursor", limit: 50), format: "json")
+
+        XCTAssertEqual(requests.params as NSArray, [
+            ["xdrFormat": "json", "pagination": ["cursor": "test_cursor", "limit": 50]]
+        ] as NSArray)
+    }
+
+    func testGetLedgersWithEmptyCursorSendsStartLedger() async {
+        let requests = logLedgersRequests()
+
+        _ = await server.getLedgers(startLedger: 1000000, paginationOptions: PaginationOptions(cursor: "", limit: 50), format: "json")
+
+        XCTAssertEqual(requests.params as NSArray, [
+            ["startLedger": 1000000, "xdrFormat": "json", "pagination": ["cursor": "", "limit": 50]]
+        ] as NSArray)
+    }
+
+    /// Answers every getLedgers request with a page without ledgers and logs its parameters.
+    private func logLedgersRequests() -> RequestLog {
+        logRequests(answer: """
         {
             "jsonrpc": "2.0",
             "id": "test-id",
@@ -566,25 +617,7 @@ final class SorobanServerAdditionalUnitTests: XCTestCase {
                 "cursor": ""
             }
         }
-        """
-
-        let mock = RequestMock(
-            host: testHost,
-            path: "/",
-            httpMethod: "POST",
-            mockHandler: { _, _ in mockResponse }
-        )
-        ServerMock.add(mock: mock)
-
-        let pagination = PaginationOptions(cursor: "test_cursor", limit: 50)
-        let response = await server.getLedgers(startLedger: 1000000, paginationOptions: pagination)
-
-        switch response {
-        case .success(let ledgers):
-            XCTAssertEqual(ledgers.ledgers.count, 0)
-        case .failure(let error):
-            XCTFail("Expected success, got error: \(error)")
-        }
+        """)
     }
 
     // MARK: - simulateTransaction Tests
@@ -1024,7 +1057,7 @@ final class SorobanServerAdditionalUnitTests: XCTestCase {
     }
 
     func testGetEventsWithPagination() async {
-        let mockResponse = """
+        let requests = logRequests(answer: """
         {
             "jsonrpc": "2.0",
             "id": "test-id",
@@ -1033,18 +1066,10 @@ final class SorobanServerAdditionalUnitTests: XCTestCase {
                 "latestLedger": 1000100
             }
         }
-        """
-
-        let mock = RequestMock(
-            host: testHost,
-            path: "/",
-            httpMethod: "POST",
-            mockHandler: { _, _ in mockResponse }
-        )
-        ServerMock.add(mock: mock)
+        """)
 
         let pagination = PaginationOptions(cursor: "cursor123", limit: 100)
-        let response = await server.getEvents(startLedger: 1000000, paginationOptions: pagination)
+        let response = await server.getEvents(paginationOptions: pagination)
 
         switch response {
         case .success(let events):
@@ -1052,6 +1077,9 @@ final class SorobanServerAdditionalUnitTests: XCTestCase {
         case .failure(let error):
             XCTFail("Expected success, got error: \(error)")
         }
+        XCTAssertEqual(requests.params as NSArray, [
+            ["pagination": ["cursor": "cursor123", "limit": 100]]
+        ] as NSArray)
     }
 
     // MARK: - getAccount Tests
@@ -1168,21 +1196,29 @@ final class SorobanServerAdditionalUnitTests: XCTestCase {
         XCTAssertEqual(requests.keys, [["AAAABgAAAAE2Pqo4Z4QfutD07YjHeeT+ZuVqJHDcmMDsnAc9BcexAwAAABAAAAABAAAAAgAAAA8AAAAHQmFsYW5jZQAAAAASAAAAAAAAAAA/DDS/k60NmXHQTMyQ9wVRHIOKrZc0pKL7DXoD/H/omgAAAAE="]])
     }
 
-    /// Records the ledger keys of every getLedgerEntries request.
-    private final class LedgerKeyLog: @unchecked Sendable {
-        var keys: [[String]] = []
+    /// Records the parameters of every request.
+    private final class RequestLog: @unchecked Sendable {
+        var params: [[String: Any]] = []
+
+        /// The ledger keys of each getLedgerEntries request.
+        var keys: [[String]] { params.map { $0["keys"] as? [String] ?? [] } }
     }
 
     /// Answers every getLedgerEntries request with one entry and logs the keys it carries.
-    private func logLedgerEntriesRequests() -> LedgerKeyLog {
-        let log = LedgerKeyLog()
+    private func logLedgerEntriesRequests() -> RequestLog {
+        logRequests(answer: """
+        {"jsonrpc": "2.0", "id": "test-id", "result": {"entries": [{"key": "k", "xdr": "x", "lastModifiedLedgerSeq": 1}], "latestLedger": 2}}
+        """)
+    }
+
+    /// Answers every request with `answer` and logs its parameters.
+    private func logRequests(answer: String) -> RequestLog {
+        let log = RequestLog()
         let mock = RequestMock(host: testHost, path: "/", httpMethod: "POST") { _, request in
             let body = request.httpBody ?? request.httpBodyStream?.readfully()
             let json = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            log.keys.append((json?["params"] as? [String: Any])?["keys"] as? [String] ?? [])
-            return """
-            {"jsonrpc": "2.0", "id": "test-id", "result": {"entries": [{"key": "k", "xdr": "x", "lastModifiedLedgerSeq": 1}], "latestLedger": 2}}
-            """
+            log.params.append(json?["params"] as? [String: Any] ?? [:])
+            return answer
         }
         ServerMock.add(mock: mock)
         return log

@@ -19,12 +19,14 @@ final class WebAuthForContractsUnitTests: XCTestCase {
 
     // Server keys
     let serverPublicKey = "GBWMCCC3NHSKLAOJDBKKYW7SSH2PFTTNVFKWSGLWGDLEBKLOVP5JLBBP"
+    let serverPrivateKey = "SAWDHXQG6ROJSU4QGCW7NSTYFHPTPIVC2NC7QKVTO7PZCSO2WEBGM54W"
 
     // Valid web auth contract ID (must start with C)
     let webAuthContractId = "CDZJIDQW5WTPAZ64PGIJGVEIDNK72LL3LKUZWG3G6GWXYQKI2JNIVFNV"
 
     // Client contract IDs for various test scenarios
     let validClientContractId = "CDZJIDQW5WTPAZ64PGIJGVEIDNK72LL3LKUZWG3G6GWXYQKI2JNIVFNV"
+    let challengeErrorTestClient = "CLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLAPGFE"
 
     // Client domain keys
     let clientDomainPublicKey = "GAIWNNJMDNZTSKEIWBZIERE3WCRIW2LCA3PK3GRX2K7DGWDA7Z5MVUZN"
@@ -33,6 +35,11 @@ final class WebAuthForContractsUnitTests: XCTestCase {
     // Mock instances
     var tomlServerMock: WebAuthForContractsTomlUnitMock!
     var tomlFailServerMock: WebAuthForContractsTomlFailUnitMock!
+    var challengeServerMock: WebAuthForContractsChallengUnitMock!
+    var sendChallengeServerMock: WebAuthForContractsSendChallengeUnitMock!
+    /// The website of the Soroban documentation, which is no RPC server.
+    var websiteMock: WebAuthForContractsLatestLedgerUnitMock!
+    var rpcMock: WebAuthForContractsLatestLedgerUnitMock!
 
     // MARK: - Setup and Teardown
 
@@ -40,6 +47,8 @@ final class WebAuthForContractsUnitTests: XCTestCase {
         super.setUp()
 
         URLProtocol.registerClass(ServerMock.self)
+
+        let serverKeyPair = try! KeyPair(secretSeed: serverPrivateKey)
 
         tomlServerMock = WebAuthForContractsTomlUnitMock(
             address: serverDomain,
@@ -49,9 +58,21 @@ final class WebAuthForContractsUnitTests: XCTestCase {
         )
 
         tomlFailServerMock = WebAuthForContractsTomlFailUnitMock(address: failureDomain)
+
+        challengeServerMock = WebAuthForContractsChallengUnitMock(
+            address: serverDomain,
+            serverKeyPair: serverKeyPair,
+            webAuthContractId: webAuthContractId,
+            domain: serverDomain
+        )
+
+        sendChallengeServerMock = WebAuthForContractsSendChallengeUnitMock(address: serverDomain)
+        websiteMock = WebAuthForContractsLatestLedgerUnitMock(address: "soroban.stellar.org", sequence: 5000)
+        rpcMock = WebAuthForContractsLatestLedgerUnitMock(address: "sep45-rpc.mock", sequence: 6000)
     }
 
     override func tearDown() {
+        ServerMock.removeAll()
         super.tearDown()
     }
 
@@ -363,15 +384,105 @@ final class WebAuthForContractsUnitTests: XCTestCase {
 
         XCTAssertEqual(testnetWebAuth.sorobanRpcUrl, "https://soroban-testnet.stellar.org")
 
-        let pubnetWebAuth = try WebAuthForContracts(
+        for network in [Network.public, .futurenet] {
+            XCTAssertNil(try makeWebAuth(network: network).sorobanRpcUrl, network.passphrase)
+        }
+    }
+
+    // MARK: - Signature Expiration Ledger Tests
+
+    /// A client for `network` without a Soroban RPC URL of its own, which submits challenges as JSON.
+    private func makeWebAuth(network: Network) throws -> WebAuthForContracts {
+        let webAuth = try WebAuthForContracts(
             authEndpoint: authEndpoint,
             webAuthContractId: webAuthContractId,
             serverSigningKey: serverPublicKey,
             serverHomeDomain: serverDomain,
-            network: .public
+            network: network
         )
+        webAuth.useFormUrlEncoded = false
+        return webAuth
+    }
 
-        XCTAssertEqual(pubnetWebAuth.sorobanRpcUrl, "https://soroban.stellar.org")
+    /// The client's authorization entry in the one signed challenge the auth server received.
+    private func submittedClientEntry(_ webAuth: WebAuthForContracts) throws -> SorobanAddressCredentialsXDR {
+        XCTAssertEqual(sendChallengeServerMock.requestBodies.count, 1)
+        let body = try XCTUnwrap(sendChallengeServerMock.requestBodies.first)
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: String])
+        let entries = try webAuth.decodeAuthorizationEntries(base64Xdr: try XCTUnwrap(json["authorization_entries"]))
+        let credentials = entries.compactMap { $0.credentials.addressCredentials }
+        return try XCTUnwrap(credentials.first { (try? $0.address.toStrKey()) == validClientContractId })
+    }
+
+    private func assertSuccess(_ result: GetContractJWTTokenResponseEnum, file: StaticString = #filePath, line: UInt = #line) {
+        guard case .success(let jwtToken) = result else {
+            return XCTFail("expected a token, got \(result)", file: file, line: line)
+        }
+        XCTAssertFalse(jwtToken.isEmpty, file: file, line: line)
+    }
+
+    func testJwtTokenWithoutSorobanRpcUrlNamesBothWaysOut() async throws {
+        let signer = try KeyPair.generateRandomKeyPair()
+
+        for network in [Network.public, .futurenet] {
+            challengeServerMock.network = network
+
+            let webAuth = try makeWebAuth(network: network)
+            XCTAssertNil(webAuth.sorobanRpcUrl, network.passphrase)
+
+            let result = await webAuth.jwtToken(forContractAccount: validClientContractId, signers: [signer])
+
+            guard case .failure(.parsingError(let message)) = result else {
+                XCTFail("expected parsingError on \(network.passphrase), got \(result)")
+                continue
+            }
+            XCTAssertEqual(message, "No Soroban RPC URL to read the latest ledger from. Set sorobanRpcUrl, or pass signatureExpirationLedger.")
+        }
+        XCTAssertEqual(websiteMock.requestedMethods, [])
+        XCTAssertEqual(sendChallengeServerMock.requestBodies.count, 0)
+    }
+
+    func testJwtTokenWithExplicitExpirationLedgerNeedsNoSorobanRpcUrl() async throws {
+        challengeServerMock.network = .public
+        let webAuth = try makeWebAuth(network: .public)
+
+        assertSuccess(await webAuth.jwtToken(forContractAccount: validClientContractId,
+                                             signers: [try KeyPair.generateRandomKeyPair()],
+                                             signatureExpirationLedger: 7777))
+
+        let entry = try submittedClientEntry(webAuth)
+        XCTAssertEqual(entry.signatureExpirationLedger, 7777)
+        XCTAssertTrue(SorobanAuthorizationEntryXDR.carriesSignature(entry.signature))
+        XCTAssertEqual(websiteMock.requestedMethods, [])
+    }
+
+    func testJwtTokenWithoutSignersNeedsNoSorobanRpcUrl() async throws {
+        challengeServerMock.network = .public
+        let webAuth = try makeWebAuth(network: .public)
+
+        assertSuccess(await webAuth.jwtToken(forContractAccount: validClientContractId, signers: []))
+
+        XCTAssertFalse(SorobanAuthorizationEntryXDR.carriesSignature(try submittedClientEntry(webAuth).signature))
+        XCTAssertEqual(websiteMock.requestedMethods, [])
+    }
+
+    func testJwtTokenReadsTheLatestLedgerFromASorobanRpcUrlSetAfterFromDomain() async throws {
+        challengeServerMock.network = .public
+        guard case .success(let webAuth) = await WebAuthForContracts.from(domain: serverDomain, network: .public) else {
+            return XCTFail("expected an instance from the stellar.toml")
+        }
+        XCTAssertNil(webAuth.sorobanRpcUrl)
+        webAuth.useFormUrlEncoded = false
+        webAuth.sorobanRpcUrl = "https://sep45-rpc.mock"
+
+        assertSuccess(await webAuth.jwtToken(forContractAccount: validClientContractId,
+                                             signers: [try KeyPair.generateRandomKeyPair()]))
+
+        let entry = try submittedClientEntry(webAuth)
+        XCTAssertEqual(entry.signatureExpirationLedger, 6010)
+        XCTAssertTrue(SorobanAuthorizationEntryXDR.carriesSignature(entry.signature))
+        XCTAssertEqual(rpcMock.requestedMethods, ["getLatestLedger"])
+        XCTAssertEqual(websiteMock.requestedMethods, [])
     }
 
     // MARK: - Authorization Entry Decoding Tests
@@ -596,5 +707,387 @@ class WebAuthForContractsTomlFailUnitMock: ResponsesMock {
             httpMethod: "GET",
             mockHandler: handler
         )
+    }
+}
+
+class WebAuthForContractsChallengUnitMock: ResponsesMock {
+    var address: String
+    var serverKeyPair: KeyPair
+    var webAuthContractId: String
+    var domain: String
+    /// The network the challenge names and its server entry is signed for.
+    var network: Network = .testnet
+
+    var testContractIdCache: [String: Data] = [:]
+
+    init(address: String, serverKeyPair: KeyPair, webAuthContractId: String, domain: String) {
+        self.address = address
+        self.serverKeyPair = serverKeyPair
+        self.webAuthContractId = webAuthContractId
+        self.domain = domain
+
+        super.init()
+    }
+
+    override func requestMock() -> RequestMock {
+        let handler: MockHandler = { [weak self] mock, request in
+            guard let self = self else { return "error" }
+
+            if let account = mock.variables["account"] {
+                // Success case
+                if account == "CDZJIDQW5WTPAZ64PGIJGVEIDNK72LL3LKUZWG3G6GWXYQKI2JNIVFNV" {
+                    mock.statusCode = 200
+                    return self.buildValidChallenge(
+                        clientAccountId: account,
+                        homeDomain: self.domain,
+                        webAuthDomain: self.address,
+                        signServerEntry: true
+                    )
+                }
+                // Challenge error case
+                else if account == "CLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLAPGFE" {
+                    mock.statusCode = 400
+                    return self.errorResponse
+                }
+            }
+
+            mock.statusCode = 400
+            return self.errorResponse
+        }
+
+        return RequestMock(
+            host: address,
+            path: "*",
+            httpMethod: "GET",
+            mockHandler: handler
+        )
+    }
+
+    func buildArgsMap(
+        account: String,
+        homeDomain: String,
+        webAuthDomain: String,
+        webAuthDomainAccount: String,
+        nonce: String,
+        clientDomain: String? = nil,
+        clientDomainAccount: String? = nil
+    ) -> SCValXDR {
+        var mapEntries: [SCMapEntryXDR] = []
+
+        mapEntries.append(SCMapEntryXDR(
+            key: SCValXDR.symbol("account"),
+            val: SCValXDR.string(account)
+        ))
+        mapEntries.append(SCMapEntryXDR(
+            key: SCValXDR.symbol("home_domain"),
+            val: SCValXDR.string(homeDomain)
+        ))
+        mapEntries.append(SCMapEntryXDR(
+            key: SCValXDR.symbol("web_auth_domain"),
+            val: SCValXDR.string(webAuthDomain)
+        ))
+        mapEntries.append(SCMapEntryXDR(
+            key: SCValXDR.symbol("web_auth_domain_account"),
+            val: SCValXDR.string(webAuthDomainAccount)
+        ))
+        mapEntries.append(SCMapEntryXDR(
+            key: SCValXDR.symbol("nonce"),
+            val: SCValXDR.string(nonce)
+        ))
+
+        if let cd = clientDomain {
+            mapEntries.append(SCMapEntryXDR(
+                key: SCValXDR.symbol("client_domain"),
+                val: SCValXDR.string(cd)
+            ))
+        }
+
+        if let cda = clientDomainAccount {
+            mapEntries.append(SCMapEntryXDR(
+                key: SCValXDR.symbol("client_domain_account"),
+                val: SCValXDR.string(cda)
+            ))
+        }
+
+        return SCValXDR.map(mapEntries)
+    }
+
+    func buildAuthEntry(
+        credentialsAddress: String,
+        contractId: String,
+        functionName: String,
+        argsMap: SCValXDR,
+        nonce: Int64,
+        expirationLedger: UInt32,
+        signWith: KeyPair? = nil,
+        network: Network = .testnet,
+        subInvocations: [SorobanAuthorizedInvocationXDR] = []
+    ) throws -> SorobanAuthorizationEntryXDR {
+        let address: SCAddressXDR
+        if credentialsAddress.starts(with: "C") {
+            let contractIdData: Data
+            if let cachedData = testContractIdCache[credentialsAddress] {
+                contractIdData = cachedData
+            } else {
+                do {
+                    contractIdData = try credentialsAddress.decodeContractId()
+                    testContractIdCache[credentialsAddress] = contractIdData
+                } catch {
+                    var hasher = Hasher()
+                    hasher.combine(credentialsAddress)
+                    let hashValue = hasher.finalize()
+                    var data = Data(count: 32)
+                    withUnsafeBytes(of: hashValue) { bytes in
+                        data.replaceSubrange(0..<min(bytes.count, 32), with: bytes)
+                    }
+                    testContractIdCache[credentialsAddress] = data
+                    contractIdData = data
+                }
+            }
+            address = SCAddressXDR.contract(WrappedData32(contractIdData))
+        } else if credentialsAddress.starts(with: "G") {
+            let publicKey = try PublicKey(accountId: credentialsAddress)
+            address = SCAddressXDR.account(publicKey)
+        } else {
+            throw NSError(domain: "Invalid address", code: 0)
+        }
+
+        let credentials = SorobanCredentialsXDR.address(
+            SorobanAddressCredentialsXDR(
+                address: address,
+                nonce: nonce,
+                signatureExpirationLedger: expirationLedger,
+                signature: SCValXDR.vec([])
+            )
+        )
+
+        let contractAddress: SCAddressXDR
+        let contractIdData: Data
+        if let cachedData = testContractIdCache[contractId] {
+            contractIdData = cachedData
+        } else {
+            do {
+                contractIdData = try contractId.decodeContractId()
+                testContractIdCache[contractId] = contractIdData
+            } catch {
+                var hasher = Hasher()
+                hasher.combine(contractId)
+                let hashValue = hasher.finalize()
+                var data = Data(count: 32)
+                withUnsafeBytes(of: hashValue) { bytes in
+                    data.replaceSubrange(0..<min(bytes.count, 32), with: bytes)
+                }
+                testContractIdCache[contractId] = data
+                contractIdData = data
+            }
+        }
+        contractAddress = SCAddressXDR.contract(WrappedData32(contractIdData))
+
+        let contractFn = InvokeContractArgsXDR(
+            contractAddress: contractAddress,
+            functionName: functionName,
+            args: [argsMap]
+        )
+
+        let function = SorobanAuthorizedFunctionXDR.contractFn(contractFn)
+        let invocation = SorobanAuthorizedInvocationXDR(
+            function: function,
+            subInvocations: subInvocations
+        )
+
+        var entry = SorobanAuthorizationEntryXDR(
+            credentials: credentials,
+            rootInvocation: invocation
+        )
+
+        if let signer = signWith {
+            try entry.sign(signer: signer, network: network)
+        }
+
+        return entry
+    }
+
+    func encodeAuthEntries(_ entries: [SorobanAuthorizationEntryXDR]) throws -> String {
+        struct AuthEntriesArray: XDREncodable {
+            let entries: [SorobanAuthorizationEntryXDR]
+
+            func xdrEncode(to encoder: XDREncoder) throws {
+                try encoder.encode(Int32(entries.count))
+                for entry in entries {
+                    try encoder.encode(entry)
+                }
+            }
+        }
+
+        let wrapper = AuthEntriesArray(entries: entries)
+        let encodedBytes = try XDREncoder.encode(wrapper)
+        return Data(encodedBytes).base64EncodedString()
+    }
+
+    func buildValidChallenge(
+        clientAccountId: String,
+        homeDomain: String,
+        webAuthDomain: String,
+        signServerEntry: Bool
+    ) -> String {
+        do {
+            let nonce = "test_nonce_\(Int64.random(in: 1000...9999))"
+            let argsMap = buildArgsMap(
+                account: clientAccountId,
+                homeDomain: homeDomain,
+                webAuthDomain: webAuthDomain,
+                webAuthDomainAccount: serverKeyPair.accountId,
+                nonce: nonce
+            )
+
+            var entries: [SorobanAuthorizationEntryXDR] = []
+
+            let serverEntry = try buildAuthEntry(
+                credentialsAddress: serverKeyPair.accountId,
+                contractId: webAuthContractId,
+                functionName: "web_auth_verify",
+                argsMap: argsMap,
+                nonce: 12345,
+                expirationLedger: 1000000,
+                signWith: signServerEntry ? serverKeyPair : nil,
+                network: network
+            )
+            entries.append(serverEntry)
+
+            let clientEntry = try buildAuthEntry(
+                credentialsAddress: clientAccountId,
+                contractId: webAuthContractId,
+                functionName: "web_auth_verify",
+                argsMap: argsMap,
+                nonce: 12346,
+                expirationLedger: 1000000
+            )
+            entries.append(clientEntry)
+
+            let challengeXdr = try encodeAuthEntries(entries)
+
+            return """
+            {
+                "authorization_entries": "\(challengeXdr)",
+                "network_passphrase": "\(network.passphrase)"
+            }
+            """
+        } catch {
+            return errorResponse
+        }
+    }
+
+    var errorResponse: String {
+        return """
+        {
+            "error": "Invalid account or request"
+        }
+        """
+    }
+}
+
+/// The bodies of the requests a mock received, in order. The handler of a `RequestMock` runs on
+/// a URL loading thread, so a lock guards them.
+private final class RequestBodyRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bodies: [Data] = []
+
+    func record(_ request: URLRequest) {
+        let body = request.httpBody ?? request.httpBodyStream?.readfully() ?? Data()
+        lock.lock()
+        defer { lock.unlock() }
+        bodies.append(body)
+    }
+
+    var all: [Data] {
+        lock.lock()
+        defer { lock.unlock() }
+        return bodies
+    }
+}
+
+/// Answers `getLatestLedger` of the RPC server at `address` with `sequence`.
+class WebAuthForContractsLatestLedgerUnitMock: ResponsesMock {
+    let address: String
+    let sequence: UInt32
+    private let recorder = RequestBodyRecorder()
+
+    /// The JSON-RPC methods of the requests received, in order; a request without one counts as "".
+    var requestedMethods: [String] {
+        return recorder.all.map { body in
+            let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+            return json?["method"] as? String ?? ""
+        }
+    }
+
+    init(address: String, sequence: UInt32) {
+        self.address = address
+        self.sequence = sequence
+        super.init()
+    }
+
+    override func requestMock() -> RequestMock {
+        return RequestMock(host: address, path: "*", httpMethod: "POST") { [weak self] _, request in
+            guard let self = self else { return nil }
+            self.recorder.record(request)
+            return """
+            {"jsonrpc": "2.0", "id": 1, "result": {"id": "abc123", "protocolVersion": 27, "sequence": \(self.sequence)}}
+            """
+        }
+    }
+}
+
+class WebAuthForContractsSendChallengeUnitMock: ResponsesMock {
+    var address: String
+    private let recorder = RequestBodyRecorder()
+    /// The bodies of the submitted challenges, in order.
+    var requestBodies: [Data] {
+        return recorder.all
+    }
+    var shouldTimeout: Bool = false
+    var shouldError: Bool = false
+
+    init(address: String) {
+        self.address = address
+        super.init()
+    }
+
+    override func requestMock() -> RequestMock {
+        let handler: MockHandler = { [weak self] mock, request in
+            guard let self = self else { return "error" }
+            self.recorder.record(request)
+
+            if self.shouldTimeout {
+                mock.statusCode = 504
+                return "Gateway Timeout"
+            }
+
+            if self.shouldError {
+                mock.statusCode = 400
+                return """
+                {
+                    "error": "Invalid signature"
+                }
+                """
+            }
+
+            mock.statusCode = 200
+            return self.successResponse
+        }
+
+        return RequestMock(
+            host: address,
+            path: "*",
+            httpMethod: "POST",
+            mockHandler: handler
+        )
+    }
+
+    var successResponse: String {
+        return """
+        {
+            "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJDRFpKSURRVzVXVFBBWjY0UEdJSkdWRUlETks3MkxMM0xLVVpXRzNHNkdXWFlRS0kySkFJVkZOViIsImlzcyI6ImV4YW1wbGUuc3RlbGxhci5vcmciLCJpYXQiOjE3Mzc3NjAwMDAsImV4cCI6MTczNzc2MzYwMH0.test"
+        }
+        """
     }
 }
