@@ -9,108 +9,50 @@
 import XCTest
 import stellarsdk
 
+private let sdk = StellarSDK.testNet()
+
 class AssetsRemoteTestCase: XCTestCase {
-    
-    static let testOn = "testnet" // "futurenet"
-    let sdk = testOn == "testnet" ? StellarSDK.testNet() : StellarSDK.futureNet()
-    let network = testOn == "testnet" ? Network.testnet : Network.futurenet
-    
-    let testKeyPair = try! KeyPair.generateRandomKeyPair()
-    let IOMIssuingAccountKeyPair = try! KeyPair.generateRandomKeyPair()
-    
-    override func setUp() async throws {
-        try await super.setUp()
 
-        let testAccountId = testKeyPair.accountId
-        let issuingAccountId = IOMIssuingAccountKeyPair.accountId
-        
-        let IOMAsset = ChangeTrustAsset(canonicalForm: "IOM:" + issuingAccountId)!
-        let changeTrustOp = ChangeTrustOperation(sourceAccountId:testAccountId, asset:IOMAsset, limit: 100000000)
-        let paymentOp = try! PaymentOperation(sourceAccountId: issuingAccountId, destinationAccountId: testAccountId, asset: IOMAsset, amount: 20000.0)
+    func testGetAssetByCodeAndIssuer() async throws {
+        let holder = try KeyPair.generateRandomKeyPair()
+        let issuer = try KeyPair.generateRandomKeyPair()
+        async let holderFunding: Void = fundTestAccountAndAwaitVisibility(accountId: holder.accountId, horizon: sdk)
+        async let issuerFunding: Void = fundTestAccountAndAwaitVisibility(accountId: issuer.accountId, horizon: sdk)
+        _ = try await (holderFunding, issuerFunding)
 
-        try await fundTestAccountAndAwaitVisibility(accountId: testAccountId, horizon: sdk, useFuturenet: network.passphrase != Network.testnet.passphrase)
+        let iom = try XCTUnwrap(ChangeTrustAsset(canonicalForm: "IOM:" + issuer.accountId))
+        let trust = ChangeTrustOperation(sourceAccountId: holder.accountId, asset: iom)
+        let payment = try PaymentOperation(sourceAccountId: issuer.accountId, destinationAccountId: holder.accountId, asset: iom, amount: 20000)
+        let account = try await sdk.accounts.getAccountDetails(accountId: holder.accountId).get()
+        let transaction = try await sdk.submit([trust, payment], source: account, signers: [holder, issuer])
+        _ = try await readIngested(marker: (\.lastModifiedLedger, atLeast: transaction.ledger)) {
+            try await sdk.accounts.getAccountDetails(accountId: holder.accountId).get()
+        }
 
-        try await fundTestAccountAndAwaitVisibility(accountId: issuingAccountId, horizon: sdk, useFuturenet: network.passphrase != Network.testnet.passphrase)
-        let accDetailsResEnum = await self.sdk.accounts.getAccountDetails(accountId: testAccountId);
-        switch accDetailsResEnum {
-        case .success(let accountResponse):
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [changeTrustOp, paymentOp],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: self.testKeyPair, network: self.network)
-            try! transaction.sign(keyPair: self.IOMIssuingAccountKeyPair, network: self.network)
-            
-            let submitTxResponse = await self.sdk.transactions.submitTransaction(transaction: transaction);
-            switch submitTxResponse {
-            case .success(let details):
-                XCTAssert(details.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-            XCTFail("could not load account details")
-        }
-    }
-    
-    func testAll() async {
-        await getAssets()
-        await getAssetAccountsAndBalances()
-    }
-        
-    func getAssets() async {
-        let assetsResponseEnum = await sdk.assets.getAssets(order:Order.descending, limit:2)
-        switch assetsResponseEnum {
-        case .success(let firstPage):
-            let nextPageResult = await firstPage.getNextPage()
-            switch nextPageResult {
-            case .success(let nextPage):
-                let prevPageResult = await nextPage.getPreviousPage()
-                switch prevPageResult {
-                case .success(let page):
-                    let asset1 = firstPage.records.first!
-                    let asset2 = page.records.last! // because ordering is asc now.
-                    XCTAssertTrue(asset1.assetType == asset2.assetType)
-                    if (asset1.assetType != AssetTypeAsString.NATIVE) {
-                        XCTAssertTrue(asset1.assetCode == asset2.assetCode)
-                        XCTAssertTrue(asset1.assetIssuer == asset2.assetIssuer)
-                    }
-                case .failure(let error):
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"getTransactions()", horizonRequestError: error)
-                    XCTFail("failed to load prev page")
-                }
-            case .failure(let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"getTransactions()", horizonRequestError: error)
-                XCTFail("failed to load next page")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getTransactions()", horizonRequestError: error)
-            XCTFail("failed to load assets")
-        }
-    }
-    
-    func getAssetAccountsAndBalances() async {
-        let response = await sdk.assets.getAssets(for: "IOM", assetIssuer: IOMIssuingAccountKeyPair.accountId)
-        switch response {
-        case .success(let assetsResponse):
-            if let asset = assetsResponse.records.first {
-                let accounts = asset.accounts
-                XCTAssert(accounts.authorized == 1)
-                XCTAssert(accounts.authorizedToMaintainLiabilities == 0)
-                XCTAssert(accounts.unauthorized == 0)
-                XCTAssert(asset.numClaimableBalances == 0)
-                XCTAssert(asset.claimableBalancesAmount == 0.0)
-                let balances = asset.balances
-                XCTAssert(balances.authorized == 20000.0)
-            } else {
-                XCTFail()
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"Load assets testcase", horizonRequestError: error)
-            XCTFail()
-        }
+        let page = try await sdk.assets.getAssets(for: "IOM", assetIssuer: issuer.accountId).get()
+        XCTAssertEqual(page.records.count, 1)
+        let asset = try XCTUnwrap(page.records.first)
+        XCTAssertEqual(asset.assetType, AssetTypeAsString.CREDIT_ALPHANUM4)
+        XCTAssertEqual(asset.assetCode, "IOM")
+        XCTAssertEqual(asset.assetIssuer, issuer.accountId)
+        XCTAssertFalse(asset.flags.authRequired)
+        XCTAssertFalse(asset.flags.authRevocable)
+        XCTAssertFalse(asset.flags.authImmutable)
+        XCTAssertFalse(asset.flags.authClawbackEnabled)
+        XCTAssertEqual(asset.accounts.authorized, 1)
+        XCTAssertEqual(asset.accounts.authorizedToMaintainLiabilities, 0)
+        XCTAssertEqual(asset.accounts.unauthorized, 0)
+        XCTAssertEqual(asset.balances.authorized, 20000)
+        XCTAssertEqual(asset.balances.authorizedToMaintainLiabilities, 0)
+        XCTAssertEqual(asset.balances.unauthorized, 0)
+        XCTAssertEqual(asset.numClaimableBalances, 0)
+        XCTAssertEqual(asset.claimableBalancesAmount, 0)
+        XCTAssertEqual(asset.numLiquidityPools, 0)
+        XCTAssertEqual(asset.liquidityPoolsAmount, "0.0000000")
+        XCTAssertEqual(asset.numContracts, 0)
+        XCTAssertEqual(asset.contractsAmount, "0.0000000")
+
+        let nextPage = try await page.getNextPage().get()
+        XCTAssertTrue(nextPage.records.isEmpty)
     }
 }

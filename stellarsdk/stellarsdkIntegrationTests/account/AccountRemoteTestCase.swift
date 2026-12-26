@@ -6,173 +6,188 @@
 //  Copyright © 2018 Soneso. All rights reserved.
 //
 
-import Foundation
-
 import XCTest
 import stellarsdk
 
+private let sdk = StellarSDK.testNet()
+
 class AccountRemoteTestCase: XCTestCase {
-    
-    static let testOn = "testnet" // "futurenet"
-    let sdk = testOn == "testnet" ? StellarSDK.testNet() : StellarSDK.futureNet()
-    let network = testOn == "testnet" ? Network.testnet : Network.futurenet
-    
-    let testKeyPair = try! KeyPair.generateRandomKeyPair()
-    let testKeyPairExtra = try! KeyPair.generateRandomKeyPair()
-    let IOMIssuingAccountKeyPair = try! KeyPair.generateRandomKeyPair()
-    
-    override func setUp() async throws {
-        try await super.setUp()
 
-        let testAccountId = testKeyPair.accountId
-        let testAccountExtraId = testKeyPairExtra.accountId
-        let issuingAccountId = IOMIssuingAccountKeyPair.accountId
-        
-        let IOMAsset = ChangeTrustAsset(canonicalForm: "IOM:" + issuingAccountId)!
-        let changeTrustOp1 = ChangeTrustOperation(sourceAccountId:testAccountId, asset:IOMAsset, limit: 100000000)
+    /// A funded account that sponsored the creation and the trustline of a second one, with the
+    /// state it had before.
+    private struct Sponsorship {
+        let sponsor: KeyPair
+        let sponsored: KeyPair
+        let issuer: KeyPair
+        let sponsorBalanceBefore: String
+        let sponsorSequenceBefore: Int64
+        let transaction: TransactionResponse
+    }
 
-        let signer = try! Signer.ed25519PublicKey(accountId: testAccountId)
-        let setOptionsOp = try! SetOptionsOperation(sourceAccountId: testAccountExtraId, signer: signer, signerWeight: 2)
-        let begingSponsorshipOp = BeginSponsoringFutureReservesOperation(sponsoredAccountId: testAccountExtraId)
-        let createAccountOp = try! CreateAccountOperation(sourceAccountId: testAccountId, destinationAccountId: testAccountExtraId, startBalance: 10.0)
-        let changeTrustOp2 = ChangeTrustOperation(sourceAccountId:testAccountExtraId, asset:IOMAsset, limit: 100000000)
-        let endSponsoringOp = EndSponsoringFutureReservesOperation(sponsoredAccountId: testAccountExtraId)
-        
-        try await fundTestAccountAndAwaitVisibility(accountId: testAccountId, horizon: sdk, useFuturenet: network.passphrase != Network.testnet.passphrase)
+    /// In one transaction the sponsor trusts IOM, begins to sponsor a new account, creates it with
+    /// 10 XLM and lets it trust IOM. After the end of the sponsorship it becomes a signer of the
+    /// new account with weight 2.
+    private func makeSponsorship() async throws -> Sponsorship {
+        let sponsor = try KeyPair.generateRandomKeyPair()
+        let sponsored = try KeyPair.generateRandomKeyPair()
+        let issuer = try KeyPair.generateRandomKeyPair()
+        async let sponsorFunding: Void = fundTestAccountAndAwaitVisibility(accountId: sponsor.accountId, horizon: sdk)
+        async let issuerFunding: Void = fundTestAccountAndAwaitVisibility(accountId: issuer.accountId, horizon: sdk)
+        _ = try await (sponsorFunding, issuerFunding)
 
-        try await fundTestAccountAndAwaitVisibility(accountId: issuingAccountId, horizon: sdk, useFuturenet: network.passphrase != Network.testnet.passphrase)
+        let iom = try XCTUnwrap(ChangeTrustAsset(canonicalForm: "IOM:" + issuer.accountId))
+        let operations = [
+            ChangeTrustOperation(sourceAccountId: sponsor.accountId, asset: iom, limit: 100000000),
+            BeginSponsoringFutureReservesOperation(sponsoredAccountId: sponsored.accountId),
+            try CreateAccountOperation(sourceAccountId: sponsor.accountId, destinationAccountId: sponsored.accountId, startBalance: 10),
+            ChangeTrustOperation(sourceAccountId: sponsored.accountId, asset: iom, limit: 100000000),
+            EndSponsoringFutureReservesOperation(sponsoredAccountId: sponsored.accountId),
+            try SetOptionsOperation(sourceAccountId: sponsored.accountId, signer: Signer.ed25519PublicKey(accountId: sponsor.accountId), signerWeight: 2)
+        ]
+        let account = try await sdk.accounts.getAccountDetails(accountId: sponsor.accountId).get()
+        let sequenceBefore = account.sequenceNumber
+        let transaction = try await sdk.submit(operations, source: account, signers: [sponsor, sponsored])
+        return Sponsorship(sponsor: sponsor,
+                           sponsored: sponsored,
+                           issuer: issuer,
+                           sponsorBalanceBefore: try nativeBalance(of: account),
+                           sponsorSequenceBefore: sequenceBefore,
+                           transaction: transaction)
+    }
 
-        let accDetailsResEnum = await self.sdk.accounts.getAccountDetails(accountId: testAccountId);
-        switch accDetailsResEnum {
-        case .success(let accountResponse):
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [changeTrustOp1, begingSponsorshipOp, createAccountOp, changeTrustOp2, endSponsoringOp, setOptionsOp],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: self.testKeyPair, network: self.network)
-            try! transaction.sign(keyPair: self.testKeyPairExtra, network: self.network)
-            
-            let submitTxResponse = await self.sdk.transactions.submitTransaction(transaction: transaction);
-            switch submitTxResponse {
-            case .success(let details):
-                XCTAssert(details.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-            XCTFail("could not load account details")
+    private func nativeBalance(of account: AccountResponse) throws -> String {
+        return try XCTUnwrap(account.balances.first { $0.assetType == AssetTypeAsString.NATIVE }).balance
+    }
+
+    private func amount(_ balance: String) throws -> Decimal {
+        return try XCTUnwrap(Decimal(string: balance))
+    }
+
+    func testAccountDetails() async throws {
+        let sponsorship = try await makeSponsorship()
+        let transaction = sponsorship.transaction
+        let sponsorId = sponsorship.sponsor.accountId
+        let sponsoredId = sponsorship.sponsored.accountId
+        let sponsor = try await readIngested(marker: (\.lastModifiedLedger, atLeast: transaction.ledger)) {
+            try await sdk.accounts.getAccountDetails(accountId: sponsorId).get()
+        }
+        let sponsored = try await readIngested {
+            try await sdk.accounts.getAccountDetails(accountId: sponsoredId).get()
+        }
+
+        let fee = try amount(transaction.feeCharged) / Decimal(StellarProtocolConstants.stroopsPerXlm)
+        XCTAssertEqual(try amount(nativeBalance(of: sponsor)), try amount(sponsorship.sponsorBalanceBefore) - 10 - fee)
+        XCTAssertEqual(sponsor.subentryCount, 1)
+        XCTAssertEqual(sponsor.numSponsoring, 3)
+        XCTAssertEqual(sponsor.numSponsored, 0)
+        XCTAssertNil(sponsor.sponsor)
+        XCTAssertEqual(sponsor.signers.map { "\($0.key) \($0.weight)" }, ["\(sponsorId) 1"])
+        XCTAssertEqual(sponsor.sequenceNumber, sponsorship.sponsorSequenceBefore + 1)
+        XCTAssertEqual(sponsor.sequenceLedger, transaction.ledger)
+        XCTAssertEqual(sponsor.sequenceTime, String(Int(transaction.createdAt.timeIntervalSince1970)))
+
+        XCTAssertEqual(try nativeBalance(of: sponsored), "10.0000000")
+        XCTAssertEqual(sponsored.subentryCount, 2)
+        XCTAssertEqual(sponsored.numSponsoring, 0)
+        XCTAssertEqual(sponsored.numSponsored, 3)
+        XCTAssertEqual(sponsored.sponsor, sponsorId)
+        XCTAssertEqual(sponsored.signers.map { "\($0.key) \($0.weight)" }.sorted(), ["\(sponsoredId) 1", "\(sponsorId) 2"].sorted())
+        // An account starts with the ledger of its creation in the upper 32 bits.
+        XCTAssertEqual(sponsored.sequenceNumber, Int64(transaction.ledger) << 32)
+
+        for (account, trustlineSponsor) in [(sponsor, nil), (sponsored, sponsorId)] {
+            XCTAssertEqual(account.balances.count, 2)
+            let trustline = try XCTUnwrap(account.balances.first { $0.assetCode == "IOM" })
+            XCTAssertEqual(trustline.assetIssuer, sponsorship.issuer.accountId)
+            XCTAssertEqual(trustline.balance, "0.0000000")
+            XCTAssertEqual(trustline.limit, "100000000.0000000")
+            XCTAssertEqual(trustline.sponsor, trustlineSponsor)
+            XCTAssertTrue(account.signers.allSatisfy { $0.sponsor == nil })
+            XCTAssertEqual(account.thresholds.lowThreshold, 0)
+            XCTAssertEqual(account.thresholds.medThreshold, 0)
+            XCTAssertEqual(account.thresholds.highThreshold, 0)
+            XCTAssertFalse(account.flags.authRequired)
+            XCTAssertFalse(account.flags.authRevocable)
+            XCTAssertFalse(account.flags.authImmutable)
+            XCTAssertFalse(account.flags.authClawbackEnabled)
         }
     }
-    
-    override func tearDown() {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
-        super.tearDown()
+
+    func testAccountQueries() async throws {
+        let sponsorship = try await makeSponsorship()
+        let sponsorId = sponsorship.sponsor.accountId
+        let sponsoredId = sponsorship.sponsored.accountId
+        let bothIds = [sponsorId, sponsoredId].sorted()
+        _ = try await readIngested {
+            try await sdk.accounts.getAccountDetails(accountId: sponsoredId).get()
+        }
+
+        let byAsset = try await sdk.accounts.getAccounts(asset: "IOM:" + sponsorship.issuer.accountId).get()
+        XCTAssertEqual(byAsset.records.map(\.accountId).sorted(), bothIds)
+        let bySigner = try await sdk.accounts.getAccounts(signer: sponsorId).get()
+        XCTAssertEqual(bySigner.records.map(\.accountId).sorted(), bothIds)
+        let bySponsor = try await sdk.accounts.getAccounts(sponsor: sponsorId).get()
+        XCTAssertEqual(bySponsor.records.map(\.accountId), [sponsoredId])
+
+        let firstPage = try await sdk.accounts.getAccounts(signer: sponsorId, limit: 1).get()
+        let secondPage = try await firstPage.getNextPage().get()
+        XCTAssertEqual(firstPage.records.count, 1)
+        XCTAssertEqual((firstPage.records + secondPage.records).map(\.accountId).sorted(), bothIds)
+        let thirdPage = try await secondPage.getNextPage().get()
+        XCTAssertTrue(thirdPage.records.isEmpty)
+        let previousPage = try await secondPage.getPreviousPage().get()
+        XCTAssertEqual(previousPage.records.map(\.accountId), firstPage.records.map(\.accountId))
     }
-    
-    func testAll() async {
-        await getAccountDetails()
-        await getAccountsByAsset()
-        await getAccountsBySigner()
-        await getAccountsBySponsor()
-    }
-    
-    func getAccountDetails() async {
-        let accDetailsResEnum = await sdk.accounts.getAccountDetails(accountId: testKeyPair.accountId);
-        switch accDetailsResEnum {
-        case .success(let accountDetails):
-            print("Account-ID: \(accountDetails.accountId)")
-            print("Sequence Nr: \(accountDetails.sequenceNumber)")
-            for balance in accountDetails.balances {
-                print("Balance \(balance.balance)")
-            }
-            if let seqLedger = accountDetails.sequenceLedger {
-                print("Seq Ledger: \(seqLedger)")
-            } else {
-                print("Seq Ledger: nil")
-            }
-            if let seqTime = accountDetails.sequenceLedger {
-                print("Seq Time: \(seqTime)")
-            } else {
-                print("Seq Time: nil")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getAccountDetails()", horizonRequestError: error)
-            XCTFail()
+
+    func testDataEntry() async throws {
+        let keyPair = try KeyPair.generateRandomKeyPair()
+        let accountId = keyPair.accountId
+        try await fundTestAccountAndAwaitVisibility(accountId: accountId, horizon: sdk)
+        let account = try await sdk.accounts.getAccountDetails(accountId: accountId).get()
+        let name = "soneso"
+        let initialValue = Data("is super".utf8)
+        let changedValue = Data("is still super".utf8)
+
+        _ = try await sdk.submit([ManageDataOperation(sourceAccountId: accountId, name: name, data: initialValue)], source: account, signers: [keyPair])
+        let entry = try await readIngested {
+            try await sdk.accounts.getDataForAccount(accountId: accountId, key: name).get()
+        }
+        XCTAssertEqual(entry.value, initialValue.base64EncodedString())
+
+        let stream = sdk.accounts.streamAccountData(accountId: accountId, key: name)
+        try await withStream(stream.onReceive, close: stream.closeStream) { events in
+            try await events.waitForOpen()
+            let current = try await events.next()
+            XCTAssertEqual(current.value, initialValue.base64EncodedString())
+            _ = try await sdk.submit([ManageDataOperation(sourceAccountId: accountId, name: name, data: changedValue)], source: account, signers: [keyPair])
+            let changed = try await events.next()
+            XCTAssertEqual(changed.value, changedValue.base64EncodedString())
         }
     }
-    
-    func getAccountsByAsset() async {
-        let accResEnum = await sdk.accounts.getAccounts(asset: "IOM:" + IOMIssuingAccountKeyPair.accountId, order: Order.descending, limit: 2);
-        switch accResEnum {
-        case .success(let accountsResponse):
-            let nextPageRes = await accountsResponse.getNextPage();
-            switch nextPageRes {
-            case .success(let nextAccountsResponse):
-                // load previous page, should contain the same accounts as the first page
-                let prevPageRes = await nextAccountsResponse.getPreviousPage()
-                switch prevPageRes {
-                case .success(let prevAccountsResponse):
-                    let account1 = accountsResponse.records.first
-                    let account2 = prevAccountsResponse.records.last // because ordering is asc now.
-                    XCTAssertNotNil(account1);
-                    XCTAssertNotNil(account2);
-                    XCTAssertTrue(account1?.accountId == account2?.accountId)
-                case .failure(let error):
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"getAccountsByAsset()", horizonRequestError: error)
-                    XCTFail()
-                }
-            case .failure(let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"getAccountsByAsset()", horizonRequestError: error)
-                XCTFail()
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getAccountsByAsset()", horizonRequestError: error)
-            XCTFail()
+
+    func testAccountStream() async throws {
+        let payer = try KeyPair.generateRandomKeyPair()
+        let receiver = try KeyPair.generateRandomKeyPair()
+        async let payerFunding: Void = fundTestAccountAndAwaitVisibility(accountId: payer.accountId, horizon: sdk)
+        async let receiverFunding: Void = fundTestAccountAndAwaitVisibility(accountId: receiver.accountId, horizon: sdk)
+        _ = try await (payerFunding, receiverFunding)
+
+        let receiverBefore = try await sdk.accounts.getAccountDetails(accountId: receiver.accountId).get()
+        let paid = try XCTUnwrap(Decimal(string: "1.2345678"))
+        let native = try XCTUnwrap(Asset(type: AssetType.ASSET_TYPE_NATIVE))
+        let payment = try PaymentOperation(sourceAccountId: nil, destinationAccountId: receiver.accountId, asset: native, amount: paid)
+        let account = try await sdk.accounts.getAccountDetails(accountId: payer.accountId).get()
+        let transaction = try await sdk.submit([payment], source: account, signers: [payer])
+        _ = try await readIngested(marker: (\.lastModifiedLedger, atLeast: transaction.ledger)) {
+            try await sdk.accounts.getAccountDetails(accountId: receiver.accountId).get()
         }
-    }
-    
-    func getAccountsBySigner() async {
-        let accResEnum = await sdk.accounts.getAccounts(signer: testKeyPair.accountId, asset:nil, cursor: nil, order: Order.descending, limit: 2)
-        switch accResEnum {
-        case .success(let accountsResponse):
-            let nextPageRes = await accountsResponse.getNextPage();
-            switch nextPageRes {
-            case .success(let nextAccountsResponse):
-                // load previous page, should contain the same accounts as the first page
-                let prevPageRes = await nextAccountsResponse.getPreviousPage()
-                switch prevPageRes {
-                case .success(let prevAccountsResponse):
-                    let account1 = accountsResponse.records.first
-                    let account2 = prevAccountsResponse.records.last // because ordering is asc now.
-                    XCTAssertNotNil(account1);
-                    XCTAssertNotNil(account2);
-                    XCTAssertTrue(account1?.accountId == account2?.accountId)
-                case .failure(let error):
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"getAccountsBySigner()", horizonRequestError: error)
-                    XCTFail()
-                }
-            case .failure(let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"getAccountsBySigner()", horizonRequestError: error)
-                XCTFail()
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getAccountsBySigner()", horizonRequestError: error)
-            XCTFail()
-        }
-    }
-    
-    func getAccountsBySponsor() async {
-        let accResEnum = await sdk.accounts.getAccounts(sponsor: testKeyPair.accountId, cursor: nil, order: Order.descending, limit: 5)
-        switch accResEnum {
-        case .success(let accountsResponse):
-            XCTAssert(accountsResponse.records.count == 1)
-            XCTAssert(accountsResponse.records.first?.accountId == self.testKeyPairExtra.accountId)
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getAccountsBySponsor()", horizonRequestError: error)
-            XCTFail()
+
+        let stream = sdk.accounts.streamAccount(accountId: receiver.accountId)
+        try await withStream(stream.onReceive, close: stream.closeStream) { events in
+            try await events.waitForOpen()
+            let received = try await events.next()
+            XCTAssertEqual(received.accountId, receiver.accountId)
+            XCTAssertEqual(try amount(nativeBalance(of: received)), try amount(nativeBalance(of: receiverBefore)) + paid)
         }
     }
 }
