@@ -45,12 +45,13 @@ public final class LedgersStreamItem: Sendable {
                 }
             case .error(let error):
                 let ledgerUrl = self?.requestUrl ?? "unknown"
-                response(.error(error: HorizonRequestError.errorOnStreamReceive(message: "Error from Horizon on stream with url \(ledgerUrl): \(error?.localizedDescription ?? "nil")")))
+                response(.error(error: HorizonRequestError.onStream(url: ledgerUrl, error: error)))
             }
         }
     }
     
-    /// Closes the event stream and releases resources.
+    /// Closes every connection that `onReceive` opened, as releasing the stream item does; a later
+    /// `onReceive` opens none.
     public func closeStream() {
         streamingHelper.close()
     }

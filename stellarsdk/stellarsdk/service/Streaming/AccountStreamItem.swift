@@ -8,11 +8,13 @@
 
 import Foundation
 
-/// Streams account data from the Horizon API using Server-Sent Events (SSE) for real-time updates.
+/// Streams the state of a single account from the Horizon API using Server-Sent Events (SSE).
 ///
-/// This stream provides live updates for a single account, delivering changes as they occur on the
-/// Stellar network. Each update contains the complete current state of the account including balances,
-/// signers, thresholds, and other account properties.
+/// Horizon sends the complete current state of the account, including balances, signers, thresholds,
+/// and other account properties, when a connection starts and again after each reconnect, about once a
+/// minute with Horizon's default connection timeout. Changes in between are not delivered one by one.
+/// An app that needs them at once streams the payments or the effects of the account with
+/// `PaymentsService.stream(for:)` or `EffectsService.stream(for:)`.
 ///
 /// Example usage:
 /// ```swift
@@ -73,11 +75,12 @@ public final class AccountStreamItem: Sendable {
     /// Establishes the SSE connection and delivers account responses as they arrive from Horizon.
     ///
     /// The response closure is called multiple times:
-    /// - Once with .open when the connection is established
-    /// - Each time with .response when an account update is received
-    /// - With .error if any error occurs during streaming
+    /// - With .open each time a connection is established, after a reconnect too
+    /// - With .response each time Horizon sends the state of the account
+    /// - With .error for each failed connection and each record that cannot be decoded; the stream
+    ///   goes on afterwards, see `StreamResponseEnum`
     ///
-    /// - Parameter response: Closure called with stream events. Called on a background thread.
+    /// - Parameter response: Closure called with stream events. Called on the main queue.
     public func onReceive(response:@escaping StreamResponseEnum<AccountResponse>.ResponseClosure) {
         if let failure = failure {
             // The SSE callbacks reach a receiver on the main queue. Handing the stored error
@@ -107,12 +110,13 @@ public final class AccountStreamItem: Sendable {
                 }
             case .error(let error):
                 let accountUrl = self?.requestUrl ?? "unknown"
-                response(.error(error: HorizonRequestError.errorOnStreamReceive(message: "Error from Horizon on stream with url \(accountUrl): \(error?.localizedDescription ?? "nil")")))
+                response(.error(error: HorizonRequestError.onStream(url: accountUrl, error: error)))
             }
         }
     }
 
-    /// Closes the event stream and releases resources.
+    /// Closes every connection that `onReceive` opened, as releasing the stream item does; a later
+    /// `onReceive` opens none.
     ///
     /// Call this method when you no longer need to receive updates for the account.
     /// After closing, the stream cannot be reopened - create a new AccountStreamItem instead.

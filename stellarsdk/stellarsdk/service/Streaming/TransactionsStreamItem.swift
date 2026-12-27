@@ -9,12 +9,22 @@
 import Foundation
 
 /// Represents the possible responses from a Server-Sent Events (SSE) stream connection.
+///
+/// A stream goes on after an error: it reconnects by itself until the app calls `closeStream()` or
+/// releases the stream item.
+/// Show the state of the stream to the user and do not open a second stream because of an error.
+/// Only a request that the SDK refuses before it connects, such as one with a secret seed in place
+/// of an account ID, gives its error once and never connects.
 public enum StreamResponseEnum<Data:Decodable>: Sendable where Data: Sendable {
-    /// Stream connection established successfully.
+    /// Horizon accepted a connection. Comes again after each reconnect, also without an error in
+    /// between, because Horizon ends every connection after some time.
     case open
     /// Data received from the stream with an event ID and decoded payload.
     case response(id:String, data:Data)
-    /// Error occurred during streaming.
+    /// A `HorizonRequestError`: the case for the HTTP status when Horizon refuses a connection, such
+    /// as `.notFound` or `.rateLimitExceeded`; `.errorOnStreamReceive` when a connection fails or
+    /// Horizon stops the stream with an error; `.parsingResponseFailed` for a record that cannot be
+    /// decoded.
     case error(error:Error?)
 
     /// Closure type for handling stream responses.
@@ -80,12 +90,13 @@ public final class TransactionsStreamItem: Sendable {
                 }
             case .error(let error):
                 let transactionUrl = self?.requestUrl ?? "unknown"
-                response(.error(error: HorizonRequestError.errorOnStreamReceive(message: "Error from Horizon on stream with url \(transactionUrl): \(error?.localizedDescription ?? "nil")")))
+                response(.error(error: HorizonRequestError.onStream(url: transactionUrl, error: error)))
             }
         }
     }
     
-    /// Closes the event stream and releases resources.
+    /// Closes every connection that `onReceive` opened, as releasing the stream item does; a later
+    /// `onReceive` opens none.
     public func closeStream() {
         streamingHelper.close()
     }
