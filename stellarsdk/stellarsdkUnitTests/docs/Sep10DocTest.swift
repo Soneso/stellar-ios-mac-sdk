@@ -59,7 +59,7 @@ class Sep10DocTest: XCTestCase {
         let jwtResult = await webAuth.jwtToken(forUserAccount: userKeyPair.accountId, signers: [userKeyPair])
 
         XCTAssertEqual(tomlMock.requests.count, 1)
-        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), ["account": userKeyPair.accountId])
+        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), challengeQuery())
         try assertAuthenticated(jwtResult, by: challenge, signedBy: [serverKeyPair, userKeyPair])
     }
 
@@ -74,7 +74,7 @@ class Sep10DocTest: XCTestCase {
             signers: [userKeyPair, signer2]
         )
 
-        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), ["account": userKeyPair.accountId])
+        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), challengeQuery())
         try assertAuthenticated(jwtResult, by: challenge, signedBy: [serverKeyPair, userKeyPair, signer2])
     }
 
@@ -90,7 +90,7 @@ class Sep10DocTest: XCTestCase {
         )
 
         XCTAssertTrue(muxedAccount.accountId.hasPrefix("M"))
-        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), ["account": muxedAccount.accountId])
+        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), challengeQuery(account: muxedAccount.accountId))
         try assertAuthenticated(jwtResult, by: challenge, signedBy: [serverKeyPair, userKeyPair])
     }
 
@@ -105,8 +105,7 @@ class Sep10DocTest: XCTestCase {
             signers: [userKeyPair]
         )
 
-        XCTAssertEqual(try challengeMock.singleRequest().queryFields(),
-                       ["account": userKeyPair.accountId, "memo": "1234567890"])
+        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), challengeQuery(["memo": "1234567890"]))
         try assertAuthenticated(jwtResult, by: challenge, signedBy: [serverKeyPair, userKeyPair])
     }
 
@@ -124,8 +123,7 @@ class Sep10DocTest: XCTestCase {
             clientDomainAccountKeyPair: clientDomainKeyPair
         )
 
-        XCTAssertEqual(try challengeMock.singleRequest().queryFields(),
-                       ["account": userKeyPair.accountId, "client_domain": clientDomain])
+        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), challengeQuery(["client_domain": clientDomain]))
         try assertAuthenticated(jwtResult, by: challenge, signedBy: [serverKeyPair, userKeyPair, clientDomainKeyPair])
     }
 
@@ -160,8 +158,7 @@ class Sep10DocTest: XCTestCase {
             clientDomainSigningFunction: signingFunction
         )
 
-        XCTAssertEqual(try challengeMock.singleRequest().queryFields(),
-                       ["account": userKeyPair.accountId, "client_domain": clientDomain])
+        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), challengeQuery(["client_domain": clientDomain]))
         XCTAssertEqual(signingServerMock.requests.count, 1)
         try assertAuthenticated(jwtResult, by: challenge, signedBy: [serverKeyPair, userKeyPair, signingServerKeyPair])
     }
@@ -191,7 +188,7 @@ class Sep10DocTest: XCTestCase {
             let jwtResult = await webAuth.jwtToken(forUserAccount: userKeyPair.accountId, signers: [userKeyPair])
 
             XCTAssertEqual(errorText(jwtResult), expectedText)
-            XCTAssertEqual(try challengeMock.singleRequest().queryFields(), ["account": userKeyPair.accountId])
+            XCTAssertEqual(try challengeMock.singleRequest().queryFields(), challengeQuery())
         }
         XCTAssertEqual(tokenMock.requests.count, 0)
     }
@@ -212,8 +209,7 @@ class Sep10DocTest: XCTestCase {
             signers: [userKeyPair]
         )
 
-        XCTAssertEqual(try challengeMock.requests.map { try $0.queryFields() },
-                       [["account": userKeyPair.accountId], ["account": userKeyPair.accountId]])
+        XCTAssertEqual(try challengeMock.requests.map { try $0.queryFields() }, [challengeQuery(), challengeQuery()])
         try assertAuthenticated(jwtResult, by: validChallenge, signedBy: [serverKeyPair, userKeyPair])
     }
 
@@ -246,6 +242,11 @@ class Sep10DocTest: XCTestCase {
         default:
             return "\(result)"
         }
+    }
+
+    /// The query of a challenge request for `account`, by default the user's, with the `options` besides.
+    private func challengeQuery(account: String? = nil, _ options: [String: String] = [:]) -> [String: String] {
+        ["account": account ?? userKeyPair.accountId, "home_domain": homeDomain].merging(options) { $1 }
     }
 
     private func answerChallengeRequest(with challenge: String) {

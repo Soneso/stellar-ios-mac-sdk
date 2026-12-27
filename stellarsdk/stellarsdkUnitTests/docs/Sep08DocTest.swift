@@ -218,9 +218,8 @@ class Sep08DocTest: XCTestCase {
         guard case .failure(.parsingResponseFailed) = unknown else { return XCTFail("\(unknown)") }
 
         let unreachable = try await postResult(service, statusCode: 502, answer: "Bad gateway")
-        guard case .failure(.requestFailed(message: "Bad gateway", _)) = unreachable else {
-            return XCTFail("\(unreachable)")
-        }
+        guard case .failure(.requestFailed(let message, _)) = unreachable else { return XCTFail("\(unreachable)") }
+        XCTAssertEqual(message, "The server answered with HTTP status 502: Bad gateway")
 
         tomlMock = EndpointMock(host: host, path: "/.well-known/stellar.toml", statusCode: 404, body: "")
         let malformedDomain = await RegulatedAssetsService.forDomain(domain: "\(domain):port", network: Network.testnet)

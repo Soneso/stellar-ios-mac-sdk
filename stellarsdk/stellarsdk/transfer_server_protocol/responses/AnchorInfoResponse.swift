@@ -98,6 +98,11 @@ public struct DepositAsset: Decodable , Sendable {
     /// Optional maximum amount. No limit if not specified.
     public let maxAmount:Double?
     
+    /// Methods the anchor supports for transferring or settling the asset, for example SEPA, SWIFT or cash.
+    /// The `fundingMethod` of the request must be one of them. Nil if the anchor does not send a list of
+    /// strings; the rest of the /info response still loads.
+    public let fundingMethods:[String]?
+
     /// (Deprecated) Accepting personally identifiable information through request parameters is a security risk due to web server request logging. KYC information should be supplied to the Anchor via SEP-12).
     public let fields: [String:AnchorField]?
     
@@ -109,6 +114,7 @@ public struct DepositAsset: Decodable , Sendable {
         case feePercent = "fee_percent"
         case minAmount = "min_amount"
         case maxAmount = "max_amount"
+        case fundingMethods = "funding_methods"
         case fields = "fields"
     }
     
@@ -131,6 +137,7 @@ public struct DepositAsset: Decodable , Sendable {
         feePercent = try values.decodeIfPresent(Double.self, forKey: .feePercent)
         minAmount = try values.decodeIfPresent(Double.self, forKey: .minAmount)
         maxAmount = try values.decodeIfPresent(Double.self, forKey: .maxAmount)
+        fundingMethods = try? values.decodeIfPresent([String].self, forKey: .fundingMethods)
         fields = try values.decodeIfPresent([String:AnchorField].self, forKey: .fields)
     }
 }
@@ -149,6 +156,11 @@ public struct DepositExchangeAsset: Decodable , Sendable {
     /// Optional. true if client must be authenticated before accessing the deposit endpoint for this asset. false if not specified.
     public let authenticationRequired: Bool?
     
+    /// Methods the anchor supports for transferring or settling the asset, for example SEPA, SWIFT or cash.
+    /// The `fundingMethod` of the request must be one of them. Nil if the anchor does not send a list of
+    /// strings; the rest of the /info response still loads.
+    public let fundingMethods:[String]?
+
     /// (Deprecated) Accepting personally identifiable information through request parameters is a security risk due to web server request logging. KYC information should be supplied to the Anchor via SEP-12).
     public let fields: [String:AnchorField]?
     
@@ -156,6 +168,7 @@ public struct DepositExchangeAsset: Decodable , Sendable {
     private enum CodingKeys: String, CodingKey {
         case enabled
         case authenticationRequired = "authentication_required"
+        case fundingMethods = "funding_methods"
         case fields
     }
     
@@ -172,6 +185,7 @@ public struct DepositExchangeAsset: Decodable , Sendable {
             enabled = false;
         }
         authenticationRequired = try values.decodeIfPresent(Bool.self, forKey: .authenticationRequired)
+        fundingMethods = try? values.decodeIfPresent([String].self, forKey: .fundingMethods)
         fields = try values.decodeIfPresent([String:AnchorField].self, forKey: .fields)
     }
 }
@@ -202,6 +216,11 @@ public struct WithdrawAsset: Decodable , Sendable {
     /// Optional maximum amount. No limit if not specified.
     public let maxAmount:Double?
     
+    /// Methods the anchor supports for transferring or settling the asset, for example bank_account, cash or crypto.
+    /// The `fundingMethod` of the request must be one of them. Nil if the anchor does not send a list of
+    /// strings; the rest of the /info response still loads.
+    public let fundingMethods:[String]?
+
     /// A field with each type of withdrawal supported for that asset as a key.
     /// Each type can specify a fields object explaining what fields
     /// are needed and what they do. Anchors are encouraged to use SEP-9
@@ -213,6 +232,7 @@ public struct WithdrawAsset: Decodable , Sendable {
     /// the /transaction endpoint to get the fields needed to complete the
     /// transaction in required_customer_info_updates and then use SEP-12 to
     /// collect the information from the user.
+    /// SEP-6 deprecates this field in favor of `funding_methods`.
     public let types: [String:WithdrawType]?
     
     /// Properties to encode and decode
@@ -223,6 +243,7 @@ public struct WithdrawAsset: Decodable , Sendable {
         case feePercent = "fee_percent"
         case minAmount = "min_amount"
         case maxAmount = "max_amount"
+        case fundingMethods = "funding_methods"
         case types = "types"
     }
     
@@ -243,6 +264,7 @@ public struct WithdrawAsset: Decodable , Sendable {
         feePercent = try values.decodeIfPresent(Double.self, forKey: .feePercent)
         minAmount = try values.decodeIfPresent(Double.self, forKey: .minAmount)
         maxAmount = try values.decodeIfPresent(Double.self, forKey: .maxAmount)
+        fundingMethods = try? values.decodeIfPresent([String].self, forKey: .fundingMethods)
         types = try values.decodeIfPresent([String:WithdrawType].self, forKey: .types)
     }
 }
@@ -260,6 +282,11 @@ public struct WithdrawExchangeAsset: Decodable , Sendable {
     /// Optional. true if client must be authenticated before accessing the withdraw endpoint for this asset. false if not specified.
     public let authenticationRequired: Bool?
 
+    /// Methods the anchor supports for transferring or settling the asset, for example bank_account, cash or crypto.
+    /// The `fundingMethod` of the request must be one of them. Nil if the anchor does not send a list of
+    /// strings; the rest of the /info response still loads.
+    public let fundingMethods:[String]?
+
     /// A field with each type of withdrawal supported for that asset as a key.
     /// Each type can specify a fields object explaining what fields
     /// are needed and what they do. Anchors are encouraged to use SEP-9
@@ -271,12 +298,14 @@ public struct WithdrawExchangeAsset: Decodable , Sendable {
     /// the /transaction endpoint to get the fields needed to complete the
     /// transaction in required_customer_info_updates and then use SEP-12 to
     /// collect the information from the user.
+    /// SEP-6 deprecates this field in favor of `funding_methods`.
     public let types: [String:WithdrawType]?
     
     /// Properties to encode and decode
     private enum CodingKeys: String, CodingKey {
         case enabled = "enabled"
         case authenticationRequired = "authentication_required"
+        case fundingMethods = "funding_methods"
         case types = "types"
     }
     
@@ -293,6 +322,7 @@ public struct WithdrawExchangeAsset: Decodable , Sendable {
             enabled = false;
         }
         authenticationRequired = try values.decodeIfPresent(Bool.self, forKey: .authenticationRequired)
+        fundingMethods = try? values.decodeIfPresent([String].self, forKey: .fundingMethods)
         types = try values.decodeIfPresent([String:WithdrawType].self, forKey: .types)
     }
 }

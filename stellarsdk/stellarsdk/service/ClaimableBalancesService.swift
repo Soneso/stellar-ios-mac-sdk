@@ -27,8 +27,8 @@ public enum ClaimableBalanceDetailsResponseEnum: Sendable {
 /// let sdk = StellarSDK()
 ///
 /// // Get claimable balance details
-/// let response = await sdk.claimableBalances.getClaimableBalanceDetails(
-///     claimableBalanceId: "00000000..."
+/// let response = await sdk.claimableBalances.getClaimableBalance(
+///     balanceId: "00000000..."
 /// )
 /// switch response {
 /// case .success(let balance):

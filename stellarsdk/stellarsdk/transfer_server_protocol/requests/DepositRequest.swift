@@ -47,7 +47,14 @@ public struct DepositRequest: Sendable {
     /// Type of deposit. If the anchor supports multiple deposit methods (e.g. SEPA or SWIFT),
     /// the wallet should specify type. This field may be necessary for the anchor to determine
     /// which KYC fields to collect.
+    /// SEP-6 deprecates this field in favor of `funding_method`.
     public var type:String?
+
+    /// Method of transferring or settling the asset for the deposit, for example SEPA or SWIFT.
+    /// SEP-6 requires it, because the anchor derives from it which KYC information to collect.
+    /// Must be one of the `fundingMethods` of the asset in the /info response.
+    /// An older anchor may read only `type`.
+    public var fundingMethod:String?
 
     /// In communications about the deposit, anchor should display the wallet name to the user
     /// to explain where funds are going. However, anchors should use client_domain (for non-custodial)

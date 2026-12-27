@@ -118,9 +118,24 @@ final class KycAmlFieldsUnitTests: XCTestCase {
 
         XCTAssertEqual(key, "birth_date")
 
-        let dateString = String(data: data, encoding: .utf8)
-        XCTAssertNotNil(dateString)
-        XCTAssertTrue(dateString!.contains("1976-07-04"))
+        XCTAssertEqual(String(data: data, encoding: .utf8), "1976-07-04")
+    }
+
+    func testNaturalPersonBirthDateIsTheDayInUTC() throws {
+        let defaultTimeZone = NSTimeZone.default
+        defer { NSTimeZone.default = defaultTimeZone }
+
+        for zone in [defaultTimeZone.identifier, "Pacific/Honolulu", "Pacific/Kiritimati"] {
+            NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: zone))
+            for time in ["1990-05-15T00:00:00Z", "1990-05-15T23:59:59Z"] {
+                let birthDate = try XCTUnwrap(ISO8601DateFormatter().date(from: time))
+
+                let (key, data) = KYCNaturalPersonFieldsEnum.birthDate(birthDate).parameter
+
+                XCTAssertEqual(key, "birth_date")
+                XCTAssertEqual(String(data: data, encoding: .utf8), "1990-05-15", "\(time) with the default time zone \(zone)")
+            }
+        }
     }
 
     func testNaturalPersonBirthPlace() {
@@ -786,26 +801,6 @@ final class KycAmlFieldsUnitTests: XCTestCase {
             XCTAssertEqual(key, "organization.website")
             XCTAssertEqual(String(data: data, encoding: .utf8), url)
         }
-    }
-
-    func testDateFormatting() {
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-
-        guard let testDate = dateFormatter.date(from: "2000-01-01") else {
-            XCTFail("Failed to create test date")
-            return
-        }
-
-        let field = KYCNaturalPersonFieldsEnum.birthDate(testDate)
-        let (key, data) = field.parameter
-
-        XCTAssertEqual(key, "birth_date")
-        let dateString = String(data: data, encoding: .utf8)
-        XCTAssertNotNil(dateString)
-        XCTAssertTrue(dateString!.contains("2000-01-01"))
     }
 
 }

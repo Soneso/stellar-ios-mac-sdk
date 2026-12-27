@@ -154,9 +154,7 @@ class Sep12DocTest: XCTestCase {
 
         guard case .success(let response) = result else { return XCTFail("\(result)") }
         XCTAssertEqual(response.id, customerId)
-        var fields = try authorizedRequest(to: putCustomerMock).multipartFields()
-        XCTAssertNotNil(fields.removeValue(forKey: "birth_date"))
-        XCTAssertEqual(fields, [
+        try assertSubmittedCustomer([
             "type": "sep6-deposit",
             "first_name": "Jane",
             "last_name": "Doe",
@@ -170,6 +168,7 @@ class Sep12DocTest: XCTestCase {
             "mobile_number_format": "E.164",
             "email_address": "jane@example.com",
             "language_code": "en",
+            "birth_date": "1990-05-15",
             "birth_place": "New York, NY, USA",
             "birth_country_code": "USA",
             "tax_id": "123-45-6789",

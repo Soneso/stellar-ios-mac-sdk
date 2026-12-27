@@ -230,7 +230,7 @@ private enum RpcResult {
 /// let simResponse = await server.simulateTransaction(simulateTxRequest: simulateRequest)
 /// switch simResponse {
 /// case .success(let simulation):
-///     print("Resource cost: \(simulation.cost)")
+///     print("Minimum resource fee: \(simulation.minResourceFee ?? 0)")
 /// case .failure(let error):
 ///     print("Simulation failed: \(error)")
 /// }
@@ -830,10 +830,10 @@ public class SorobanServer: @unchecked Sendable {
     /// let response = await server.simulateTransaction(simulateTxRequest: request)
     /// switch response {
     /// case .success(let simulation):
-    ///     if let result = simulation.results?.first {
-    ///         print("Contract returned: \(result.returnValue)")
+    ///     if let value = simulation.results?.first?.value {
+    ///         print("Contract returned: \(value)")
     ///     }
-    ///     print("Cost: \(simulation.cost)")
+    ///     print("Minimum resource fee: \(simulation.minResourceFee ?? 0)")
     /// case .failure(let error):
     ///     print("Simulation error: \(error)")
     /// }
@@ -887,7 +887,7 @@ public class SorobanServer: @unchecked Sendable {
     /// let response = await server.sendTransaction(transaction: signedTransaction)
     /// switch response {
     /// case .success(let result):
-    ///     print("Transaction hash: \(result.hash)")
+    ///     print("Transaction hash: \(result.transactionId)")
     ///     print("Status: \(result.status)")
     ///     // Poll for completion
     /// case .failure(let error):
@@ -942,26 +942,24 @@ public class SorobanServer: @unchecked Sendable {
     ///
     /// Example:
     /// ```swift
-    /// func pollTransaction(hash: String) async {
-    ///     let response = await server.getTransaction(transactionHash: hash)
-    ///     switch response {
-    ///     case .success(let txInfo):
-    ///         switch txInfo.status {
-    ///         case GetTransactionResponse.STATUS_SUCCESS:
-    ///             print("Transaction succeeded!")
-    ///             if let result = txInfo.resultValue {
-    ///                 print("Return value: \(result)")
-    ///             }
-    ///         case GetTransactionResponse.STATUS_FAILED:
-    ///             print("Transaction failed: \(txInfo.resultXdr ?? "")")
-    ///         default:
-    ///             // Still pending, poll again
-    ///             try? await Task.sleep(nanoseconds: 1_000_000_000)
-    ///             await pollTransaction(hash: hash)
+    /// let response = await server.getTransaction(transactionHash: txHash)
+    /// switch response {
+    /// case .success(let txInfo):
+    ///     switch txInfo.status {
+    ///     case GetTransactionResponse.STATUS_SUCCESS:
+    ///         print("Transaction succeeded!")
+    ///         if let result = txInfo.resultValue {
+    ///             print("Return value: \(result)")
     ///         }
-    ///     case .failure(let error):
-    ///         print("Error: \(error)")
+    ///     case GetTransactionResponse.STATUS_FAILED:
+    ///         print("Transaction failed: \(txInfo.resultXdr ?? "")")
+    ///     default:
+    ///         // The server does not have the transaction yet or no longer,
+    ///         // pollTransaction(hash:) waits for it
+    ///         print("Transaction not found")
     ///     }
+    /// case .failure(let error):
+    ///     print("Error: \(error)")
     /// }
     /// ```
     ///
@@ -1024,7 +1022,7 @@ public class SorobanServer: @unchecked Sendable {
     /// // Poll with defaults (30 attempts, 1 second each).
     /// let response = await server.pollTransaction(hash: txHash)
     ///
-    /// // Custom polling strategy with exponential-style backoff.
+    /// // Custom polling strategy with a linearly growing delay.
     /// let custom = await server.pollTransaction(
     ///     hash: txHash,
     ///     maxAttempts: 60,
@@ -1141,8 +1139,11 @@ public class SorobanServer: @unchecked Sendable {
     ///     type: "contract",
     ///     contractIds: ["CCONTRACT123..."]
     /// )
+    ///
+    /// // Query events of the last 1,000 ledgers with filter
+    /// guard case .success(let latest) = await server.getLatestLedger() else { return }
     /// let response = await server.getEvents(
-    ///     startLedger: 1000000,
+    ///     startLedger: Int(latest.sequence) - 1000,
     ///     eventFilters: [filter],
     ///     paginationOptions: PaginationOptions(limit: 100)
     /// )
@@ -1311,7 +1312,7 @@ public class SorobanServer: @unchecked Sendable {
             case 200, 201, 202:
                 return .success(data: data)
             default:
-                return .failure(error: .requestFailed(message: message))
+                return .failure(error: .requestFailed(message: ServiceHelper.requestFailedMessage(status: httpResponse.statusCode, message: message, body: data)))
             }
         } catch {
             return .failure(error: .requestFailed(message: error.localizedDescription))

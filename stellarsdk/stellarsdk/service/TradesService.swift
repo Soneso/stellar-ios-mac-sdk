@@ -35,8 +35,10 @@ public enum TradesChange: Sendable {
 ///
 /// // Get trades for a trading pair
 /// let response = await sdk.trades.getTrades(
-///     forAssetPair: (selling: Asset(canonicalForm: "USD:GISSUER...")!,
-///                    buying: Asset(type: AssetType.ASSET_TYPE_NATIVE)!),
+///     baseAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
+///     baseAssetCode: "USD",
+///     baseAssetIssuer: "GISSUER...",
+///     counterAssetType: AssetTypeAsString.NATIVE,
 ///     limit: 50
 /// )
 /// switch response {

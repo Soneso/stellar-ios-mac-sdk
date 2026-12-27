@@ -33,9 +33,10 @@ class Sep09DocTest: XCTestCase {
             .birthDate(birthDate),
         ]
 
-        var sent = try await sentFields(of: request)
-        XCTAssertNotNil(sent.removeValue(forKey: "birth_date"))
-        XCTAssertEqual(sent, ["first_name": "John", "last_name": "Doe", "email_address": "john@example.com"])
+        let sent = try await sentFields(of: request)
+        XCTAssertEqual(sent, [
+            "first_name": "John", "last_name": "Doe", "email_address": "john@example.com", "birth_date": "1990-05-15",
+        ])
     }
 
     /// docs/sep/sep-09.md, "Natural Person Fields"
@@ -72,11 +73,10 @@ class Sep09DocTest: XCTestCase {
             .referralId("partner-12345"),
         ]
 
-        var sent = try await sentFields(of: request)
-        XCTAssertNotNil(sent.removeValue(forKey: "birth_date"))
+        let sent = try await sentFields(of: request)
         XCTAssertEqual(sent, [
             "first_name": "Maria", "last_name": "Garcia", "additional_name": "Elena",
-            "birth_place": "Madrid, Spain", "birth_country_code": "ESP", "sex": "female",
+            "birth_date": "1990-05-15", "birth_place": "Madrid, Spain", "birth_country_code": "ESP", "sex": "female",
             "email_address": "maria@example.com", "mobile_number": "+34612345678", "mobile_number_format": "E.164",
             "address_country_code": "ESP", "state_or_province": "Madrid", "city": "Madrid", "postal_code": "28001",
             "address": "Calle Mayor 10\n28001 Madrid\nSpain",

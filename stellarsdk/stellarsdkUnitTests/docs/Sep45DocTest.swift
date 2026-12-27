@@ -126,7 +126,7 @@ class Sep45DocTest: XCTestCase, ContractChallengeBuilding {
         let jwtResult = await webAuth.jwtToken(forContractAccount: contractId, signers: [])
 
         assertIsMockedToken(jwtResult)
-        try assertSubmitted(challenge, latestLedgerRequests: 0)
+        try assertSubmitted([challenge[0], unsigned(challenge[1], expirationLedger: latestLedger + 10)])
     }
 
     /// docs/sep/sep-45.md, "Local signing"
@@ -195,10 +195,7 @@ class Sep45DocTest: XCTestCase, ContractChallengeBuilding {
 
         assertIsMockedToken(jwtResult)
         XCTAssertEqual(walletTomlMock.requests.count, 1)
-        var unsignedDomainEntry = challenge[2]
-        var credentials = try XCTUnwrap(unsignedDomainEntry.credentials.addressCredentials)
-        credentials.signatureExpirationLedger = latestLedger + 10
-        unsignedDomainEntry.credentials = .address(credentials)
+        let unsignedDomainEntry = try unsigned(challenge[2], expirationLedger: latestLedger + 10)
         let signingRequest = try signingServerMock.singleRequest()
         XCTAssertEqual(try signingRequest.jsonFields(), [
             "authorization_entry": try XCTUnwrap(unsignedDomainEntry.xdrEncoded),
@@ -384,6 +381,16 @@ class Sep45DocTest: XCTestCase, ContractChallengeBuilding {
                         expirationLedger: UInt32) throws -> SorobanAuthorizationEntryXDR {
         var entry = entry
         try entry.sign(signer: signer, network: .testnet, signatureExpirationLedger: expirationLedger)
+        return entry
+    }
+
+    /// `entry` with the expiration ledger and without a signature.
+    private func unsigned(_ entry: SorobanAuthorizationEntryXDR,
+                          expirationLedger: UInt32) throws -> SorobanAuthorizationEntryXDR {
+        var entry = entry
+        var credentials = try XCTUnwrap(entry.credentials.addressCredentials)
+        credentials.signatureExpirationLedger = expirationLedger
+        entry.credentials = .address(credentials)
         return entry
     }
 

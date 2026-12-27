@@ -622,6 +622,123 @@ class InteractiveServiceTestCase: XCTestCase {
         }
     }
 
+    // MARK: - Fee Details Tests
+
+    /// Fetches a single mocked transaction by ID and fails the test if the request does not succeed.
+    private func fetchTransaction(id: String, file: StaticString = #filePath, line: UInt = #line) async -> Sep24Transaction? {
+        var req = Sep24TransactionRequest(jwt: "test")
+        req.id = id
+
+        let responseEnum = await interactiveService.getTransaction(request: req)
+        switch responseEnum {
+        case .success(let result):
+            return result.transaction
+        case .failure(let error):
+            XCTFail(error.localizedDescription, file: file, line: line)
+            return nil
+        }
+    }
+
+    func testTransactionFeeDetailsWithBreakdown() async throws {
+        guard let tx = await fetchTransaction(id: "fee-breakdown") else { return }
+        let feeDetails = try XCTUnwrap(tx.feeDetails)
+        XCTAssertEqual("8.40", feeDetails.total)
+        XCTAssertEqual("iso4217:USD", feeDetails.asset)
+        XCTAssertNil(tx.amountFee)
+        XCTAssertNil(tx.amountFeeAsset)
+
+        let breakdown = try XCTUnwrap(feeDetails.breakdown)
+        XCTAssertEqual(2, breakdown.count)
+        XCTAssertEqual("Service fee", breakdown[0].name)
+        XCTAssertEqual("Anchor processing fee", breakdown[0].description)
+        XCTAssertEqual("5.00", breakdown[0].amount)
+        XCTAssertEqual("Network fee", breakdown[1].name)
+        XCTAssertNil(breakdown[1].description)
+        XCTAssertEqual("3.40", breakdown[1].amount)
+    }
+
+    func testTransactionFeeDetailsWithDetailsKey() async throws {
+        guard let tx = await fetchTransaction(id: "fee-details-key") else { return }
+        let feeDetails = try XCTUnwrap(tx.feeDetails)
+        XCTAssertEqual("3.50", feeDetails.total)
+        XCTAssertEqual("stellar:USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN", feeDetails.asset)
+
+        let breakdown = try XCTUnwrap(feeDetails.breakdown)
+        XCTAssertEqual(1, breakdown.count)
+        XCTAssertEqual("ACH fee", breakdown[0].name)
+        XCTAssertEqual("Bank transfer fee", breakdown[0].description)
+        XCTAssertEqual("3.50", breakdown[0].amount)
+    }
+
+    func testTransactionFeeDetailsWithNullBreakdownFallsBackToDetails() async throws {
+        guard let tx = await fetchTransaction(id: "fee-breakdown-null-details") else { return }
+        let feeDetails = try XCTUnwrap(tx.feeDetails)
+        XCTAssertEqual("2.00", feeDetails.total)
+        XCTAssertEqual("iso4217:EUR", feeDetails.asset)
+
+        let breakdown = try XCTUnwrap(feeDetails.breakdown)
+        XCTAssertEqual(1, breakdown.count)
+        XCTAssertEqual("SEPA fee", breakdown[0].name)
+        XCTAssertNil(breakdown[0].description)
+        XCTAssertEqual("2.00", breakdown[0].amount)
+    }
+
+    func testTransactionFeeDetailsWithoutBreakdownList() async throws {
+        guard let tx = await fetchTransaction(id: "fee-no-breakdown") else { return }
+        let feeDetails = try XCTUnwrap(tx.feeDetails)
+        XCTAssertEqual("1.25", feeDetails.total)
+        XCTAssertEqual("iso4217:USD", feeDetails.asset)
+        XCTAssertNil(feeDetails.breakdown)
+    }
+
+    func testTransactionFeeDetailsPrefersBreakdownOverDetails() async throws {
+        guard let tx = await fetchTransaction(id: "fee-both-keys") else { return }
+        let feeDetails = try XCTUnwrap(tx.feeDetails)
+        XCTAssertEqual("4.00", feeDetails.total)
+        XCTAssertEqual("iso4217:USD", feeDetails.asset)
+
+        let breakdown = try XCTUnwrap(feeDetails.breakdown)
+        XCTAssertEqual(1, breakdown.count)
+        XCTAssertEqual("Breakdown fee", breakdown[0].name)
+        XCTAssertEqual("From breakdown", breakdown[0].description)
+        XCTAssertEqual("4.00", breakdown[0].amount)
+    }
+
+    func testTransactionWithoutFeeDetailsPreservesLegacyFeeFields() async {
+        guard let tx = await fetchTransaction(id: "fee-legacy") else { return }
+        XCTAssertNil(tx.feeDetails)
+        XCTAssertEqual("5.00", tx.amountFee)
+        XCTAssertEqual("iso4217:USD", tx.amountFeeAsset)
+    }
+
+    func testTransactionsListWithMalformedFeeDetailsLoadsAllTransactions() async throws {
+        let req = Sep24TransactionsRequest(jwt: "test", assetCode: "FEE_MALFORMED")
+        let responseEnum = await interactiveService.getTransactions(request: req)
+        switch responseEnum {
+        case .success(let result):
+            XCTAssertEqual(2, result.transactions.count)
+
+            let first = result.transactions[0]
+            XCTAssertEqual("tx-malformed-fee", first.id)
+            XCTAssertEqual("100.00", first.amountIn)
+            XCTAssertEqual("98.00", first.amountOut)
+            XCTAssertNil(first.feeDetails)
+
+            let second = result.transactions[1]
+            XCTAssertEqual("tx-valid-fee", second.id)
+            let feeDetails = try XCTUnwrap(second.feeDetails)
+            XCTAssertEqual("1.50", feeDetails.total)
+            XCTAssertEqual("iso4217:EUR", feeDetails.asset)
+            let breakdown = try XCTUnwrap(feeDetails.breakdown)
+            XCTAssertEqual(1, breakdown.count)
+            XCTAssertEqual("Wire fee", breakdown[0].name)
+            XCTAssertEqual("International wire", breakdown[0].description)
+            XCTAssertEqual("1.50", breakdown[0].amount)
+        case .failure(let error):
+            XCTFail(error.localizedDescription)
+        }
+    }
+
     // MARK: - Error Handling Tests
 
     func testForbidden() async {
@@ -821,7 +938,7 @@ class InteractiveServiceTestCase: XCTestCase {
 
         let params = req.toParameters()
 
-        XCTAssertNotNil(params["birth_date"])
+        XCTAssertEqual(params["birth_date"].map { String(decoding: $0, as: UTF8.self) }, "1970-01-01")
     }
 
     func testDepositRequestWithOccupationField() {

@@ -382,11 +382,13 @@ open class AccountService: @unchecked Sendable {
         }
     }
 
-    /// Streams real-time updates for a single Stellar account using Server-Sent Events (SSE).
+    /// Streams the state of a single Stellar account using Server-Sent Events (SSE).
     ///
-    /// Creates a persistent connection to Horizon that delivers account state changes as they occur
-    /// on the Stellar network. Each update contains the complete current state of the account including
-    /// balances, signers, thresholds, sequence number, and other properties.
+    /// Horizon sends the complete current state of the account, including balances, signers, thresholds,
+    /// sequence number, and other properties, when a connection starts and again after each reconnect,
+    /// about once a minute with Horizon's default connection timeout. Changes in between are not
+    /// delivered one by one. An app that needs them at once streams the payments or the effects of the
+    /// account with `PaymentsService.stream(for:)` or `EffectsService.stream(for:)`.
     ///
     /// The stream automatically reconnects if the connection is lost. Use the returned AccountStreamItem
     /// to receive updates via the onReceive callback and close the stream when finished.
@@ -415,8 +417,8 @@ open class AccountService: @unchecked Sendable {
     ///     }
     /// }
     ///
-    /// // Close when done
-    /// accountStream.closeStream()
+    /// // Keep accountStream in a property: events arrive only as long as your app holds it.
+    /// // Call accountStream.closeStream() when your app no longer needs the updates.
     /// ```
     ///
     /// See also:
@@ -474,8 +476,8 @@ open class AccountService: @unchecked Sendable {
     ///     }
     /// }
     ///
-    /// // Close when done
-    /// dataStream.closeStream()
+    /// // Keep dataStream in a property: events arrive only as long as your app holds it.
+    /// // Call dataStream.closeStream() when your app no longer needs the updates.
     /// ```
     ///
     /// See also:

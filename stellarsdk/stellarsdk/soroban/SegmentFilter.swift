@@ -8,10 +8,11 @@
 
 import Foundation
 
-/// Filter for matching individual segments within contract event topics.
+/// Filter for matching individual segments within contract event topics. No API takes
+/// this type: to match a position of an event topic, pass a wildcard or the
+/// base64-encoded XDR of the value to [TopicFilter].
 ///
-/// SegmentFilter is used as part of TopicFilter to match specific positions
-/// in event topic arrays. Each segment can be matched either by:
+/// Each segment can be matched either by:
 /// - Wildcard string (e.g., "*" to match any value)
 /// - Specific SCVal values (exact matches)
 ///
@@ -25,23 +26,16 @@ import Foundation
 ///
 /// Example:
 /// ```swift
-/// // Match any value at this position
-/// let anySegment = SegmentFilter(wildcard: "*")
-///
-/// // Match specific account address
-/// let address = try SCAddressXDR(accountId: "GADDR...")
-/// let addressVal = SCValXDR.address(address)
-/// let specificSegment = SegmentFilter(scval: [addressVal])
-///
-/// // Use in topic filter
+/// // Match any event name with a specific account address
+/// let address = SCValXDR.address(try SCAddressXDR(accountId: "GADDR..."))
 /// let topicFilter = TopicFilter(segmentMatchers: [
-///     SegmentFilter(wildcard: "*"),           // Any event name
-///     SegmentFilter(scval: [addressVal])      // Specific address
+///     "*",                    // Topic 0: any event name
+///     address.xdrEncoded!     // Topic 1: specific address
 /// ])
 /// ```
 ///
 /// See also:
-/// - [TopicFilter] for combining segment filters
+/// - [TopicFilter] for matching the topics of an event
 /// - [EventFilter] for filtering contract events
 /// - [SCValXDR] for Soroban value types
 public final class SegmentFilter: Sendable {

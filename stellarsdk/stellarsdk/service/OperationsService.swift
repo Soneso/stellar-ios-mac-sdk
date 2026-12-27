@@ -46,8 +46,8 @@ public enum OperationsChange: Sendable {
 /// // Get operations for an account
 /// let response = await sdk.operations.getOperations(
 ///     forAccount: "GACCOUNT...",
-///     limit: 20,
-///     order: .descending
+///     order: .descending,
+///     limit: 20
 /// )
 /// switch response {
 /// case .success(let page):

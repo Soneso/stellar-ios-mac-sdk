@@ -32,6 +32,7 @@ final class KycInteractiveRequestsUnitTests: XCTestCase {
         XCTAssertNil(request.fields)
         XCTAssertNil(request.organizationFields)
         XCTAssertNil(request.financialAccountFields)
+        XCTAssertNil(request.organizationFinancialAccountFields)
         XCTAssertNil(request.cardFields)
         XCTAssertNil(request.extraFields)
         XCTAssertNil(request.extraFiles)
@@ -213,6 +214,71 @@ final class KycInteractiveRequestsUnitTests: XCTestCase {
         XCTAssertEqual(String(data: parameters["bank_account_number"]!, encoding: .utf8), "1234567890")
         XCTAssertEqual(String(data: parameters["bank_number"]!, encoding: .utf8), "021000021")
         XCTAssertEqual(String(data: parameters["bank_account_type"]!, encoding: .utf8), "checking")
+    }
+
+    func testPutCustomerInfoRequestPrefixesTheFinancialAccountFieldsOfAnOrganization() {
+        var request = PutCustomerInfoRequest(jwt: testJWT)
+        request.organizationFinancialAccountFields = [
+            .bankName("Business Bank"),
+            .bankAccountType("checking"),
+            .bankAccountNumber("9876543210"),
+            .bankNumber("021000021"),
+            .bankPhoneNumber("+18005551234"),
+            .bankBranchNumber("001"),
+            .externalTransferMemo("WIRE-REF"),
+            .clabeNumber("032180000118359719"),
+            .cbuNumber("0110000000001234567890"),
+            .cbuAlias("acme.cuenta"),
+            .mobileMoneyNumber("+254712345678"),
+            .mobileMoneyProvider("M-Pesa"),
+            .cryptoAddress("0x742d35Cc"),
+            .cryptoMemo("tag123")
+        ]
+
+        XCTAssertEqual(decoded(request.toParameters()), [
+            "organization.bank_name": "Business Bank",
+            "organization.bank_account_type": "checking",
+            "organization.bank_account_number": "9876543210",
+            "organization.bank_number": "021000021",
+            "organization.bank_phone_number": "+18005551234",
+            "organization.bank_branch_number": "001",
+            "organization.external_transfer_memo": "WIRE-REF",
+            "organization.clabe_number": "032180000118359719",
+            "organization.cbu_number": "0110000000001234567890",
+            "organization.cbu_alias": "acme.cuenta",
+            "organization.mobile_money_number": "+254712345678",
+            "organization.mobile_money_provider": "M-Pesa",
+            "organization.crypto_address": "0x742d35Cc",
+            "organization.crypto_memo": "tag123"
+        ])
+    }
+
+    func testRequestsSendTheFinancialAccountsOfAPersonAndAnOrganizationSideBySide() {
+        let personAccount: [KYCFinancialAccountFieldsEnum] = [.bankName("Private Bank"), .bankNumber("111")]
+        let organizationAccount: [KYCFinancialAccountFieldsEnum] = [.bankName("Business Bank"), .bankNumber("222")]
+        let accountParameters = ["bank_name": "Private Bank", "bank_number": "111",
+                                 "organization.bank_name": "Business Bank", "organization.bank_number": "222"]
+
+        var customer = PutCustomerInfoRequest(jwt: testJWT)
+        customer.financialAccountFields = personAccount
+        customer.organizationFinancialAccountFields = organizationAccount
+        XCTAssertEqual(decoded(customer.toParameters()), accountParameters)
+
+        let sep24Parameters = accountParameters.merging(["asset_code": "USD"]) { $1 }
+
+        var deposit = Sep24DepositRequest(jwt: testJWT, assetCode: "USD")
+        deposit.kycFinancialAccountFields = personAccount
+        deposit.kycOrganizationFinancialAccountFields = organizationAccount
+        XCTAssertEqual(decoded(deposit.toParameters()), sep24Parameters)
+
+        var withdraw = Sep24WithdrawRequest(jwt: testJWT, assetCode: "USD")
+        withdraw.kycFinancialAccountFields = personAccount
+        withdraw.kycOrganizationFinancialAccountFields = organizationAccount
+        XCTAssertEqual(decoded(withdraw.toParameters()), sep24Parameters)
+    }
+
+    private func decoded(_ parameters: [String: Data]) -> [String: String?] {
+        return parameters.mapValues { String(data: $0, encoding: .utf8) }
     }
 
     func testPutCustomerInfoRequestWithCardFields() {

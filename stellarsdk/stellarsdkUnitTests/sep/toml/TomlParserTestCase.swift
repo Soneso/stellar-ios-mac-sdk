@@ -19,6 +19,20 @@ final class TomlParserTestCase: XCTestCase {
         super.tearDown()
     }
 
+    /// Asserts that the reader refuses the document with an error that `isExpected` accepts.
+    private func assertRefused(_ document: String, isExpected: (TomlError) -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertThrowsError(try Toml(withString: document), "Should refuse \(document.debugDescription)", file: file, line: line) { error in
+            guard let tomlError = error as? TomlError, isExpected(tomlError) else {
+                return XCTFail("Unexpected error for \(document.debugDescription): \(error)", file: file, line: line)
+            }
+        }
+    }
+
+    /// Asserts that the reader refuses the document with `TomlError.SyntaxError`.
+    private func assertSyntaxError(_ document: String, file: StaticString = #filePath, line: UInt = #line) {
+        assertRefused(document, isExpected: { if case .SyntaxError = $0 { return true } else { return false } }, file: file, line: line)
+    }
+
     // MARK: - Basic TOML Parsing Tests
 
     func testParseBasicToml() throws {
@@ -363,6 +377,446 @@ final class TomlParserTestCase: XCTestCase {
         let emptyArray: [String]? = toml.array("empty_array")
         XCTAssertNotNil(emptyArray, "Should parse empty array")
         XCTAssertEqual(emptyArray?.count, 0, "Empty array should have zero elements")
+
+        for array in ["[]", "[ ]", "[\t]", "[\n]", "[\r\n]", "[ # nothing here\n]", "[\r\n # nothing here\r\n]"] {
+            let followed = try Toml(withString: "a = \(array)\nb = 2\n[t]\nc = 3")
+            XCTAssertEqual(followed.array("a"), [String](), "Should parse \(array.debugDescription)")
+            XCTAssertEqual(followed.int("b"), 2, "Should parse the key after \(array.debugDescription)")
+            XCTAssertEqual(followed.int("t", "c"), 3, "Should parse the table after \(array.debugDescription)")
+            XCTAssertEqual(followed.keyNames.count, 3)
+        }
+
+        let numericTable = try Toml(withString: "a = []\n[1]\nb = 2")
+        XCTAssertEqual(numericTable.array("a"), [Int](), "The table header should not become the array")
+        XCTAssertEqual(numericTable.int("1", "b"), 2, "The key should belong to the table")
+        XCTAssertNil(numericTable.int("b"), "The key should not belong to the root")
+
+        let nested = try Toml(withString: "a = [[], [1], []]\nb = 2")
+        XCTAssertEqual(nested.array("a"), [[], [1], []])
+        XCTAssertEqual(nested.int("b"), 2)
+    }
+
+    func testParseArraysWithTrailingComma() throws {
+        let toml = try Toml(withString: """
+        numbers = [1, 2,]
+        texts = [
+            "x", # first
+            # between the entries
+            "y", # last
+
+            # before the bracket
+        ]
+        nested = [[1,], [2, 3,],]
+        tables = [
+            { code = "A", tags = ["p", "q",] },
+            { code = "B" },
+        ]
+        after = 4
+        [t]
+        inner = [true,]
+        """)
+
+        XCTAssertEqual(toml.array("numbers"), [1, 2])
+        XCTAssertEqual(toml.array("texts"), ["x", "y"])
+        XCTAssertEqual(toml.array("nested"), [[1], [2, 3]])
+        let tables: [Toml] = try XCTUnwrap(toml.array("tables"))
+        XCTAssertEqual(tables.map { $0.string("code") }, ["A", "B"])
+        XCTAssertEqual(tables.first?.array("tags"), ["p", "q"])
+        XCTAssertEqual(toml.int("after"), 4)
+        XCTAssertEqual(toml.array("t", "inner"), [true])
+
+        let table = try Toml(withString: "a = [1,]\n[t]\nb = 2")
+        XCTAssertEqual(table.array("a"), [1])
+        XCTAssertEqual(table.int("t", "b"), 2)
+
+        XCTAssertEqual(try Toml(withString: "a = [1,]").array("a"), [1], "Should parse at the end of the file")
+    }
+
+    func testParseArraysWithWindowsLineEndings() throws {
+        let toml = try Toml(withString: [
+            "texts = [",
+            "  \"x\", # first",
+            "  #",
+            "",
+            "  \"y\"",
+            "]",
+            "nested = [",
+            "  [",
+            "    1",
+            "  ],",
+            "  [ 2,",
+            "    3,",
+            "  ],",
+            "]",
+            "tables = [",
+            "  { code = \"A\" },",
+            "  { code = \"B\" }",
+            "]",
+            "after = 4",
+            "last = [",
+            "  5",
+            "]",
+            "[t]",
+            "inner = [",
+            "  6",
+            "]"
+        ].joined(separator: "\r\n"))
+
+        XCTAssertEqual(toml.array("texts"), ["x", "y"])
+        XCTAssertEqual(toml.array("nested"), [[1], [2, 3]])
+        let tables: [Toml] = try XCTUnwrap(toml.array("tables"))
+        XCTAssertEqual(tables.map { $0.string("code") }, ["A", "B"])
+        XCTAssertEqual(toml.int("after"), 4)
+        XCTAssertEqual(toml.array("last"), [5])
+        XCTAssertEqual(toml.array("t", "inner"), [6])
+    }
+
+    func testParseMultilineStringsWithWindowsLineEndings() throws {
+        let toml = try Toml(withString: [
+            "basic = \"\"\"",
+            "one",
+            "a \"quoted\" two\"\"\"",
+            "literal = '''",
+            "three",
+            "a 'quoted' four'''",
+            "continued = \"\"\"five \\",
+            "",
+            "    six\"\"\"",
+            "after = 7",
+            "[t]",
+            "inner = 8"
+        ].joined(separator: "\r\n"))
+
+        XCTAssertEqual(toml.string("basic"), "one\r\na \"quoted\" two")
+        XCTAssertEqual(toml.string("literal"), "three\r\na 'quoted' four")
+        XCTAssertEqual(toml.string("continued"), "five six")
+        XCTAssertEqual(toml.int("after"), 7)
+        XCTAssertEqual(toml.int("t", "inner"), 8)
+
+        for text in ["\"\"\"x\ry\"\"\"", "'''x\ry'''"] {
+            assertSyntaxError("a = \(text)\nb = 2")
+        }
+    }
+
+    func testParseCharactersAboveBasicMultilingualPlane() throws {
+        let emoji = "\u{1F680}"
+        // Seven code points joined to one visible character.
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"
+
+        let toml = try Toml(withString: """
+        basic = "to the moon \(emoji)"
+        literal = '\(emoji) launch'
+        multiline = \"""
+        \(emoji)
+        \(family)\"""
+        multilineLiteral = '''
+        \(family)
+        \(emoji)'''
+        "\(emoji) basic" = 1
+        '\(emoji) literal' = 2
+        after = 3
+        list = ["\(emoji)", '\(family)', "x"]
+        [t."\(emoji)"]
+        inner = 4
+        last = "\(emoji)\(emoji)\(family) end"
+        """)
+
+        XCTAssertEqual(toml.string("basic"), "to the moon \(emoji)")
+        XCTAssertEqual(toml.string("literal"), "\(emoji) launch")
+        XCTAssertEqual(toml.string("multiline"), "\(emoji)\n\(family)")
+        XCTAssertEqual(toml.string("multilineLiteral"), "\(family)\n\(emoji)")
+        XCTAssertEqual(toml.array("list"), [emoji, family, "x"])
+        XCTAssertEqual(toml.int("\(emoji) basic"), 1)
+        XCTAssertEqual(toml.int("\(emoji) literal"), 2)
+        XCTAssertEqual(toml.int("after"), 3)
+        XCTAssertEqual(toml.int("t", emoji, "inner"), 4)
+        XCTAssertEqual(toml.string("t", emoji, "last"), "\(emoji)\(emoji)\(family) end")
+        XCTAssertEqual(toml.keyNames.count, 10)
+    }
+
+    func testDescriptionQuotesKeyAboveBasicMultilingualPlane() throws {
+        let toml = try Toml(withString: "\"\\U0001F680\" = 1")
+
+        XCTAssertEqual(toml.description, "\"\u{1F680}\" = 1")
+        XCTAssertEqual(try Toml(withString: toml.description).int("\u{1F680}"), 1, "The output should parse again")
+    }
+
+    /// Compares code points, because `String` equality ignores a difference in composition.
+    func testParseCombiningMarks() throws {
+        let accent = "\u{0301}"
+        let decomposed = String(repeating: "e\(accent)", count: 5)
+
+        let toml = try Toml(withString: """
+        basic = "\(accent)x"
+        literal = '\(accent)x'
+        multiline = \"""\(accent)x\"""
+        list = ["\(accent)x", "y"]
+        "\(accent)k" = 1
+        last = "\(decomposed)"
+        """)
+
+        let marked = Array("\(accent)x".unicodeScalars)
+        XCTAssertEqual(toml.string("basic").map { Array($0.unicodeScalars) }, marked)
+        XCTAssertEqual(toml.string("literal").map { Array($0.unicodeScalars) }, marked)
+        XCTAssertEqual(toml.string("multiline").map { Array($0.unicodeScalars) }, marked)
+        let list: [String] = try XCTUnwrap(toml.array("list"))
+        XCTAssertEqual(list.map { Array($0.unicodeScalars) }, [marked, ["y"]])
+        XCTAssertEqual(toml.int("\(accent)k"), 1)
+        XCTAssertEqual(toml.string("last").map { Array($0.unicodeScalars) }, Array(decomposed.unicodeScalars))
+    }
+
+    func testMalformedArraysThrow() {
+        let malformedArrays = [
+            "[,]", "[,\"x\"]", "[\"x\",,\"y\"]", "[\"x\",,]", "[\"x\" \"y\"]", "[[1] [2]]", "[[,]]", "[1,\r2]",
+            "[", "[1", "[1,", "[[1]", "[\"x\", # open", "[{ x = 1 }"
+        ]
+
+        for array in malformedArrays {
+            for document in ["a = \(array)", "a = \(array)\n", "a = \(array)\nb = 2", "a = \(array)\r\n[t]\r\nb = 2"] {
+                assertSyntaxError(document)
+            }
+        }
+    }
+
+    func testLineBreaksInSingleLineStrings() throws {
+        let escaped = try Toml(withString: "a = \"x\\r\\ny\"\r\nb = 2")
+        XCTAssertEqual(escaped.string("a"), "x\r\ny", "Should keep the escaped line break")
+        XCTAssertEqual(escaped.int("b"), 2)
+
+        for lineBreak in ["\n", "\r\n"] {
+            for text in ["\"x\(lineBreak)y\"", "'x\(lineBreak)y'", "[\"x\(lineBreak)y\"]"] {
+                for document in ["a = \(text)", "a = \(text)\nb = 2"] {
+                    assertSyntaxError(document)
+                }
+            }
+        }
+    }
+
+    func testParseNestedInlineTables() throws {
+        let toml = try Toml(withString: """
+        a = {b = {c = 1}, d = 2}
+        e = {f = {g = {h = "x"}}}
+        i = [{j = {k = 1}, l = 2}, {m = [{n = {o = 3}}]}]
+        after = 4
+        [t]
+        p = {q = {r = 5}}
+        s = 6
+        [[CURRENCIES]]
+        u = {v = {w = 7}, x = 8}
+        y = 9
+        [[CURRENCIES]]
+        y = 10
+        """)
+
+        XCTAssertEqual(toml.int("a", "b", "c"), 1)
+        XCTAssertEqual(toml.int("a", "d"), 2)
+        XCTAssertEqual(toml.string("e", "f", "g", "h"), "x")
+        let list: [Toml] = try XCTUnwrap(toml.array("i"))
+        XCTAssertEqual(list.count, 2)
+        XCTAssertEqual(list.first?.int("j", "k"), 1)
+        XCTAssertEqual(list.first?.int("l"), 2)
+        let inner: [Toml] = try XCTUnwrap(list.last?.array("m"))
+        XCTAssertEqual(inner.map { $0.int("n", "o") }, [3])
+        XCTAssertEqual(toml.int("after"), 4)
+        XCTAssertEqual(toml.int("t", "p", "q", "r"), 5)
+        XCTAssertEqual(toml.int("t", "s"), 6)
+        let currencies: [Toml] = try XCTUnwrap(toml.array("CURRENCIES"))
+        XCTAssertEqual(currencies.first?.int("u", "v", "w"), 7)
+        XCTAssertEqual(currencies.first?.int("u", "x"), 8)
+        XCTAssertEqual(currencies.map { $0.int("y") }, [9, 10])
+        XCTAssertEqual(toml.keyNames.count, 8)
+    }
+
+    func testIntegerRange() throws {
+        let toml = try Toml(withString: "max = 9223372036854775807\nmin = -9223372036854775808")
+        XCTAssertEqual(toml.int("max"), Int.max)
+        XCTAssertEqual(toml.int("min"), Int.min)
+
+        assertSyntaxError("a = 9223372036854775808")
+        assertSyntaxError("a = -9223372036854775809")
+    }
+
+    func testTableArrayAfterOtherValueThrows() {
+        for value in ["a = 1", "a = []", "a = [1]", "a = {b = 1}", "[a]", "[a.b]"] {
+            assertRefused("\(value)\n[[a]]", isExpected: { if case .DuplicateKey = $0 { return true } else { return false } })
+        }
+    }
+
+    func testMalformedUnicodeEscapesThrow() throws {
+        for escape in ["\\u-001", "\\u+001", "\\u 001", "\\u0x12", "\\u12G4", "\\U-0000001"] {
+            assertRefused("a = \"\(escape)\"", isExpected: { if case .InvalidEscapeSequence = $0 { return true } else { return false } })
+        }
+
+        let accented = try Toml(withString: "a = \"\\u0065\u{0301}\"")
+        XCTAssertEqual(accented.string("a").map { Array($0.unicodeScalars) }, ["e", "\u{0301}"], "Should keep the mark after the escape")
+    }
+
+    func testParseKeysWithLineSeparators() throws {
+        let toml = try Toml(withString: "\"a\u{2028}b\" = 1\n'c\u{2028}d' = 2\n\"\u{2029}\" = 3\n'\u{0085}' = 4")
+
+        XCTAssertEqual(toml.int("a\u{2028}b"), 1)
+        XCTAssertEqual(toml.int("c\u{2028}d"), 2)
+        XCTAssertEqual(toml.int("\u{2029}"), 3)
+        XCTAssertEqual(toml.int("\u{0085}"), 4)
+    }
+
+    func testMalformedTableHeadersThrow() {
+        for header in ["[]", "[", "[[]]", "[\"\"]", "[.]", "[b]]"] {
+            assertSyntaxError("[[a]]\n\(header)")
+            assertSyntaxError(header)
+        }
+        assertSyntaxError("[a]]\nb = 1\n[c]\nd = 2")
+
+        for name in [".a", "a..b", "a."] {
+            assertSyntaxError("[\(name)]\nc = 1")
+            assertSyntaxError("[[\(name)]]\nc = 1")
+        }
+        let deeperByEmptyParts = (0..<70).map { "[[" + String(repeating: ".", count: 2 * $0) + "a.a]]" }
+        assertSyntaxError("[[a]]\n" + deeperByEmptyParts.joined(separator: "\n"))
+    }
+
+    func testNestingLimit() throws {
+        let limit = 64
+
+        func arrays(_ depth: Int) -> String {
+            return "a = " + String(repeating: "[", count: depth) + String(repeating: "]", count: depth)
+        }
+        var array: [Any] = try XCTUnwrap(try Toml(withString: arrays(limit)).array("a"))
+        for _ in 1..<limit {
+            array = try XCTUnwrap(array.first as? [Any])
+        }
+        XCTAssertTrue(array.isEmpty)
+        assertSyntaxError(arrays(limit + 1))
+
+        func inlineTables(_ depth: Int) -> String {
+            return "a = " + String(repeating: "{a = ", count: depth) + "1" + String(repeating: "}", count: depth)
+        }
+        XCTAssertEqual(try Toml(withString: inlineTables(limit)).int(Array(repeating: "a", count: limit + 1)), 1)
+        assertSyntaxError(inlineTables(limit + 1))
+
+        let mixed = "a = " + String(repeating: "[{a = ", count: limit / 2) + "1" + String(repeating: "}]", count: limit / 2)
+        XCTAssertNoThrow(try Toml(withString: mixed))
+        assertSyntaxError(mixed.replacingOccurrences(of: "1", with: "[]"))
+        XCTAssertNoThrow(try Toml(withString: "a = [" + String(repeating: "[],{},", count: limit) + "]"), "Closed values should not count")
+
+        func name(_ parts: Int) -> String {
+            return Array(repeating: "a", count: parts).joined(separator: ".")
+        }
+        let table = try Toml(withString: "[\(name(limit))]\nb = \"x\"\n[c]\nd = \(Array(repeating: "y", count: limit + 1))")
+        XCTAssertEqual(table.string(Array(repeating: "a", count: limit) + ["b"]), "x")
+        XCTAssertEqual(table.array("c", "d"), Array(repeating: "y", count: limit + 1))
+        let tableArray = try Toml(withString: "[[\(name(limit))]]\nb = \"x\"")
+        let tableArrayEntries: [Toml] = try XCTUnwrap(tableArray.array(Array(repeating: "a", count: limit)))
+        XCTAssertEqual(tableArrayEntries.map { $0.string("b") }, ["x"])
+        assertSyntaxError("[\(name(limit + 1))]")
+        assertSyntaxError("[[\(name(limit + 1))]]")
+
+        func quotedName(_ parts: Int) -> String {
+            return Array(repeating: "\"a b\"", count: parts).joined(separator: ".")
+        }
+        let quotedTable = try Toml(withString: "[\(quotedName(limit))]\nb = 1")
+        XCTAssertEqual(quotedTable.int(Array(repeating: "a b", count: limit) + ["b"]), 1)
+        assertSyntaxError("[\(quotedName(limit + 1))]")
+
+        func tableArrays(_ depth: Int) -> String {
+            return (1...depth).map { "[[\(name($0))]]" }.joined(separator: "\n") + "\nb = 1"
+        }
+        var toml = try Toml(withString: tableArrays(limit))
+        for _ in 1...limit {
+            let entries: [Toml] = try XCTUnwrap(toml.array("a"))
+            toml = try XCTUnwrap(entries.first)
+        }
+        XCTAssertEqual(toml.int("b"), 1)
+        assertSyntaxError(tableArrays(limit + 1))
+    }
+
+    func testParseInConcurrentTasks() async throws {
+        let document = "a = {b = {c = 1}}\nlist = [\"x\",]\n'k' = 1979-05-27T07:32:00Z\n[[t]]\ntext = \"\"\"y\"\"\""
+
+        try await withThrowingTaskGroup(of: (Int?, [String]?, String?).self) { group in
+            for _ in 0..<50 {
+                group.addTask {
+                    let toml = try Toml(withString: document)
+                    let entries: [Toml]? = toml.array("t")
+                    return (toml.int("a", "b", "c"), toml.array("list"), entries?.first?.string("text"))
+                }
+            }
+            for try await (number, list, text) in group {
+                XCTAssertEqual(number, 1)
+                XCTAssertEqual(list, ["x"])
+                XCTAssertEqual(text, "y")
+            }
+        }
+    }
+
+    func testStellarTomlWithNestedInlineTable() throws {
+        let stellarToml = try StellarToml(fromString: """
+        [DOCUMENTATION]
+        ORG_NAME = "Org"
+        [[CURRENCIES]]
+        code = "A"
+        extra = {links = {web = "x"}, rank = 1}
+        display_decimals = 2
+        [[CURRENCIES]]
+        code = "B"
+        """)
+
+        XCTAssertEqual(stellarToml.issuerDocumentation.orgName, "Org")
+        XCTAssertEqual(stellarToml.currenciesDocumentation.map(\.code), ["A", "B"])
+        XCTAssertEqual(stellarToml.currenciesDocumentation.first?.displayDecimals, 2)
+    }
+
+    func testStellarTomlRefusesInvalidDocuments() {
+        let documents = [
+            "a = 9223372036854775808", "a = 1\n[[a]]", "a = " + String(repeating: "[", count: 65) + String(repeating: "]", count: 65),
+            "a = \"\\u-001\"", "[[a]]\n[]", "[" + String(repeating: "a.", count: 64) + "a]"
+        ]
+
+        for document in documents {
+            XCTAssertThrowsError(try StellarToml(fromString: document + "\n[DOCUMENTATION]"), "Should refuse \(document)") { error in
+                guard case TomlFileError.invalidToml = error else {
+                    return XCTFail("Expected invalidToml for \(document), got \(error)")
+                }
+            }
+        }
+    }
+
+    func testStellarTomlWithEveryArrayAndTextForm() throws {
+        let stellarToml = try StellarToml(fromString: [
+            "ACCOUNTS = [",
+            "  \"GD5DJQDDBKGAYNEAXU562HYGOOSYAEOO6AS53PZXBOZGCP5M2OPGMZV3\", # distribution",
+            "  \"GAENZLGHJGJRCMX5VCHOLHQXU3EMCU5XWDNU4BGGJFNLI2EL354IVBK7\",",
+            "]",
+            "PRINCIPALS = [ ]",
+            "SIGNING_KEY = \"GBBHQ7H4V6RRORKYLHTCAWP6MOHNORRFJSDPXDFYDGJB2LPZUFPXUEW3\"",
+            "[DOCUMENTATION]",
+            "ORG_NAME = \"Moon \u{1F680} Org\"",
+            "ORG_URL = \"https://example.com\"",
+            "[[CURRENCIES]]",
+            "code = \"MOON\"",
+            "desc = \"To the moon \u{1F680}\"",
+            "collateral_addresses = [",
+            "  \"first\",",
+            "  \"second\"",
+            "]",
+            "display_decimals = 2",
+            "[[CURRENCIES]]",
+            "code = \"SUN\""
+        ].joined(separator: "\r\n"))
+
+        XCTAssertEqual(stellarToml.accountInformation.accounts, [
+            "GD5DJQDDBKGAYNEAXU562HYGOOSYAEOO6AS53PZXBOZGCP5M2OPGMZV3",
+            "GAENZLGHJGJRCMX5VCHOLHQXU3EMCU5XWDNU4BGGJFNLI2EL354IVBK7"
+        ])
+        XCTAssertTrue(stellarToml.pointsOfContact.isEmpty)
+        XCTAssertEqual(stellarToml.accountInformation.signingKey, "GBBHQ7H4V6RRORKYLHTCAWP6MOHNORRFJSDPXDFYDGJB2LPZUFPXUEW3")
+        XCTAssertEqual(stellarToml.issuerDocumentation.orgName, "Moon \u{1F680} Org")
+        XCTAssertEqual(stellarToml.issuerDocumentation.orgURL, "https://example.com")
+        XCTAssertEqual(stellarToml.currenciesDocumentation.map(\.code), ["MOON", "SUN"])
+        let currency = try XCTUnwrap(stellarToml.currenciesDocumentation.first)
+        XCTAssertEqual(currency.desc, "To the moon \u{1F680}")
+        XCTAssertEqual(currency.collateralAddresses, ["first", "second"])
+        XCTAssertEqual(currency.displayDecimals, 2)
     }
 
     func testParseMixedArrayThrows() {

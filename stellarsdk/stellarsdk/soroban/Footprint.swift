@@ -26,8 +26,8 @@ import Foundation
 ///
 /// Example:
 /// ```swift
-/// // Parse footprint from simulation response
-/// let footprint = try Footprint(fromBase64: simulationResponse.footprint)
+/// // Get footprint from simulation response
+/// guard let footprint = simulationResponse.footprint else { return }
 ///
 /// // Extract contract code ledger key
 /// if let codeKey = footprint.contractCodeLedgerKey {

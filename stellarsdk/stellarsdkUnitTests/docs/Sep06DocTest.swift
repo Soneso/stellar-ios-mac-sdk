@@ -86,7 +86,8 @@ class Sep06DocTest: XCTestCase {
         }
         XCTAssertEqual(polledStatuses, [.pendingUserTransferStart, .completed])
 
-        XCTAssertEqual(try challengeMock.singleRequest().queryFields(), ["account": userKeyPair.accountId])
+        XCTAssertEqual(try challengeMock.singleRequest().queryFields(),
+                       ["account": userKeyPair.accountId, "home_domain": host])
         let tokenRequest = try tokenMock.singleRequest().jsonFields()
         XCTAssertEqual(tokenRequest.allKeys as? [String], ["transaction"])
         _ = try decodeTransaction(try XCTUnwrap(tokenRequest["transaction"] as? String),
@@ -463,7 +464,7 @@ class Sep06DocTest: XCTestCase {
         let anchorError = try await depositError(statusCode: 400, body: #"{"error": "Unsupported asset"}"#)
         guard case .anchorError(message: "Unsupported asset") = anchorError else { return XCTFail("\(anchorError)") }
 
-        let unreadable = try await depositError(statusCode: 200, body: "{}")
+        let unreadable = try await depositError(statusCode: 200, body: "no JSON")
         guard case .parsingResponseFailed = unreadable else { return XCTFail("\(unreadable)") }
 
         let serverError = try await depositError(statusCode: 500, body: "")

@@ -19,12 +19,16 @@ class Sep24TransactionsResponseMock: ResponsesMock {
     
     override func requestMock() -> RequestMock {
         let handler: MockHandler = { [weak self] mock, request in
+            guard let self = self else { return "" }
             if let key = mock.variables["asset_code"] {
                 if "USD" == key {
-                    return self!.empty
+                    return self.empty
+                }
+                if "FEE_MALFORMED" == key {
+                    return self.malformedFeeDetails
                 }
             }
-            return self!.success
+            return self.success
         }
         
         return RequestMock(host: address,
@@ -32,6 +36,50 @@ class Sep24TransactionsResponseMock: ResponsesMock {
                            httpMethod: "GET",
                            mockHandler: handler)
     }
+
+    private let malformedFeeDetails = """
+    {
+      "transactions": [
+        {
+          "id": "tx-malformed-fee",
+          "kind": "deposit",
+          "status": "completed",
+          "amount_in": "100.00",
+          "amount_out": "98.00",
+          "started_at": "2025-01-14T14:22:06Z",
+          "fee_details": {
+            "total": "2.00",
+            "asset": "iso4217:USD",
+            "breakdown": [
+              {
+                "description": "Entry without name",
+                "amount": "2.00"
+              }
+            ]
+          }
+        },
+        {
+          "id": "tx-valid-fee",
+          "kind": "withdrawal",
+          "status": "completed",
+          "amount_in": "50.00",
+          "amount_out": "48.50",
+          "started_at": "2025-01-14T15:00:00Z",
+          "fee_details": {
+            "total": "1.50",
+            "asset": "iso4217:EUR",
+            "breakdown": [
+              {
+                "name": "Wire fee",
+                "description": "International wire",
+                "amount": "1.50"
+              }
+            ]
+          }
+        }
+      ]
+    }
+    """
     
 
     let success = """

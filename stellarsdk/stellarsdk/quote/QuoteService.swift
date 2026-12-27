@@ -61,24 +61,24 @@ public enum Sep38QuoteResponseEnum: Sendable {
 /// )
 ///
 /// // Request firm quote
-/// let quoteRequest = Sep38PostQuoteRequest(
+/// var quoteRequest = Sep38PostQuoteRequest(
 ///     context: "sep6",
 ///     sellAsset: "iso4217:USD",
-///     buyAsset: "stellar:USDC:G...",
-///     sellAmount: "100"
+///     buyAsset: "stellar:USDC:G..."
 /// )
+/// quoteRequest.sellAmount = "100"
 /// let quoteResult = await service.postQuote(request: quoteRequest, jwt: jwtToken)
 ///
 /// // Use quote in SEP-6 deposit-exchange
 /// if case .success(let quote) = quoteResult {
-///     let depositRequest = DepositExchangeRequest(
-///         destinationAsset: quote.buyAsset,
+///     var depositRequest = DepositExchangeRequest(
+///         destinationAsset: "USDC",
 ///         sourceAsset: quote.sellAsset,
 ///         amount: quote.sellAmount,
-///         quoteId: quote.id,
 ///         account: accountId,
 ///         jwt: jwtToken
 ///     )
+///     depositRequest.quoteId = quote.id
 ///     // Submit to TransferServerService
 /// }
 /// ```
@@ -293,26 +293,13 @@ public final class QuoteService: @unchecked Sendable {
     private func errorFor(horizonError:HorizonRequestError) -> QuoteServiceError {
         switch horizonError {
         case .badRequest(let message, _):
-            return .badRequest(message: extractErrorMessage(message: message))
+            return .badRequest(message: SepErrorMessage.text(ofBody: message))
         case .forbidden(let message, _):
-            return .permissionDenied(message: extractErrorMessage(message: message))
+            return .permissionDenied(message: SepErrorMessage.text(ofBody: message))
         case .notFound(let message, _):
-            return .notFound(message: extractErrorMessage(message: message))
+            return .notFound(message: SepErrorMessage.text(ofBody: message))
         default:
             return .horizonError(error: horizonError)
         }
-    }
-    
-    private func extractErrorMessage(message:String) -> String {
-        if let data = message.data(using: .utf8) {
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any], let error = json["error"] as? String {
-                    return error
-                }
-            } catch {
-                return message
-            }
-        }
-        return message
     }
 }

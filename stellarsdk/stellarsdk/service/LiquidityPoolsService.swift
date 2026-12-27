@@ -34,8 +34,8 @@ public enum LiquidityPoolTradesResponseEnum: Sendable {
 /// let sdk = StellarSDK()
 ///
 /// // Get liquidity pool details
-/// let response = await sdk.liquidityPools.getLiquidityPoolDetails(
-///     liquidityPoolId: "L..."
+/// let response = await sdk.liquidityPools.getLiquidityPool(
+///     poolId: "L..."
 /// )
 /// switch response {
 /// case .success(let pool):
@@ -73,11 +73,7 @@ public class LiquidityPoolsService: @unchecked Sendable {
         if let refusal = ServiceHelper.secretSeedRefusal(["poolId": poolId]) {
             return .failure(error: refusal)
         }
-        var lidHex = poolId
-        if poolId.hasPrefix("L"), let idHex = try? poolId.decodeLiquidityPoolIdToHex() {
-            lidHex = idHex
-        }
-        let requestPath = "/liquidity_pools/" + lidHex.urlPathEncoded
+        let requestPath = "/liquidity_pools/" + hexPoolId(from: poolId).urlPathEncoded
         let result = await serviceHelper.GETRequestWithPath(path: requestPath)
         switch result {
         case .success(let data):
@@ -156,7 +152,7 @@ public class LiquidityPoolsService: @unchecked Sendable {
         if let refusal = ServiceHelper.secretSeedRefusal(["poolId": poolId]) {
             return .failure(error: refusal)
         }
-        var requestPath = "/liquidity_pools/" + poolId.urlPathEncoded + "/trades"
+        var requestPath = "/liquidity_pools/" + hexPoolId(from: poolId).urlPathEncoded + "/trades"
 
         var params = Dictionary<String,String>()
         params["cursor"] = cursor
@@ -168,7 +164,17 @@ public class LiquidityPoolsService: @unchecked Sendable {
             requestPath += "?\(pathParams)"
         }
 
-        let result = await serviceHelper.GETRequestWithPath(path: requestPath)
+        return await getLiquidityPoolTradesFromUrl(url: serviceHelper.requestUrlWithPath(path: requestPath))
+    }
+
+    /// Retrieves trades of a liquidity pool from a specific Horizon URL.
+    ///
+    /// Used for pagination. Pass URLs from LiquidityPoolTradesResponse links (e.g., next, prev).
+    ///
+    /// - Parameter url: The complete URL to fetch trades from
+    /// - Returns: LiquidityPoolTradesResponseEnum with trade history or error
+    func getLiquidityPoolTradesFromUrl(url: String) async -> LiquidityPoolTradesResponseEnum {
+        let result = await serviceHelper.GETRequestFromUrl(url: url)
         switch result {
         case .success(let data):
             do {
@@ -205,8 +211,8 @@ public class LiquidityPoolsService: @unchecked Sendable {
     ///     }
     /// }
     ///
-    /// // Close when done
-    /// tradesStream.closeStream()
+    /// // Keep tradesStream in a property: events arrive only as long as your app holds it.
+    /// // Call tradesStream.closeStream() when your app no longer needs the updates.
     /// ```
     ///
     /// - Parameter poolId: The liquidity pool ID (L-address or hex format)
@@ -215,11 +221,7 @@ public class LiquidityPoolsService: @unchecked Sendable {
         if let refusal = ServiceHelper.secretSeedRefusal(["poolId": poolId]) {
             return LiquidityPoolTradesStreamItem(failure: refusal)
         }
-        var lidHex = poolId
-        if poolId.hasPrefix("L"), let idHex = try? poolId.decodeLiquidityPoolIdToHex() {
-            lidHex = idHex
-        }
-        let requestPath = "/liquidity_pools/" + lidHex.urlPathEncoded + "/trades"
+        let requestPath = "/liquidity_pools/" + hexPoolId(from: poolId).urlPathEncoded + "/trades"
         let streamUrl = serviceHelper.requestUrlWithPath(path: requestPath)
         return LiquidityPoolTradesStreamItem(requestUrl: streamUrl)
     }
@@ -244,5 +246,13 @@ public class LiquidityPoolsService: @unchecked Sendable {
         case .failure(let error):
             return .failure(error:error)
         }
+    }
+
+    /// Returns the hex ID of a pool given by its L-address, and any other value unchanged.
+    private func hexPoolId(from poolId: String) -> String {
+        if poolId.hasPrefix("L"), let idHex = try? poolId.decodeLiquidityPoolIdToHex() {
+            return idHex
+        }
+        return poolId
     }
 }

@@ -33,8 +33,8 @@ public enum PaymentsChange: Sendable {
 /// // Get payment history for an account
 /// let response = await sdk.payments.getPayments(
 ///     forAccount: "GACCOUNT...",
-///     limit: 50,
-///     order: .descending
+///     order: .descending,
+///     limit: 50
 /// )
 /// switch response {
 /// case .success(let page):

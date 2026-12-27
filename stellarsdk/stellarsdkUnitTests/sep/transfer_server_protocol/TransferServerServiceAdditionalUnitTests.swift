@@ -369,6 +369,42 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         ServerMock.remove(mock: mock)
     }
 
+    func testDepositWithoutHow() async {
+        await assertDepositWithoutHow(path: "/deposit") {
+            await transferServerService.deposit(request: DepositRequest(assetCode: "USD", account: "GTEST"))
+        }
+    }
+
+    /// Answers `GET <path>` with a deposit that has an `id` and `instructions` but no `how`, and
+    /// checks that `send` returns both and an empty `how`.
+    private func assertDepositWithoutHow(path: String, file: StaticString = #filePath, line: UInt = #line,
+                                         send: () async -> DepositResponseEnum) async {
+        let mock = RequestMock(host: testHost, path: path, httpMethod: "GET") { _, _ in
+            """
+            {
+                "id": "test-deposit-id",
+                "instructions": {
+                    "organization.bank_number": {"value": "121122676", "description": "US bank routing number"}
+                }
+            }
+            """
+        }
+        ServerMock.add(mock: mock)
+
+        switch await send() {
+        case .success(let response):
+            XCTAssertEqual(response.how, "", file: file, line: line)
+            XCTAssertEqual(response.id, "test-deposit-id", file: file, line: line)
+            XCTAssertEqual(response.instructions?.count, 1, file: file, line: line)
+            XCTAssertEqual(response.instructions?["organization.bank_number"]?.value, "121122676", file: file, line: line)
+            XCTAssertEqual(response.instructions?["organization.bank_number"]?.description, "US bank routing number", file: file, line: line)
+        case .failure(let error):
+            XCTFail("Expected success, got error: \(error)", file: file, line: line)
+        }
+
+        ServerMock.remove(mock: mock)
+    }
+
     // MARK: - depositExchange Tests (Additional Coverage)
 
     func testDepositExchangeWithAllOptionalParameters() async {
@@ -513,6 +549,17 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         }
 
         ServerMock.remove(mock: mock)
+    }
+
+    func testDepositExchangeWithoutHow() async {
+        await assertDepositWithoutHow(path: "/deposit-exchange") {
+            await transferServerService.depositExchange(request: DepositExchangeRequest(
+                destinationAsset: "stellar:USDC:GTEST",
+                sourceAsset: "iso4217:USD",
+                amount: "100",
+                account: "GTEST"
+            ))
+        }
     }
 
     // MARK: - withdraw Tests (Additional Coverage)
@@ -821,6 +868,209 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         ServerMock.remove(mock: mock)
     }
 
+    // MARK: - funding_method Tests
+
+    func testDepositWithoutFundingMethodSendsExactQuery() async {
+        let query = await depositQuery(depositRequest())
+
+        XCTAssertEqual(query, "asset_code=USDC&account=GTEST&memo_type=text&memo=a%20b&email_address=user@example.com&type=SWIFT&wallet_name=Wallet&wallet_url=https://wallet.example.com&lang=en&on_change_callback=https://callback.example.com&amount=100.5&country_code=USA&claimable_balance_supported=true&customer_id=c1&location_id=l1&custom_field=x%26y")
+    }
+
+    func testDepositExchangeWithoutFundingMethodSendsExactQuery() async {
+        let query = await depositExchangeQuery(depositExchangeRequest())
+
+        XCTAssertEqual(query, "destination_asset=stellar:USDC:GTEST&source_asset=iso4217:USD&amount=100&account=GTEST&quote_id=q1&memo_type=text&memo=a%20b&email_address=user@example.com&type=SWIFT&wallet_name=Wallet&wallet_url=https://wallet.example.com&lang=en&on_change_callback=https://callback.example.com&country_code=USA&claimable_balance_supported=true&customer_id=c1&location_id=l1&custom_field=x%26y")
+    }
+
+    func testWithdrawWithoutFundingMethodSendsExactQuery() async {
+        let query = await withdrawQuery(withdrawRequest())
+
+        XCTAssertEqual(query, "type=bank_account&asset_code=USDC&dest=123&dest_extra=456&account=GTEST&memo=7&memo_type=id&wallet_name=Wallet&wallet_url=https://wallet.example.com&lang=en&on_change_callback=https://callback.example.com&amount=100.5&country_code=USA&refund_memo=a%20b&refund_memo_type=text&customer_id=c1&location_id=l1&custom_field=x%26y")
+    }
+
+    func testWithdrawExchangeWithoutFundingMethodSendsExactQuery() async {
+        let query = await withdrawExchangeQuery(withdrawExchangeRequest())
+
+        XCTAssertEqual(query, "type=bank_account&source_asset=stellar:USDC:GTEST&destination_asset=iso4217:USD&amount=100&quote_id=q1&dest=123&dest_extra=456&account=GTEST&memo=7&memo_type=id&wallet_name=Wallet&wallet_url=https://wallet.example.com&lang=en&on_change_callback=https://callback.example.com&country_code=USA&refund_memo=a%20b&refund_memo_type=text&customer_id=c1&location_id=l1&custom_field=x%26y")
+    }
+
+    func testDepositSendsFundingMethodBesideType() async {
+        var request = depositRequest()
+        request.fundingMethod = "A&B=1"
+
+        let query = await depositQuery(request)
+
+        XCTAssertEqual(values(of: "funding_method", in: query), ["A&B=1"])
+        XCTAssertEqual(values(of: "type", in: query), ["SWIFT"])
+    }
+
+    func testDepositExchangeSendsFundingMethodBesideType() async {
+        var request = depositExchangeRequest()
+        request.fundingMethod = "SEPA"
+
+        let query = await depositExchangeQuery(request)
+
+        XCTAssertEqual(values(of: "funding_method", in: query), ["SEPA"])
+        XCTAssertEqual(values(of: "type", in: query), ["SWIFT"])
+    }
+
+    func testWithdrawSendsFundingMethodBesideType() async {
+        var request = withdrawRequest()
+        request.fundingMethod = "SEPA"
+
+        let query = await withdrawQuery(request)
+
+        XCTAssertEqual(values(of: "funding_method", in: query), ["SEPA"])
+        XCTAssertEqual(values(of: "type", in: query), ["bank_account"])
+    }
+
+    func testWithdrawExchangeSendsFundingMethodBesideType() async {
+        var request = withdrawExchangeRequest()
+        request.fundingMethod = "SEPA"
+
+        let query = await withdrawExchangeQuery(request)
+
+        XCTAssertEqual(values(of: "funding_method", in: query), ["SEPA"])
+        XCTAssertEqual(values(of: "type", in: query), ["bank_account"])
+    }
+
+    func testFundingMethodWithoutTypeSendsNoType() async {
+        var deposit = depositRequest()
+        deposit.type = nil
+        deposit.fundingMethod = "SEPA"
+        var depositExchange = depositExchangeRequest()
+        depositExchange.type = nil
+        depositExchange.fundingMethod = "SEPA"
+
+        for query in [await depositQuery(deposit), await depositExchangeQuery(depositExchange)] {
+            XCTAssertEqual(values(of: "funding_method", in: query), ["SEPA"])
+            XCTAssertEqual(values(of: "type", in: query), [])
+        }
+    }
+
+    /// The decoded values of every query item called `name`, so that a duplicate shows.
+    private func values(of name: String, in query: String?) -> [String?] {
+        var components = URLComponents()
+        components.percentEncodedQuery = query
+        return (components.queryItems ?? []).filter { $0.name == name }.map(\.value)
+    }
+
+    /// A deposit request with every parameter set except `fundingMethod`. It has a single extra
+    /// field, because the order of several is not defined.
+    private func depositRequest() -> DepositRequest {
+        var request = DepositRequest(assetCode: "USDC", account: "GTEST")
+        request.memoType = "text"
+        request.memo = "a b"
+        request.emailAddress = "user@example.com"
+        request.type = "SWIFT"
+        request.walletName = "Wallet"
+        request.walletUrl = "https://wallet.example.com"
+        request.lang = "en"
+        request.onChangeCallback = "https://callback.example.com"
+        request.amount = "100.5"
+        request.countryCode = "USA"
+        request.claimableBalanceSupported = "true"
+        request.customerId = "c1"
+        request.locationId = "l1"
+        request.extraFields = ["custom_field": "x&y"]
+        return request
+    }
+
+    /// The exchange counterpart of `depositRequest()`.
+    private func depositExchangeRequest() -> DepositExchangeRequest {
+        var request = DepositExchangeRequest(destinationAsset: "stellar:USDC:GTEST", sourceAsset: "iso4217:USD", amount: "100", account: "GTEST")
+        request.quoteId = "q1"
+        request.memoType = "text"
+        request.memo = "a b"
+        request.emailAddress = "user@example.com"
+        request.type = "SWIFT"
+        request.walletName = "Wallet"
+        request.walletUrl = "https://wallet.example.com"
+        request.lang = "en"
+        request.onChangeCallback = "https://callback.example.com"
+        request.countryCode = "USA"
+        request.claimableBalanceSupported = "true"
+        request.customerId = "c1"
+        request.locationId = "l1"
+        request.extraFields = ["custom_field": "x&y"]
+        return request
+    }
+
+    /// A withdraw request with every parameter set except `fundingMethod`. It has a single extra
+    /// field, because the order of several is not defined.
+    private func withdrawRequest() -> WithdrawRequest {
+        var request = WithdrawRequest(type: "bank_account", assetCode: "USDC")
+        request.dest = "123"
+        request.destExtra = "456"
+        request.account = "GTEST"
+        request.memo = "7"
+        request.memoType = "id"
+        request.walletName = "Wallet"
+        request.walletUrl = "https://wallet.example.com"
+        request.lang = "en"
+        request.onChangeCallback = "https://callback.example.com"
+        request.amount = "100.5"
+        request.countryCode = "USA"
+        request.refundMemo = "a b"
+        request.refundMemoType = "text"
+        request.customerId = "c1"
+        request.locationId = "l1"
+        request.extraFields = ["custom_field": "x&y"]
+        return request
+    }
+
+    /// The exchange counterpart of `withdrawRequest()`.
+    private func withdrawExchangeRequest() -> WithdrawExchangeRequest {
+        var request = WithdrawExchangeRequest(sourceAsset: "stellar:USDC:GTEST", destinationAsset: "iso4217:USD", amount: "100", type: "bank_account")
+        request.quoteId = "q1"
+        request.dest = "123"
+        request.destExtra = "456"
+        request.account = "GTEST"
+        request.memo = "7"
+        request.memoType = "id"
+        request.walletName = "Wallet"
+        request.walletUrl = "https://wallet.example.com"
+        request.lang = "en"
+        request.onChangeCallback = "https://callback.example.com"
+        request.countryCode = "USA"
+        request.refundMemo = "a b"
+        request.refundMemoType = "text"
+        request.customerId = "c1"
+        request.locationId = "l1"
+        request.extraFields = ["custom_field": "x&y"]
+        return request
+    }
+
+    private func depositQuery(_ request: DepositRequest) async -> String? {
+        await sentQuery(path: "/deposit") { _ = await transferServerService.deposit(request: request) }
+    }
+
+    private func depositExchangeQuery(_ request: DepositExchangeRequest) async -> String? {
+        await sentQuery(path: "/deposit-exchange") { _ = await transferServerService.depositExchange(request: request) }
+    }
+
+    private func withdrawQuery(_ request: WithdrawRequest) async -> String? {
+        await sentQuery(path: "/withdraw") { _ = await transferServerService.withdraw(request: request) }
+    }
+
+    private func withdrawExchangeQuery(_ request: WithdrawExchangeRequest) async -> String? {
+        await sentQuery(path: "/withdraw-exchange") { _ = await transferServerService.withdrawExchange(request: request) }
+    }
+
+    /// Returns the percent-encoded query of the `GET` request that `send` makes to `path`, nil when
+    /// none arrives.
+    private func sentQuery(path: String, send: () async -> Void) async -> String? {
+        var query: String?
+        let mock = RequestMock(host: testHost, path: path, httpMethod: "GET") { _, request in
+            query = request.url?.query
+            return "{}"
+        }
+        ServerMock.add(mock: mock)
+        await send()
+        ServerMock.remove(mock: mock)
+        return query
+    }
+
     // MARK: - info Tests (Additional Coverage)
 
     func testInfoWithLanguageParameter() async {
@@ -1053,6 +1303,26 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         }
 
         ServerMock.remove(mock: mock)
+    }
+
+    func testGetTransactionsWithStatusOnHold() async {
+        ServerMock.add(mock: RequestMock(host: testHost, path: "/transactions", httpMethod: "GET") { _, _ in
+            """
+            {
+                "transactions": [
+                    {"id": "1", "kind": "deposit", "status": "on_hold", "started_at": "2017-03-20T17:05:32Z"},
+                    {"id": "2", "kind": "deposit", "status": "completed", "started_at": "2017-03-20T17:05:32Z"}
+                ]
+            }
+            """
+        })
+
+        let result = await transferServerService.getTransactions(request: AnchorTransactionsRequest(assetCode: "XLM", account: "GTEST"))
+
+        guard case .success(let response) = result else {
+            return XCTFail("Expected success, got \(result)")
+        }
+        XCTAssertEqual(response.transactions.map(\.status), [.onHold, .completed])
     }
 
     func testGetTransactionsParsingError() async {
@@ -1312,17 +1582,60 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         ServerMock.remove(mock: mock)
     }
 
+    /// SEP-6 declares `started_at` optional.
+    func testGetTransactionWithoutStartedAt() async {
+        for fields in [#""status": "incomplete""#, #""status": "incomplete", "started_at": null"#] {
+            let mock = addTransactionMock(fields: fields)
+
+            let result = await transferServerService.getTransaction(request: AnchorTransactionRequest(id: "1"))
+
+            if case .success(let response) = result {
+                XCTAssertEqual(response.transaction.status, .incomplete, fields)
+                XCTAssertNil(response.transaction.startedAt, fields)
+            } else {
+                XCTFail("\(fields): expected success, got \(result)")
+            }
+            ServerMock.remove(mock: mock)
+        }
+    }
+
+    func testGetTransactionWithWrongStartedAt() async {
+        for startedAt in [#""yesterday""#, "true"] {
+            let mock = addTransactionMock(fields: #""status": "incomplete", "started_at": \#(startedAt)"#)
+
+            let result = await transferServerService.getTransaction(request: AnchorTransactionRequest(id: "1"))
+
+            if case .failure(.parsingResponseFailed) = result {
+                // Pattern match succeeded - test passes
+            } else {
+                XCTFail("\(startedAt): expected parsingResponseFailed, got \(result)")
+            }
+            ServerMock.remove(mock: mock)
+        }
+    }
+
+    /// Answers `GET /transaction` with a deposit that has the JSON members `fields`.
+    private func addTransactionMock(fields: String) -> RequestMock {
+        let mock = RequestMock(host: testHost, path: "/transaction", httpMethod: "GET") { _, _ in
+            #"{"transaction": {"id": "1", "kind": "deposit", \#(fields)}}"#
+        }
+        ServerMock.add(mock: mock)
+        return mock
+    }
+
     // MARK: - patchTransaction Tests (Additional Coverage)
 
     func testPatchTransactionSuccess() async {
         let mockHandler: MockHandler = { mock, request in
             XCTAssertEqual(request.httpMethod, "PATCH")
+            XCTAssertEqual(request.url?.path, "/transactions/patch_tx")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer patch_jwt")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
 
-            let authHeader = request.allHTTPHeaderFields?["Authorization"]
-            XCTAssertEqual(authHeader, "Bearer patch_jwt")
-
-            // Note: Content-Type header may not be available in MockURLProtocol request context
-            // The actual implementation handles this correctly via ServiceHelper
+            let body = request.httpBodyStream?.readfully() ?? Data()
+            XCTAssertEqual(try? JSONSerialization.jsonObject(with: body) as? NSDictionary, [
+                "transaction": ["dest": "12345678901234", "dest_extra": "021000021"]
+            ])
 
             mock.statusCode = 200
             return """
@@ -1339,7 +1652,7 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
 
         let mock = RequestMock(
             host: testHost,
-            path: "/transaction/patch_tx",
+            path: "*",
             httpMethod: "PATCH",
             mockHandler: mockHandler
         )
@@ -1347,8 +1660,10 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
 
         let patchData = """
         {
-            "dest": "updated_destination",
-            "dest_extra": "updated_extra"
+            "transaction": {
+                "dest": "12345678901234",
+                "dest_extra": "021000021"
+            }
         }
         """.data(using: .utf8)!
 
@@ -1371,9 +1686,12 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
     }
 
     func testPatchTransactionWithMultipartFormData() async {
+        let formData = "--test-boundary\r\nContent-Disposition: form-data; name=\"photo\"\r\n\r\nphoto_data\r\n--test-boundary--".data(using: .utf8)!
+
         let mockHandler: MockHandler = { mock, request in
-            // Note: Content-Type header may not be available in MockURLProtocol request context
-            // The actual implementation handles this correctly via ServiceHelper
+            XCTAssertEqual(request.url?.path, "/transactions/multipart_tx")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "multipart/form-data; boundary=test-boundary")
+            XCTAssertEqual(request.httpBodyStream?.readfully(), formData)
 
             mock.statusCode = 200
             return """
@@ -1390,13 +1708,11 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
 
         let mock = RequestMock(
             host: testHost,
-            path: "/transaction/multipart_tx",
+            path: "*",
             httpMethod: "PATCH",
             mockHandler: mockHandler
         )
         ServerMock.add(mock: mock)
-
-        let formData = "--test-boundary\r\nContent-Disposition: form-data; name=\"photo\"\r\n\r\nphoto_data\r\n--test-boundary--".data(using: .utf8)!
 
         let result = await transferServerService.patchTransaction(
             id: "multipart_tx",
@@ -1423,7 +1739,7 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
 
         let mock = RequestMock(
             host: testHost,
-            path: "/transaction/error_tx",
+            path: "/transactions/error_tx",
             httpMethod: "PATCH",
             mockHandler: mockHandler
         )

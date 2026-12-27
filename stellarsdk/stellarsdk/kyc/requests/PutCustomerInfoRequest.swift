@@ -55,8 +55,13 @@ public struct PutCustomerInfoRequest: Sendable {
     /// One or more of the organization KYC fields as defined in SEP-9.
     public var organizationFields:[KYCOrganizationFieldsEnum]?
 
-    /// One or more of the financial account KYC fields as defined in SEP-9.
+    /// One or more of the financial account KYC fields as defined in SEP-9, for an account that
+    /// belongs to a natural person.
     public var financialAccountFields:[KYCFinancialAccountFieldsEnum]?
+
+    /// One or more of the financial account KYC fields as defined in SEP-9, for an account that
+    /// belongs to an organization. They are sent with the prefix `organization.`.
+    public var organizationFinancialAccountFields:[KYCFinancialAccountFieldsEnum]?
 
     /// One or more of the card KYC fields as defined in SEP-9.
     public var cardFields:[KYCCardFieldsEnum]?
@@ -144,6 +149,12 @@ public struct PutCustomerInfoRequest: Sendable {
             }
         }
         
+        if let fields = organizationFinancialAccountFields {
+            for field in fields {
+                parameters[field.organizationParameter.0] = field.organizationParameter.1
+            }
+        }
+
         if let fields = cardFields {
             for field in fields {
                 parameters[field.parameter.0] = field.parameter.1

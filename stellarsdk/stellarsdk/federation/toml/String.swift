@@ -17,6 +17,10 @@
 import Foundation
 
 func getUnicodeChar(unicode: String) throws -> String {
+    guard unicode.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
+        throw TomlError.InvalidEscapeSequence("Not a hexadecimal number: \(unicode)")
+    }
+
     // check if it's a valid character
     let code = Int(strtoul(unicode, nil, 16))
 
@@ -91,7 +95,8 @@ extension String {
         var unicode = ""
         var unicodeSize = -1
 
-        for char in self {
+        // An escape counts code points, so a combining mark behind it is not part of it.
+        for char in self.unicodeScalars.map({ Character($0) }) {
             if escape {
                 if unicodeSize == 0 {
                     s += try getUnicodeChar(unicode: unicode)
@@ -127,7 +132,7 @@ extension String {
 
 func quoted(_ value: String) -> String {
     if let _ = value.match(".*[\\u0020-\\u002B\\u002E-\\u002F\\u003A-\\u0040" +
-        "\\u005B-\\u005E\\u0060\\u007B-\\uFFFF]+.*") {
+        "\\u005B-\\u005E\\u0060\\u007B-\\U0010FFFF]+.*") {
         return "\"\(value)\""
     }
 

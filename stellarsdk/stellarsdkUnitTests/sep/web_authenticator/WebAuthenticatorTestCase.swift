@@ -94,6 +94,15 @@ class WebAuthenticatorTestCase: XCTestCase {
         sendChallengeServerMock = WebAuthenticatorSendChallengeResponseMock(address: "api.stellar.org")
     }
 
+    override func tearDown() {
+        ServerMock.removeAll()
+        super.tearDown()
+    }
+
+    private func makeWebAuthenticator() -> WebAuthenticator {
+        return WebAuthenticator(authEndpoint: authServer, network: .testnet, serverSigningKey: serverPublicKey, serverHomeDomain: domain)
+    }
+
     func testWebAuthenticatorFromDomainSuccess() async {
         let responseEnum = await WebAuthenticator.from(domain: domain, network: .testnet)
         switch responseEnum {
@@ -114,6 +123,110 @@ class WebAuthenticatorTestCase: XCTestCase {
         }
     }
     
+    func testWebAuthenticatorFromMalformedDomainIsInvalidDomain() async {
+        let result = await WebAuthenticator.from(domain: "\(domain):port", network: .testnet)
+
+        guard case .failure(.invalidDomain) = result else {
+            return XCTFail("expected invalidDomain, got \(result)")
+        }
+    }
+
+    func testWebAuthenticatorFromUnreadableStellarTomlIsInvalidToml() async {
+        for (statusCode, body) in [(200, "no toml"), (404, "Not Found")] {
+            let host = "status\(statusCode).domain.com"
+            let tomlMock = EndpointMock(host: host, path: "/.well-known/stellar.toml", statusCode: statusCode, body: body)
+
+            let result = await WebAuthenticator.from(domain: host, network: .testnet)
+
+            XCTAssertEqual(tomlMock.requests.count, 1, "requests for status \(statusCode)")
+            guard case .failure(.invalidToml) = result else {
+                XCTFail("expected invalidToml for status \(statusCode), got \(result)")
+                continue
+            }
+        }
+    }
+
+    // MARK: - Home domain
+
+    func testGetJWTWithoutHomeDomainAtAServerWithAnotherDefaultDomain() async throws {
+        challengeServerMock.challengeHomeDomain = { $0 ?? "other.domain.com" }
+        guard case .success(let webAuthenticator) = await WebAuthenticator.from(domain: domain, network: .testnet) else {
+            return XCTFail("expected an authenticator for \(domain)")
+        }
+
+        let result = await webAuthenticator.jwtToken(forUserAccount: clientPublicKey, signers: [try KeyPair(secretSeed: clientPrivateKey)])
+
+        XCTAssertEqual(challengeServerMock.requestedHomeDomains, [domain])
+        guard case .success(let jwtToken) = result else {
+            return XCTFail("expected a token, got \(result)")
+        }
+        XCTAssertEqual(jwtToken, sendChallengeServerMock.token)
+    }
+
+    func testGetChallengeSendsTheGivenHomeDomain() async {
+        for homeDomain in ["other.domain.com", ""] {
+            guard case .success = await makeWebAuthenticator().getChallenge(forAccount: clientPublicKey, homeDomain: homeDomain) else {
+                XCTFail("expected a challenge for \"\(homeDomain)\"")
+                continue
+            }
+        }
+
+        XCTAssertEqual(challengeServerMock.requestedHomeDomains, ["other.domain.com", ""])
+    }
+
+    func testGetJWTWithHomeDomainThatTheServerIgnores() async throws {
+        let result = await makeWebAuthenticator().jwtToken(forUserAccount: clientPublicKey, signers: [try KeyPair(secretSeed: clientPrivateKey)], homeDomain: "other.domain.com")
+
+        XCTAssertEqual(challengeServerMock.requestedHomeDomains, ["other.domain.com"])
+        guard case .success(let jwtToken) = result else {
+            return XCTFail("expected a token, got \(result)")
+        }
+        XCTAssertEqual(jwtToken, sendChallengeServerMock.token)
+    }
+
+    func testGetJWTRefusesAChallengeForAnotherDomainThanTheServerHomeDomain() async throws {
+        challengeServerMock.challengeHomeDomain = { _ in "other.domain.com" }
+        let client = try KeyPair(secretSeed: clientPrivateKey)
+
+        for homeDomain in [nil, "other.domain.com"] {
+            let result = await makeWebAuthenticator().jwtToken(forUserAccount: clientPublicKey, signers: [client], homeDomain: homeDomain)
+
+            guard case .failure(.validationErrorError(.invalidHomeDomain)) = result else {
+                XCTFail("expected invalidHomeDomain with the home domain \(homeDomain ?? "nil"), got \(result)")
+                continue
+            }
+        }
+        XCTAssertEqual(sendChallengeServerMock.submissionCount, 0)
+    }
+
+    // MARK: - Signers without private key
+
+    func testGetJWTWithSignerWithoutPrivateKeyFailsBeforeTheSubmission() async throws {
+        let publicOnly = try KeyPair(accountId: clientPublicKey)
+        let client = try KeyPair(secretSeed: clientPrivateKey)
+
+        for signers in [[publicOnly], [client, publicOnly]] {
+            let result = await makeWebAuthenticator().jwtToken(forUserAccount: clientPublicKey, signers: signers)
+
+            guard case .failure(.signingError) = result else {
+                XCTFail("expected signingError with \(signers.count) signers, got \(result)")
+                continue
+            }
+        }
+        XCTAssertEqual(sendChallengeServerMock.submissionCount, 0)
+    }
+
+    func testSignTransactionWithSignerWithoutPrivateKeyLeavesTheEnvelopeUnchanged() throws {
+        let client = try KeyPair(secretSeed: clientPrivateKey)
+        let envelope = buildServerSignedChallenge(preconditions: validPreconditions(), userAccountId: clientPublicKey)
+        let signaturesBefore = envelope.txSignatures.map { $0.signature }
+
+        XCTAssertNil(makeWebAuthenticator().signTransaction(transactionEnvelopeXDR: envelope, keyPairs: [client, try KeyPair(accountId: serverPublicKey)]))
+
+        XCTAssertEqual(signaturesBefore.count, 1)
+        XCTAssertEqual(envelope.txSignatures.map { $0.signature }, signaturesBefore)
+    }
+
     func testGetJWTSuccess() async {
         let webAuthenticator = WebAuthenticator(authEndpoint: authServer, network: .testnet, serverSigningKey: serverPublicKey, serverHomeDomain: domain)
         let keyPair = try! KeyPair(secretSeed: clientPrivateKey)

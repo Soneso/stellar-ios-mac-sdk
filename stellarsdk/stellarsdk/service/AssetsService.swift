@@ -27,8 +27,8 @@ import Foundation
 /// case .success(let page):
 ///     for asset in page.records {
 ///         print("\(asset.assetCode): \(asset.assetIssuer)")
-///         print("Accounts: \(asset.numAccounts)")
-///         print("Amount: \(asset.amount)")
+///         print("Accounts: \(asset.accounts.authorized)")
+///         print("Amount: \(asset.balances.authorized)")
 ///     }
 /// case .failure(let error):
 ///     print("Error: \(error)")

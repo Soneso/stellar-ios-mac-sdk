@@ -372,6 +372,7 @@ class TransferServerServiceUnitTests: XCTestCase {
                 XCTAssertNil(depositUsd.feePercent)
                 XCTAssertEqual(0.1, depositUsd.minAmount)
                 XCTAssertEqual(1000.0, depositUsd.maxAmount)
+                XCTAssertNil(depositUsd.fundingMethods)
             } else {
                 XCTFail()
             }
@@ -392,6 +393,7 @@ class TransferServerServiceUnitTests: XCTestCase {
                 XCTAssertFalse(depositExUsd.enabled)
                 XCTAssertNotNil(depositExUsd.authenticationRequired)
                 XCTAssertTrue(depositExUsd.authenticationRequired!)
+                XCTAssertNil(depositExUsd.fundingMethods)
             } else {
                 XCTFail()
             }
@@ -418,6 +420,7 @@ class TransferServerServiceUnitTests: XCTestCase {
                 XCTAssertNil(withdrawUsd.feePercent)
                 XCTAssertEqual(0.1, withdrawUsd.minAmount)
                 XCTAssertEqual(1000.0, withdrawUsd.maxAmount)
+                XCTAssertNil(withdrawUsd.fundingMethods)
             } else {
                 XCTFail()
             }
@@ -434,6 +437,7 @@ class TransferServerServiceUnitTests: XCTestCase {
                 XCTAssertFalse(withdrawExUsd.enabled)
                 XCTAssertNotNil(withdrawExUsd.authenticationRequired)
                 XCTAssertTrue(withdrawExUsd.authenticationRequired!)
+                XCTAssertNil(withdrawExUsd.fundingMethods)
             } else {
                 XCTFail()
             }

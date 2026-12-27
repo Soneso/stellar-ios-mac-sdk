@@ -33,20 +33,36 @@ import Foundation
 /// let customSdk = StellarSDK(withHorizonUrl: "https://custom-horizon.example.com")
 ///
 /// // Query account information
-/// sdk.accounts.getAccountDetails(accountId: "GACCOUNT...") { response in
-///     switch response {
-///     case .success(let account):
-///         print("Balances: \(account.balances)")
-///     case .failure(let error):
-///         print("Error: \(error)")
-///     }
+/// let response = await sdk.accounts.getAccountDetails(accountId: "GACCOUNT...")
+/// switch response {
+/// case .success(let account):
+///     print("Balances: \(account.balances)")
+/// case .failure(let error):
+///     print("Error: \(error)")
 /// }
 ///
-/// // Stream payment events
-/// sdk.payments.stream(for: .paymentsForAccount(account: "GACCOUNT...", cursor: nil))
-///     .onReceive { payment in
-///         print("Payment received: \(payment)")
+/// // Stream payment events, which arrive as long as the app holds the stream
+/// final class PaymentsModel {
+///     private let sdk = StellarSDK()
+///     private var paymentStream: OperationsStreamItem?
+///
+///     // Call when the screen appears
+///     func start() {
+///         let stream = sdk.payments.stream(for: .paymentsForAccount(account: "GACCOUNT...", cursor: nil))
+///         stream.onReceive { response in
+///             if case .response(_, let payment) = response {
+///                 print("Payment received: \(payment)")
+///             }
+///         }
+///         paymentStream = stream
 ///     }
+///
+///     // Call when the screen goes away
+///     func stop() {
+///         paymentStream?.closeStream()
+///         paymentStream = nil
+///     }
+/// }
 /// ```
 ///
 /// See also:

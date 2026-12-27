@@ -69,11 +69,14 @@ public enum WebAuthForContractsError: Error, Sendable {
 /// Errors that occur during runtime SEP-45 authentication operations.
 /// These errors represent failures when executing the authentication flow to obtain a JWT token.
 public enum GetContractJWTTokenError: Error, Sendable {
-    /// Network or server request failed during SEP-45 authentication flow.
+    /// A request to the authentication server got no answer, or an HTTP error status that has no case
+    /// of its own, or the request for the latest ledger to the Soroban RPC server failed.
     case requestError(error: Error)
-    /// Failed to request challenge from the authentication server.
+    /// The authentication server refused the challenge request with HTTP 400, or sent an error in
+    /// place of a challenge. The message is the server's error text.
     case challengeRequestError(message: String)
-    /// Failed to submit signed challenge to the authentication server.
+    /// The authentication server refused the signed challenge with HTTP 400, or sent an error in
+    /// place of a token. The message is the server's error text.
     case submitChallengeError(message: String)
     /// The challenge submission request timed out (HTTP 504).
     case submitChallengeTimeout

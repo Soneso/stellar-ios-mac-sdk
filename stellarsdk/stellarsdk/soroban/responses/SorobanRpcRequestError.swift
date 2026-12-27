@@ -72,7 +72,7 @@ public struct SorobanRpcError: Error, Sendable {
 /// See also:
 /// - [SorobanServer] for RPC operations that may throw these errors
 public enum SorobanRpcRequestError: Error, Sendable {
-    /// HTTP request to the Soroban RPC server failed.
+    /// The connection to the Soroban RPC server failed, or the server answered with an HTTP status other than 200, 201 or 202.
     case requestFailed(message: String)
     /// RPC server returned an error response.
     case errorResponse(error: SorobanRpcError)

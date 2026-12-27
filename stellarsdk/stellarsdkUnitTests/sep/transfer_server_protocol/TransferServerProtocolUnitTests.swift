@@ -342,17 +342,59 @@ final class TransferServerProtocolUnitTests: XCTestCase {
         XCTAssertNil(response.instructions)
     }
 
-    func testDepositResponseDecodingMissingHowThrows() throws {
+    func testDepositResponseDecodingWithOnlyId() throws {
+        let json = #"{"id": "9421871e-0623-4356-b7b5-5996da122f3e"}"#
+
+        let response = try JSONDecoder().decode(DepositResponse.self, from: Data(json.utf8))
+
+        XCTAssertEqual(response.how, "")
+        XCTAssertEqual(response.id, "9421871e-0623-4356-b7b5-5996da122f3e")
+        XCTAssertNil(response.instructions)
+    }
+
+    func testDepositResponseDecodingWithInstructionsAndWithoutHow() throws {
         let json = """
         {
-            "id": "9421871e-0623-4356-b7b5-5996da122f3e"
+            "id": "9421871e-0623-4356-b7b5-5996da122f3e",
+            "instructions": {
+                "organization.bank_number": {
+                    "value": "121122676",
+                    "description": "US bank routing number"
+                },
+                "organization.bank_account_number": {
+                    "value": "13719713158835300",
+                    "description": "US bank account number"
+                }
+            }
         }
         """
 
-        let data = json.data(using: .utf8)!
-        let decoder = JSONDecoder()
+        let response = try JSONDecoder().decode(DepositResponse.self, from: Data(json.utf8))
 
-        XCTAssertThrowsError(try decoder.decode(DepositResponse.self, from: data)) { error in
+        XCTAssertEqual(response.how, "")
+        XCTAssertEqual(response.id, "9421871e-0623-4356-b7b5-5996da122f3e")
+        XCTAssertEqual(response.instructions?.count, 2)
+        let bankNumber = response.instructions?["organization.bank_number"]
+        XCTAssertEqual(bankNumber?.value, "121122676")
+        XCTAssertEqual(bankNumber?.description, "US bank routing number")
+        let accountNumber = response.instructions?["organization.bank_account_number"]
+        XCTAssertEqual(accountNumber?.value, "13719713158835300")
+        XCTAssertEqual(accountNumber?.description, "US bank account number")
+    }
+
+    func testDepositResponseDecodingWithNullHow() throws {
+        let json = #"{"how": null, "id": "9421871e-0623-4356-b7b5-5996da122f3e"}"#
+
+        let response = try JSONDecoder().decode(DepositResponse.self, from: Data(json.utf8))
+
+        XCTAssertEqual(response.how, "")
+        XCTAssertEqual(response.id, "9421871e-0623-4356-b7b5-5996da122f3e")
+    }
+
+    func testDepositResponseDecodingWithWrongTypeOfHowThrows() {
+        let json = #"{"how": 5, "id": "9421871e-0623-4356-b7b5-5996da122f3e"}"#
+
+        XCTAssertThrowsError(try JSONDecoder().decode(DepositResponse.self, from: Data(json.utf8))) { error in
             XCTAssertTrue(error is DecodingError)
         }
     }
@@ -654,6 +696,69 @@ final class TransferServerProtocolUnitTests: XCTestCase {
         XCTAssertFalse(response.transaction!.authenticationRequired!)
     }
 
+    func testAnchorInfoResponseDecodingWithFundingMethods() throws {
+        let json = """
+        {
+            "deposit": {"USD": {"enabled": true, "funding_methods": ["SEPA", "SWIFT"]}},
+            "deposit-exchange": {"USD": {"enabled": true, "funding_methods": ["WIRE"]}},
+            "withdraw": {"USD": {"enabled": true, "funding_methods": ["bank_account", "cash"]}},
+            "withdraw-exchange": {"USD": {"enabled": true, "funding_methods": []}}
+        }
+        """
+
+        let response = try JSONDecoder().decode(AnchorInfoResponse.self, from: Data(json.utf8))
+
+        XCTAssertEqual(response.deposit?["USD"]?.fundingMethods, ["SEPA", "SWIFT"])
+        XCTAssertEqual(response.depositExchange?["USD"]?.fundingMethods, ["WIRE"])
+        XCTAssertEqual(response.withdraw?["USD"]?.fundingMethods, ["bank_account", "cash"])
+        XCTAssertEqual(response.withdrawExchange?["USD"]?.fundingMethods, [])
+    }
+
+    func testAnchorInfoResponseDecodingWithMalformedFundingMethods() throws {
+        let json = """
+        {
+            "deposit": {
+                "USD": {"enabled": true, "funding_methods": "SEPA"},
+                "EUR": {"enabled": true, "funding_methods": ["SEPA"]}
+            },
+            "deposit-exchange": {
+                "USD": {"enabled": true, "funding_methods": ["SEPA", 1]},
+                "EUR": {"enabled": true, "funding_methods": ["SWIFT"]}
+            },
+            "withdraw": {
+                "USD": {"enabled": true, "funding_methods": {"cash": {}}},
+                "EUR": {"enabled": true, "funding_methods": ["cash"]}
+            },
+            "withdraw-exchange": {
+                "USD": {"enabled": true, "funding_methods": [null]},
+                "EUR": {"enabled": true, "funding_methods": ["bank_account"]}
+            }
+        }
+        """
+
+        let response = try JSONDecoder().decode(AnchorInfoResponse.self, from: Data(json.utf8))
+
+        let depositUsd = try XCTUnwrap(response.deposit?["USD"])
+        XCTAssertTrue(depositUsd.enabled)
+        XCTAssertNil(depositUsd.fundingMethods)
+        XCTAssertEqual(response.deposit?["EUR"]?.fundingMethods, ["SEPA"])
+
+        let depositExchangeUsd = try XCTUnwrap(response.depositExchange?["USD"])
+        XCTAssertTrue(depositExchangeUsd.enabled)
+        XCTAssertNil(depositExchangeUsd.fundingMethods)
+        XCTAssertEqual(response.depositExchange?["EUR"]?.fundingMethods, ["SWIFT"])
+
+        let withdrawUsd = try XCTUnwrap(response.withdraw?["USD"])
+        XCTAssertTrue(withdrawUsd.enabled)
+        XCTAssertNil(withdrawUsd.fundingMethods)
+        XCTAssertEqual(response.withdraw?["EUR"]?.fundingMethods, ["cash"])
+
+        let withdrawExchangeUsd = try XCTUnwrap(response.withdrawExchange?["USD"])
+        XCTAssertTrue(withdrawExchangeUsd.enabled)
+        XCTAssertNil(withdrawExchangeUsd.fundingMethods)
+        XCTAssertEqual(response.withdrawExchange?["EUR"]?.fundingMethods, ["bank_account"])
+    }
+
     // MARK: - AnchorFeeInfo Tests
 
     func testAnchorFeeInfoDecodingWithDescription() throws {
@@ -872,6 +977,7 @@ final class TransferServerProtocolUnitTests: XCTestCase {
         XCTAssertEqual(AnchorTransactionStatus.completed.rawValue, "completed")
         XCTAssertEqual(AnchorTransactionStatus.pendingExternal.rawValue, "pending_external")
         XCTAssertEqual(AnchorTransactionStatus.pendingAnchor.rawValue, "pending_anchor")
+        XCTAssertEqual(AnchorTransactionStatus.onHold.rawValue, "on_hold")
         XCTAssertEqual(AnchorTransactionStatus.pendingStellar.rawValue, "pending_stellar")
         XCTAssertEqual(AnchorTransactionStatus.pendingTrust.rawValue, "pending_trust")
         XCTAssertEqual(AnchorTransactionStatus.pendingUser.rawValue, "pending_user")

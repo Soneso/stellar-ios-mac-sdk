@@ -1513,7 +1513,7 @@ final class WebAuthForContractsAdditionalUnitTests: XCTestCase, ContractChalleng
                 XCTFail("Expected submitChallengeError, got: \(error)")
                 return
             }
-            XCTAssertTrue(message.contains("Invalid"))
+            XCTAssertEqual(message, "Invalid signature or authorization")
         }
     }
 
@@ -1568,14 +1568,11 @@ final class WebAuthForContractsAdditionalUnitTests: XCTestCase, ContractChalleng
         case .success:
             XCTFail("Expected error")
         case .failure(let error):
-            // 400 errors are wrapped in requestError with badRequest
-            guard case .requestError(let requestError) = error else {
-                XCTFail("Expected requestError, got: \(error)")
+            guard case .challengeRequestError(let message) = error else {
+                XCTFail("Expected challengeRequestError, got: \(error)")
                 return
             }
-            // Verify the error contains the expected message
-            let errorDescription = String(describing: requestError)
-            XCTAssertTrue(errorDescription.contains("Account not found"))
+            XCTAssertEqual(message, "Account not found")
         }
     }
 

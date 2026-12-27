@@ -44,10 +44,9 @@ public enum Sep30AccountsResponseEnum: Sendable {
 /// let service = RecoveryService(serviceAddress: "https://recovery.example.com")
 ///
 /// // Register account with recovery identities
-/// let request = Sep30Request()
-/// request.identities = [
-///     Sep30Identity(role: "owner", authMethods: [...])
-/// ]
+/// let request = Sep30Request(identities: [
+///     Sep30RequestIdentity(role: "owner", authMethods: [...])
+/// ])
 /// let result = await service.registerAccount(
 ///     address: accountId,
 ///     request: request,
@@ -239,28 +238,15 @@ public final class RecoveryService: @unchecked Sendable {
     private func errorFor(horizonError:HorizonRequestError) -> RecoveryServiceError {
         switch horizonError {
         case .badRequest(let message, _):
-            return .badRequest(message: extractErrorMessage(message: message))
+            return .badRequest(message: SepErrorMessage.text(ofBody: message))
         case .unauthorized(let message):
-            return .unauthorized(message: extractErrorMessage(message: message))
+            return .unauthorized(message: SepErrorMessage.text(ofBody: message))
         case .notFound(let message, _):
-            return .notFound(message: extractErrorMessage(message: message))
+            return .notFound(message: SepErrorMessage.text(ofBody: message))
         case .duplicate(let message, _):
-            return .conflict(message: extractErrorMessage(message: message))
+            return .conflict(message: SepErrorMessage.text(ofBody: message))
         default:
             return .horizonError(error: horizonError)
         }
-    }
-    
-    private func extractErrorMessage(message:String) -> String {
-        if let data = message.data(using: .utf8) {
-            do {
-                if let json = try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any], let error = json["error"] as? String {
-                    return error
-                }
-            } catch {
-                return message
-            }
-        }
-        return message
     }
 }

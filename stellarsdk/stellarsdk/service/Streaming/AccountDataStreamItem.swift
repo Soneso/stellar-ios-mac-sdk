@@ -40,8 +40,8 @@ import Foundation
 ///     }
 /// }
 ///
-/// // Close stream when done
-/// dataStream.closeStream()
+/// // Keep dataStream in a property: events arrive only as long as your app holds it.
+/// // Call dataStream.closeStream() when your app no longer needs the updates.
 /// ```
 ///
 /// See also:
@@ -81,11 +81,12 @@ public final class AccountDataStreamItem: Sendable {
     /// Establishes the SSE connection and delivers data entry responses as they arrive from Horizon.
     ///
     /// The response closure is called multiple times:
-    /// - Once with .open when the connection is established
+    /// - With .open each time a connection is established, after a reconnect too
     /// - Each time with .response when the data entry is updated
-    /// - With .error if any error occurs during streaming
+    /// - With .error for each failed connection and each record that cannot be decoded; the stream
+    ///   goes on afterwards, see `StreamResponseEnum`
     ///
-    /// - Parameter response: Closure called with stream events. Called on a background thread.
+    /// - Parameter response: Closure called with stream events. Called on the main queue.
     public func onReceive(response:@escaping StreamResponseEnum<DataForAccountResponse>.ResponseClosure) {
         if let failure = failure {
             // The SSE callbacks reach a receiver on the main queue. Handing the stored error
@@ -115,12 +116,13 @@ public final class AccountDataStreamItem: Sendable {
                 }
             case .error(let error):
                 let dataUrl = self?.requestUrl ?? "unknown"
-                response(.error(error: HorizonRequestError.errorOnStreamReceive(message: "Error from Horizon on stream with url \(dataUrl): \(error?.localizedDescription ?? "nil")")))
+                response(.error(error: HorizonRequestError.onStream(url: dataUrl, error: error)))
             }
         }
     }
 
-    /// Closes the event stream and releases resources.
+    /// Closes every connection that `onReceive` opened, as releasing the stream item does; a later
+    /// `onReceive` opens none.
     ///
     /// Call this method when you no longer need to receive updates for the account data entry.
     /// After closing, the stream cannot be reopened - create a new AccountDataStreamItem instead.

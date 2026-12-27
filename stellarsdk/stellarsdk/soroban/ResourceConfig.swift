@@ -25,7 +25,7 @@ import Foundation
 ///
 /// Example:
 /// ```swift
-/// // Configure with 10% instruction leeway
+/// // Configure with a leeway of 1,000,000 instructions
 /// let resourceConfig = ResourceConfig(instructionLeeway: 1000000)
 ///
 /// // Use in transaction simulation
@@ -34,7 +34,7 @@ import Foundation
 ///     resourceConfig: resourceConfig
 /// )
 ///
-/// let response = await server.simulateTransaction(request)
+/// let response = await server.simulateTransaction(simulateTxRequest: request)
 /// ```
 ///
 /// See also:

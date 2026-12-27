@@ -69,7 +69,6 @@ class ServiceHelper: @unchecked Sendable {
     /// The url of the Horizon server to connect to
     private let baseURL: String
     private let baseUrlQueryItems: [URLQueryItem]?
-    let jsonDecoder = JSONDecoder()
     
     private init() {
         baseURL = ""
@@ -205,7 +204,7 @@ class ServiceHelper: @unchecked Sendable {
     /// - Returns: Result with response data on success or HorizonRequestError on failure
     open func PATCHRequestWithPath(path: String, jwtToken:String? = nil, contentType:String? = nil, body:Data? = nil) async -> Result {
         let requestUrl = requestUrlWithPath(path: path)
-        return await requestFromUrl(url: requestUrl, method: .patch, jwtToken: jwtToken, body: body)
+        return await requestFromUrl(url: requestUrl, method: .patch, contentType: contentType, jwtToken: jwtToken, body: body)
     }
     
     /// Performs a multipart POST request to the specified path.
@@ -361,78 +360,72 @@ class ServiceHelper: @unchecked Sendable {
             switch httpResponse.statusCode {
             case 200, 201, 202:
                 return .success(data: data)
-            case 400:
-                if let badRequestErrorResponse = try? self.jsonDecoder.decode(BadRequestErrorResponse.self, from: data) {
-                    return .failure(error: .badRequest(message: message, horizonErrorResponse: badRequestErrorResponse))
-                }
-                return .failure(error: .badRequest(message: message, horizonErrorResponse: nil))
-            case 401:
-                return .failure(error: .unauthorized(message: message))
-            case 403:
-                if let forbiddenErrorResponse = try? self.jsonDecoder.decode(ForbiddenErrorResponse.self, from: data) {
-                    return .failure(error: .forbidden(message: message, horizonErrorResponse: forbiddenErrorResponse))
-                }
-                return .failure(error: .forbidden(message: message, horizonErrorResponse: nil))
-            case 404:
-                if let notFoundErrorResponse = try? self.jsonDecoder.decode(NotFoundErrorResponse.self, from: data) {
-                    return .failure(error: .notFound(message: message, horizonErrorResponse: notFoundErrorResponse))
-                }
-                return .failure(error: .notFound(message: message, horizonErrorResponse: nil))
-            case 406:
-                if let notAcceptableErrorResponse = try? self.jsonDecoder.decode(NotAcceptableErrorResponse.self, from: data) {
-                    return .failure(error: .notAcceptable(message: message, horizonErrorResponse: notAcceptableErrorResponse))
-                }
-                return .failure(error: .notAcceptable(message: message, horizonErrorResponse: nil))
-            case 409:
-                if let duplicateErrorResponse = try? self.jsonDecoder.decode(DuplicateErrorResponse.self, from: data) {
-                    return .failure(error: .duplicate(message: message, horizonErrorResponse: duplicateErrorResponse))
-                }
-                return .failure(error: .duplicate(message: message, horizonErrorResponse: nil))
-            case 410:
-                if let beforeHistoryErrorResponse = try? self.jsonDecoder.decode(BeforeHistoryErrorResponse.self, from: data) {
-                    return .failure(error: .beforeHistory(message: message, horizonErrorResponse: beforeHistoryErrorResponse))
-                }
-                return .failure(error: .beforeHistory(message: message, horizonErrorResponse: nil))
-            case 413:
-                if let errorResponse = try? self.jsonDecoder.decode(PayloadTooLargeErrorResponse.self, from: data) {
-                    return .failure(error: .payloadTooLarge(message: message, horizonErrorResponse: errorResponse))
-                }
-                return .failure(error: .payloadTooLarge(message: message, horizonErrorResponse: nil))
-            case 429:
-                if let rateLimitExceededErrorResponse = try? self.jsonDecoder.decode(RateLimitExceededErrorResponse.self, from: data) {
-                    return .failure(error: .rateLimitExceeded(message: message, horizonErrorResponse: rateLimitExceededErrorResponse))
-                }
-                return .failure(error: .rateLimitExceeded(message: message, horizonErrorResponse: nil))
-            case 500:
-                if let internalServerErrorResponse = try? self.jsonDecoder.decode(InternalServerErrorResponse.self, from: data) {
-                    return .failure(error: .internalServerError(message: message, horizonErrorResponse: internalServerErrorResponse))
-                }
-                return .failure(error: .internalServerError(message: message, horizonErrorResponse: nil))
-            case 501:
-                if let notImplementedErrorResponse = try? self.jsonDecoder.decode(NotImplementedErrorResponse.self, from: data) {
-                    return .failure(error: .notImplemented(message: message, horizonErrorResponse: notImplementedErrorResponse))
-                }
-                return .failure(error: .notImplemented(message: message, horizonErrorResponse: nil))
-            case 503:
-                if let staleHistoryErrorResponse = try? self.jsonDecoder.decode(StaleHistoryErrorResponse.self, from: data) {
-                    return .failure(error: .staleHistory(message: message, horizonErrorResponse: staleHistoryErrorResponse))
-                }
-                return .failure(error: .staleHistory(message: message, horizonErrorResponse: nil))
-            case 504:
-                if let timeoutErrorResponse = try? self.jsonDecoder.decode(TimeoutErrorResponse.self, from: data) {
-                    return .failure(error: .timeout(message: message, horizonErrorResponse: timeoutErrorResponse))
-                }
-                return .failure(error: .timeout(message: message, horizonErrorResponse: nil))
             default:
-                if let errorResponse = try? self.jsonDecoder.decode(ErrorResponse.self, from: data) {
-                    return .failure(error: .requestFailed(message: message, horizonErrorResponse: errorResponse))
-                }
-                return .failure(error: .requestFailed(message: message, horizonErrorResponse: nil))
+                return .failure(error: ServiceHelper.requestError(status: httpResponse.statusCode, message: message, document: data))
             }
         } catch let error as HorizonRequestError {
             return .failure(error: error)
         } catch {
             return .failure(error: .requestFailed(message: error.localizedDescription, horizonErrorResponse: nil))
+        }
+    }
+
+    /// The sentence that names the HTTP status of a failed request in the message of its error.
+    static func statusMessage(_ status: Int) -> String {
+        return "The server answered with HTTP status \(status)"
+    }
+
+    /// The message of a `requestFailed` error for an answer with `status`: `message` with the status
+    /// ahead of it. If `body` is JSON, `message` stays as it is, because its readers decode it.
+    static func requestFailedMessage(status: Int, message: String, body: Data) -> String {
+        guard (try? JSONSerialization.jsonObject(with: body, options: .fragmentsAllowed)) == nil else {
+            return message
+        }
+        return message.isEmpty ? statusMessage(status) : "\(statusMessage(status)): \(message)"
+    }
+
+    /// Maps the HTTP status of a failed request to its error.
+    ///
+    /// - Parameter status: The status the server answered with
+    /// - Parameter message: The message of the error. Without a `document` it has to name the status
+    ///   itself.
+    /// - Parameter document: The body of the answer, nil if it was not read. The error carries the
+    ///   Horizon error document if the body is one.
+    static func requestError(status: Int, message: String, document: Data?) -> HorizonRequestError {
+        func errorResponse<Response: ErrorResponse>() -> Response? {
+            return document.flatMap { try? JSONDecoder().decode(Response.self, from: $0) }
+        }
+
+        switch status {
+        case 400:
+            return .badRequest(message: message, horizonErrorResponse: errorResponse())
+        case 401:
+            return .unauthorized(message: message)
+        case 403:
+            return .forbidden(message: message, horizonErrorResponse: errorResponse())
+        case 404:
+            return .notFound(message: message, horizonErrorResponse: errorResponse())
+        case 406:
+            return .notAcceptable(message: message, horizonErrorResponse: errorResponse())
+        case 409:
+            return .duplicate(message: message, horizonErrorResponse: errorResponse())
+        case 410:
+            return .beforeHistory(message: message, horizonErrorResponse: errorResponse())
+        case 413:
+            return .payloadTooLarge(message: message, horizonErrorResponse: errorResponse())
+        case 429:
+            return .rateLimitExceeded(message: message, horizonErrorResponse: errorResponse())
+        case 500:
+            return .internalServerError(message: message, horizonErrorResponse: errorResponse())
+        case 501:
+            return .notImplemented(message: message, horizonErrorResponse: errorResponse())
+        case 503:
+            return .staleHistory(message: message, horizonErrorResponse: errorResponse())
+        case 504:
+            return .timeout(message: message, horizonErrorResponse: errorResponse())
+        default:
+            return .requestFailed(message: document.map { requestFailedMessage(status: status, message: message, body: $0) } ?? message,
+                                  horizonErrorResponse: errorResponse())
         }
     }
 

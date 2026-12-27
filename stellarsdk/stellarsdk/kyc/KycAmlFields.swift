@@ -8,6 +8,18 @@
 
 import Foundation
 
+private extension DateFormatter {
+    /// The date-only format of SEP-0009, `yyyy-MM-dd`, for the day in UTC.
+    static let sep9Date: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.calendar = Calendar(identifier: .iso8601)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }()
+}
+
 /// Field keys for natural person KYC information as defined in SEP-0009.
 /// These keys are used to identify customer data fields in SEP-0012 KYC requests.
 public enum KYCNaturalPersonFieldKey: Sendable {
@@ -73,7 +85,8 @@ public enum KYCNaturalPersonFieldsEnum: Sendable {
     case mobileNumberFormat(String)
     /// Email address
     case emailAddress(String)
-    /// Date of birth, e.g. 1976-07-04
+    /// Date of birth, sent as the day of the value in UTC, e.g. 1976-07-04.
+    /// Give a date picker the time zone UTC: midnight in the user's time zone can be the day before in UTC.
     case birthDate(Date)
     /// Place of birth (city, state, country; as shown on passport)
     case birthPlace(String)
@@ -146,7 +159,7 @@ public enum KYCNaturalPersonFieldsEnum: Sendable {
             case .emailAddress(let value):
                 return (KYCNaturalPersonFieldKey.emailAddress, value.data(using: .utf8)!)
             case .birthDate(let value):
-                return (KYCNaturalPersonFieldKey.birthDate, DateFormatter.iso8601.string(from: value).data(using: .utf8)!)
+                return (KYCNaturalPersonFieldKey.birthDate, DateFormatter.sep9Date.string(from: value).data(using: .utf8)!)
             case .birthPlace(let value):
                 return (KYCNaturalPersonFieldKey.birthPlace, value.data(using: .utf8)!)
             case .birthCountryCode(let value):
@@ -282,6 +295,12 @@ public enum KYCFinancialAccountFieldsEnum: Sendable {
                 return (KYCFinancialAccountFieldKey.cryptoMemo, value.data(using: .utf8)!)
             }
         }
+    }
+
+    /// `parameter` under the key for a financial account that belongs to an organization.
+    var organizationParameter:(String, Data) {
+        let (key, value) = parameter
+        return ("organization." + key, value)
     }
 }
 

@@ -22,12 +22,11 @@ import Foundation
 /// let account: AccountResponse = // ... get account
 ///
 /// // Direct link (not templated)
-/// if let transactionsURL = account.links.transactions?.href {
-///     // Use URL directly to fetch transactions
-/// }
+/// let accountURL = account.links.selflink.href
+/// // Use URL directly to fetch the account
 ///
 /// // Templated link - requires parameter substitution
-/// if let templated = account.links.transactions?.templated, templated {
+/// if let templated = account.links.transactions.templated, templated {
 ///     // Link contains placeholders like {cursor}, {limit}, {order}
 ///     // Need to substitute values before using
 /// }

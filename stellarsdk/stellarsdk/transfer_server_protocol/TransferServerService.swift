@@ -18,7 +18,8 @@ public enum TransferServerServiceForDomainEnum: Sendable {
 
 /// Result enum for SEP-6 deposit requests.
 public enum DepositResponseEnum: Sendable {
-    /// Successfully initiated deposit with instructions for transferring external assets to anchor.
+    /// Successfully initiated deposit, with instructions for transferring external assets to the anchor if it
+    /// has them already. Otherwise they come with `GET /transaction`.
     case success(response: DepositResponse)
     /// Failed to initiate deposit due to authentication, validation, or anchor service error.
     case failure(error: TransferServerError)
@@ -79,28 +80,30 @@ public enum AnchorFeeResponseEnum: Sendable {
 ///
 /// ```swift
 /// // Initialize service
-/// let result = await TransferServerService.forDomain(domain: "testanchor.stellar.org")
+/// let result = await TransferServerService.forDomain(domain: "https://testanchor.stellar.org")
 /// guard case .success(let service) = result else { return }
 ///
 /// // Get info about supported assets
 /// let info = await service.info()
 ///
 /// // Deposit flow
-/// let depositRequest = DepositRequest(
+/// var depositRequest = DepositRequest(
 ///     assetCode: "USDC",
 ///     account: accountId,
 ///     jwt: jwtToken
 /// )
+/// depositRequest.fundingMethod = "SEPA" // one of the asset's fundingMethods in info
 /// let depositResult = await service.deposit(request: depositRequest)
 ///
 /// // Withdraw flow
-/// let withdrawRequest = WithdrawRequest(
+/// var withdrawRequest = WithdrawRequest(
 ///     type: "bank_account",
 ///     assetCode: "USDC",
-///     account: accountId,
-///     dest: "123456789", // Bank account number
 ///     jwt: jwtToken
 /// )
+/// withdrawRequest.fundingMethod = "bank_account"
+/// withdrawRequest.account = accountId
+/// withdrawRequest.dest = "123456789" // Bank account number
 /// let withdrawResult = await service.withdraw(request: withdrawRequest)
 /// ```
 ///
@@ -111,7 +114,7 @@ public enum AnchorFeeResponseEnum: Sendable {
 /// ```swift
 /// // Deposit with exchange (e.g., receive BRL, send USDC to Stellar)
 /// let exchangeRequest = DepositExchangeRequest(
-///     destinationAsset: "stellar:USDC:G...",
+///     destinationAsset: "USDC",
 ///     sourceAsset: "iso4217:BRL",
 ///     amount: "1000",
 ///     account: accountId,
@@ -179,7 +182,8 @@ public final class TransferServerService: @unchecked Sendable {
     /// Initiates a SEP-6 deposit flow to convert external assets into Stellar tokens via an anchor.
     ///
     /// - Parameter request: Deposit request containing asset code, destination account, and optional parameters
-    /// - Returns: DepositResponseEnum with instructions for transferring external assets to the anchor, or an error
+    /// - Returns: DepositResponseEnum with instructions for transferring external assets to the anchor if it has them
+    ///   already (otherwise they come with `GET /transaction`), or an error
     public func deposit(request: DepositRequest) async -> DepositResponseEnum {
         var requestPath = "/deposit?asset_code=\(request.assetCode.urlQueryValueEncoded)&account=\(request.account.urlQueryValueEncoded)"
         if let memoType = request.memoType {
@@ -193,6 +197,9 @@ public final class TransferServerService: @unchecked Sendable {
         }
         if let type = request.type {
             requestPath += "&type=\(type.urlQueryValueEncoded)"
+        }
+        if let fundingMethod = request.fundingMethod {
+            requestPath += "&funding_method=\(fundingMethod.urlQueryValueEncoded)"
         }
         if let walletName = request.walletName {
             requestPath += "&wallet_name=\(walletName.urlQueryValueEncoded)"
@@ -245,7 +252,8 @@ public final class TransferServerService: @unchecked Sendable {
     /// Initiates a SEP-6 deposit with asset conversion using SEP-38 quotes for non-equivalent token exchange.
     ///
     /// - Parameter request: Exchange deposit request specifying source asset, destination asset, amount, and account
-    /// - Returns: DepositResponseEnum with conversion details and instructions, or an error
+    /// - Returns: DepositResponseEnum with instructions for transferring external assets to the anchor if it has them
+    ///   already (otherwise they come with `GET /transaction`), or an error
     public func depositExchange(request: DepositExchangeRequest) async -> DepositResponseEnum {
         var requestPath = "/deposit-exchange?destination_asset=\(request.destinationAsset.urlQueryValueEncoded)&source_asset=\(request.sourceAsset.urlQueryValueEncoded)&amount=\(request.amount.urlQueryValueEncoded)&account=\(request.account.urlQueryValueEncoded)"
         if let quoteId = request.quoteId {
@@ -262,6 +270,9 @@ public final class TransferServerService: @unchecked Sendable {
         }
         if let type = request.type {
             requestPath += "&type=\(type.urlQueryValueEncoded)"
+        }
+        if let fundingMethod = request.fundingMethod {
+            requestPath += "&funding_method=\(fundingMethod.urlQueryValueEncoded)"
         }
         if let walletName = request.walletName {
             requestPath += "&wallet_name=\(walletName.urlQueryValueEncoded)"
@@ -314,6 +325,9 @@ public final class TransferServerService: @unchecked Sendable {
     /// - Returns: WithdrawResponseEnum with instructions for receiving off-chain assets, or an error
     public func withdraw(request: WithdrawRequest) async -> WithdrawResponseEnum {
         var requestPath = "/withdraw?type=\(request.type.urlQueryValueEncoded)&asset_code=\(request.assetCode.urlQueryValueEncoded)"
+        if let fundingMethod = request.fundingMethod {
+            requestPath += "&funding_method=\(fundingMethod.urlQueryValueEncoded)"
+        }
         if let dest = request.dest {
             requestPath += "&dest=\(dest.urlQueryValueEncoded)"
         }
@@ -386,6 +400,9 @@ public final class TransferServerService: @unchecked Sendable {
     /// - Returns: WithdrawResponseEnum with conversion details and instructions, or an error
     public func withdrawExchange(request: WithdrawExchangeRequest) async -> WithdrawResponseEnum {
         var requestPath = "/withdraw-exchange?type=\(request.type.urlQueryValueEncoded)&source_asset=\(request.sourceAsset.urlQueryValueEncoded)&destination_asset=\(request.destinationAsset.urlQueryValueEncoded)&amount=\(request.amount.urlQueryValueEncoded)"
+        if let fundingMethod = request.fundingMethod {
+            requestPath += "&funding_method=\(fundingMethod.urlQueryValueEncoded)"
+        }
         if let quoteId = request.quoteId {
             requestPath += "&quote_id=\(quoteId.urlQueryValueEncoded)"
         }
@@ -590,15 +607,22 @@ public final class TransferServerService: @unchecked Sendable {
         }
     }
     
-    /// Updates a SEP-6 transaction with additional customer information when requested by the anchor via pending_transaction_info_update status.
+    /// Corrects values of a SEP-6 transaction that the wallet sent for the `fields` of the anchor's `/info`.
     ///
-    /// - Parameter id: The anchor's transaction ID requiring additional information
+    /// SEP-6 deprecates these `fields`, so this method is for anchors that still use them. Call it when the
+    /// transaction has the status `pending_transaction_info_update`; its `required_info_updates` names the
+    /// values to correct. An anchor should reject an update that it did not ask for.
+    ///
+    /// Corrections of bank and personal data go through SEP-12 with `KycService.putCustomerInfo(request:)`. The
+    /// status for them is `pending_customer_info_update`.
+    ///
+    /// - Parameter id: The anchor's ID of the transaction
     /// - Parameter jwt: SEP-10 authentication token for the transaction owner
     /// - Parameter contentType: HTTP content type for the request body (e.g., application/json or multipart/form-data)
-    /// - Parameter body: Encoded request data containing the required customer information updates
+    /// - Parameter body: Encoded request body. For `application/json` it is an object with the member `transaction`, which holds the values by the names in `required_info_updates`, for example `{"transaction": {"dest": "12345678901234"}}`
     /// - Returns: AnchorTransactionResponseEnum with updated transaction details, or an error
     public func patchTransaction(id:String, jwt:String?, contentType:String, body:Data) async -> AnchorTransactionResponseEnum {
-        let requestPath = "/transaction/\(id.urlPathEncoded)"
+        let requestPath = "/transactions/\(id.urlPathEncoded)"
         
         let result = await serviceHelper.PATCHRequestWithPath(path: requestPath, jwtToken: jwt, contentType: contentType, body: body)
         switch result {

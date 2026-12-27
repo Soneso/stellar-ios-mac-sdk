@@ -42,8 +42,8 @@ public struct DepositExchangeRequest: Sendable {
     /// The id returned from a SEP-38 POST /quote response.
     /// If this parameter is provided and the user delivers the deposit funds to the anchor before
     /// the quote expiration, the anchor should respect the conversion rate agreed in that quote.
-    /// If the values of destination_asset, source_asset and amount conflict with the ones used to
-    /// create the SEP-38 quote, this request should be rejected with a 400.
+    /// If the values of destination_asset, source_asset, amount and funding_method conflict with the
+    /// ones used to create the SEP-38 quote, this request should be rejected with a 400.
     public var quoteId:String?
     
     
@@ -65,7 +65,14 @@ public struct DepositExchangeRequest: Sendable {
     /// Type of deposit. If the anchor supports multiple deposit methods (e.g. SEPA or SWIFT),
     /// the wallet should specify type. This field may be necessary for the anchor to determine
     /// which KYC fields to collect.
+    /// SEP-6 deprecates this field in favor of `funding_method`.
     public var type:String?
+
+    /// Method of transferring or settling the asset for the deposit, for example SEPA or SWIFT.
+    /// SEP-6 requires it, because the anchor derives from it which KYC information to collect.
+    /// Must be one of the `fundingMethods` of the asset in the /info response.
+    /// An older anchor may read only `type`.
+    public var fundingMethod:String?
 
     /// In communications about the deposit, anchor should display the wallet name to the user
     /// to explain where funds are going. However, anchors should use client_domain (for non-custodial)

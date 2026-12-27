@@ -46,28 +46,26 @@ class Parser {
         - Parameter tokens: Token stream describing a TOML data structure
     */
     private func parse(tokens: [Token]) throws {
-        // A dispatch table for parsing TOML tables
-        let TokenMap: [Token: (Token, inout [Token]) throws -> ()] = [
-            .Identifier("1"): setValue,
-            .IntegerNumber(1): setValue,
-            .DoubleNumber(1.0): setValue,
-            .Boolean(true): setValue,
-            .DateTime(Date()): setValue,
-            .TableBegin: setTable,
-            .ArrayBegin: setArray,
-            .TableArrayBegin: setTableArray,
-            .InlineTableBegin: setInlineTable
-        ]
-
         // Convert tokens to values in the Toml
         var myTokens = tokens
 
         while !myTokens.isEmpty {
             let token = myTokens.remove(at: 0)
-            if case .Key(let val) = token {
-                currentKey = val
-            } else {
-                try TokenMap[token]!(token, &myTokens)
+            switch token {
+                case .Key(let val):
+                    currentKey = val
+                case .TableBegin:
+                    try setTable(tokens: &myTokens)
+                case .ArrayBegin:
+                    try setArray(tokens: &myTokens)
+                case .TableArrayBegin:
+                    try setTableArray(tokens: &myTokens)
+                case .InlineTableBegin:
+                    try setInlineTable(tokens: &myTokens)
+                default:
+                    // The functions above take the tokens up to the end of what they read,
+                    // so only a value remains.
+                    try setValue(currToken: token)
             }
         }
     }
@@ -76,6 +74,8 @@ class Parser {
         Given a TOML token stream construct an array.
 
         - Parameter tokens: Token stream describing array
+
+        - Throws: `TomlError.SyntaxError` if the closing bracket is missing
 
         - Returns: Array populated with values from token stream
     */
@@ -106,7 +106,7 @@ class Parser {
             }
         }
 
-        return array
+        throw TomlError.SyntaxError("Array must contain a closing bracket")
     }
 
     private func processInlineTable(tokens: inout [Token]) throws -> Toml {
@@ -120,9 +120,8 @@ class Parser {
         Given a value token set its value in the `table`
 
         - Parameter currToken: A value token that is currently being parsed
-        - Parameter tokens: Array of remaining tokens in the stream
     */
-    private func setValue(currToken: Token, tokens: inout [Token]) throws {
+    private func setValue(currToken: Token) throws {
         var key = keyPath
         key.append(currentKey)
 
@@ -137,12 +136,10 @@ class Parser {
         Given a table extract all associated tokens from the stream and create
         a new dictionary.
 
-        - Parameter currToken: A `Token.TableBegin` token
-        - Parameter table: Parent table to save resulting table to
+        - Parameter tokens: The tokens after the `Token.TableBegin`
     */
-    private func setTable(currToken: Token, tokens: inout [Token]) throws {
+    private func setTable(tokens: inout [Token]) throws {
         var tableExists = false
-        var emptyTableSep = false
         // clear out the keyPath
         keyPath.removeAll()
 
@@ -163,13 +160,7 @@ class Parser {
                 try parse(tokens: tableTokens)
                 tableExists = true
                 break
-            } else if case .TableSep = subToken {
-                if emptyTableSep {
-                    throw TomlError.SyntaxError("Must not have un-named implicit tables")
-                }
-                emptyTableSep = true
             } else if case .Identifier(let val) = subToken {
-                emptyTableSep = false
                 keyPath.append(val)
                 toml.setTable(key: keyPath)
             }
@@ -180,7 +171,7 @@ class Parser {
         }
     }
 
-    private func setTableArray(currToken: Token, tokens: inout [Token]) throws {
+    private func setTableArray(tokens: inout [Token]) throws {
         // clear out the keyPath
         keyPath.removeAll()
 
@@ -194,7 +185,10 @@ class Parser {
                 let tableTokens = getTableTokens(keyPath: keyPath, tokens: &tokens)
 
                 if toml.hasKey(key: keyPath) {
-                    var arr: [Toml] = toml.array(keyPath)!
+                    // An array of tables made by headers has at least one entry.
+                    guard var arr: [Toml] = toml.array(keyPath), !arr.isEmpty else {
+                        throw TomlError.DuplicateKey(String(describing: keyPath))
+                    }
                     let tableParser = Parser()
                     try tableParser.parse(tokens: tableTokens)
                     arr.append(tableParser.toml)
@@ -215,10 +209,9 @@ class Parser {
         Given an inline table extract all associated tokens from the stream
         and create a new dictionary.
 
-        - Parameter currToken: A `Token.InlineTableBegin` token
-        - Parameter table: Parent table to save resulting inline table to
+        - Parameter tokens: The tokens after the `Token.InlineTableBegin`
     */
-    private func setInlineTable(currToken: Token, tokens: inout [Token]) throws {
+    private func setInlineTable(tokens: inout [Token]) throws {
         keyPath.append(currentKey)
 
         let tableTokens = extractTableTokens(tokens: &tokens, inline: true)
@@ -233,10 +226,9 @@ class Parser {
     /**
         Given an array save it to the parent table
 
-        - Parameter currToken: A `Token.ArrayBegin` token
-        - Parameter table: Parent table to save resulting inline table to
+        - Parameter tokens: The tokens after the `Token.ArrayBegin`
     */
-    private func setArray(currToken: Token, tokens: inout [Token]) throws {
+    private func setArray(tokens: inout [Token]) throws {
         let arr: [Any] = try parse(tokens: &tokens)
 
         var myKeyPath = keyPath

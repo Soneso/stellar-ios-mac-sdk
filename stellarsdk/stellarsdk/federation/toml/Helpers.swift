@@ -86,7 +86,7 @@ func checkAndSetArray<T: SetValueProtocol>(check: [Any], key: [String], out: ino
 */
 func trimStringIdentifier(_ input: String, _ quote: String = "\"") -> String {
     let pattern = quote + "(.+)" + quote + "[ \t]*="
-    let regex = try! NSRegularExpression(pattern: pattern, options: [])
+    let regex = try! NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators])
     let matches = regex.matches(in: input, options: [],
         range: NSMakeRange(0, input.utf16.count))
     let nss = NSString(string: input)
@@ -135,8 +135,8 @@ func getTableTokens(keyPath: [String], tokens: inout [Token]) -> [Token] {
 
                 // If the new table is nested within the current one
                 // include it, otherwise we are finished.
-                if subKeyPath.count == 1 {
-                    // top-level - break
+                if subKeyPath.count <= 1 {
+                    // top-level or without a name - break
                     break nestedTableLoop
                 }
 
@@ -168,6 +168,7 @@ func getTableTokens(keyPath: [String], tokens: inout [Token]) -> [Token] {
 
 func extractTableTokens(tokens: inout [Token], inline: Bool = false) -> [Token] {
     var tableTokens = [Token]()
+    var openInlineTables = 0
     while !tokens.isEmpty {
         let tableToken = tokens[0]
 
@@ -175,10 +176,13 @@ func extractTableTokens(tokens: inout [Token], inline: Bool = false) -> [Token] 
             tokens.remove(at: 0)
         }
 
-        if case .InlineTableEnd = tableToken {
-            if inline {
+        if case .InlineTableBegin = tableToken {
+            openInlineTables += 1
+        } else if case .InlineTableEnd = tableToken {
+            if inline && openInlineTables == 0 {
                 break
             }
+            openInlineTables -= 1
         } else if case .TableBegin = tableToken {
             break
         } else if case .TableArrayBegin = tableToken {

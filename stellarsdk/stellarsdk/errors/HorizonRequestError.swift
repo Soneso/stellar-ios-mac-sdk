@@ -10,7 +10,7 @@ import Foundation
 
 /// Errors that can occur when making requests to the Horizon API server.
 public enum HorizonRequestError: Error, Sendable {
-    /// The request failed due to a network or connection error.
+    /// The connection to the server failed, or the server answered with an HTTP status without its own case.
     case requestFailed(message: String, horizonErrorResponse:ErrorResponse?)
     /// The request was invalid or malformed. HTTP status code 400.
     case badRequest(message:String, horizonErrorResponse:BadRequestErrorResponse?)

@@ -96,35 +96,34 @@ public enum GetCustomerFilesResponseEnum: Sendable {
 /// let jwtToken = "..." // Obtained from WebAuthenticator
 ///
 /// // Step 3: Check what fields are required
-/// let getRequest = GetCustomerInfoRequest(
-///     account: userAccountId,
-///     jwt: jwtToken
-/// )
+/// var getRequest = GetCustomerInfoRequest(jwt: jwtToken)
+/// getRequest.account = userAccountId
 ///
 /// let getResult = await kycService.getCustomerInfo(request: getRequest)
 /// switch getResult {
 /// case .success(let response):
 ///     if response.status == "NEEDS_INFO" {
 ///         // Check response.fields to see what's required
-///         print("Required fields: \(response.fields?.keys ?? [])")
+///         print("Required fields: \(response.fields?.keys.sorted() ?? [])")
 ///     }
 /// case .failure(let error):
 ///     print("Error: \(error)")
 /// }
 ///
 /// // Step 4: Upload customer information
-/// let putRequest = PutCustomerInfoRequest(jwt: jwtToken)
+/// var putRequest = PutCustomerInfoRequest(jwt: jwtToken)
 /// putRequest.account = userAccountId
-/// putRequest.firstName = "John"
-/// putRequest.lastName = "Doe"
-/// putRequest.emailAddress = "john@example.com"
-/// putRequest.birthDate = "1990-01-01"
+/// putRequest.fields = [
+///     .firstName("John"),
+///     .lastName("Doe"),
+///     .emailAddress("john@example.com"),
+///     .birthDate(DateFormatter.iso8601.date(from: "1990-01-01T00:00:00Z")!)
+/// ]
 ///
 /// let putResult = await kycService.putCustomerInfo(request: putRequest)
 /// switch putResult {
 /// case .success(let response):
-///     print("Customer ID: \(response.id ?? "")")
-///     print("Status: \(response.status ?? "")")
+///     print("Customer ID: \(response.id)")
 /// case .failure(let error):
 ///     print("Upload failed: \(error)")
 /// }
@@ -143,11 +142,11 @@ public enum GetCustomerFilesResponseEnum: Sendable {
 /// switch fileResult {
 /// case .success(let response):
 ///     // Use file ID in PUT /customer request
-///     let fileId = response.id
+///     let fileId = response.fileId
 ///
-///     let putRequest = PutCustomerInfoRequest(jwt: jwtToken)
+///     var putRequest = PutCustomerInfoRequest(jwt: jwtToken)
 ///     putRequest.account = userAccountId
-///     putRequest.photoIdFrontFileId = fileId
+///     putRequest.extraFields = ["photo_id_front_file_id": fileId]
 ///
 ///     let result = await kycService.putCustomerInfo(request: putRequest)
 /// case .failure(let error):
@@ -160,41 +159,42 @@ public enum GetCustomerFilesResponseEnum: Sendable {
 /// ```swift
 /// // Some anchors require verification of email or phone
 /// // First, submit the contact info
-/// let putRequest = PutCustomerInfoRequest(jwt: jwtToken)
+/// var putRequest = PutCustomerInfoRequest(jwt: jwtToken)
 /// putRequest.account = userAccountId
-/// putRequest.emailAddress = "user@example.com"
-/// await kycService.putCustomerInfo(request: putRequest)
+/// putRequest.fields = [.emailAddress("user@example.com")]
+/// let putResult = await kycService.putCustomerInfo(request: putRequest)
+/// guard case .success(let customer) = putResult else { return }
 ///
 /// // User receives verification code via email
 /// // Submit the verification code
-/// let verifyRequest = PutCustomerVerificationRequest(
-///     id: customerId,
-///     jwt: jwtToken
-/// )
-/// verifyRequest.emailAddressVerification = "123456" // Code from email
+/// var verifyRequest = PutCustomerInfoRequest(jwt: jwtToken)
+/// verifyRequest.id = customer.id
+/// verifyRequest.extraFields = ["email_address_verification": "123456"] // Code from email
 ///
-/// let result = await kycService.putCustomerVerification(request: verifyRequest)
+/// let result = await kycService.putCustomerInfo(request: verifyRequest)
 /// ```
 ///
 /// ## Example: Check KYC Status
 ///
 /// ```swift
-/// let getRequest = GetCustomerInfoRequest(
-///     account: userAccountId,
-///     jwt: jwtToken
-/// )
+/// var getRequest = GetCustomerInfoRequest(jwt: jwtToken)
+/// getRequest.account = userAccountId
 ///
 /// let result = await kycService.getCustomerInfo(request: getRequest)
 /// if case .success(let response) = result {
 ///     switch response.status {
 ///     case "ACCEPTED":
 ///         // KYC approved, can proceed with transactions
+///         break
 ///     case "PROCESSING":
 ///         // KYC under review
+///         break
 ///     case "NEEDS_INFO":
 ///         // Additional information required
+///         break
 ///     case "REJECTED":
 ///         // KYC rejected
+///         break
 ///     default:
 ///         break
 ///     }
@@ -230,18 +230,27 @@ public enum GetCustomerFilesResponseEnum: Sendable {
 /// switch result {
 /// case .success(let response):
 ///     // Handle success
+///     break
 /// case .failure(let error):
 ///     switch error {
 ///     case .badRequest(let message):
 ///         // Invalid field values or missing required fields
+///         break
 ///     case .unauthorized(let message):
 ///         // JWT token invalid or expired
+///         break
 ///     case .notFound(let message):
 ///         // Customer not found
+///         break
 ///     case .payloadTooLarge(let message):
 ///         // File too large
+///         break
 ///     case .horizonError(let horizonError):
 ///         // Network or server error
+///         break
+///     default:
+///         // Other errors, see KycServiceError
+///         break
 ///     }
 /// }
 /// ```

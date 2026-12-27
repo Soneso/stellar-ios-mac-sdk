@@ -66,6 +66,16 @@ class URISchemeUnitTests: XCTestCase {
         return transaction.transactionXDR
     }
 
+    /// Returns the percent-decoded value of a query parameter, nil when the URI does not contain it.
+    private func queryValue(_ name: String, of uri: String) throws -> String? {
+        try XCTUnwrap(URLComponents(string: uri)).queryItems?.first { $0.name == name }?.value
+    }
+
+    /// Returns a text of `length` characters that is longer when URL-encoded.
+    private func message(ofLength length: Int) -> String {
+        String(String(repeating: "Grüße an ", count: length).prefix(length))
+    }
+
     // MARK: - URIScheme Constants Tests
 
     func testURISchemeNameConstant() {
@@ -156,31 +166,18 @@ class URISchemeUnitTests: XCTestCase {
         XCTAssertTrue(uri.contains("pubkey=\(testSourceAccountId)"))
     }
 
-    func testGetSignTransactionURIWithMessageAtMaxLength() throws {
+    func testGetSignTransactionURIIncludesMessageOfUpTo300Characters() throws {
         let transactionXDR = try createTestTransactionXDR()
-        // Create a message just under the max length (299 characters)
-        let message = String(repeating: "a", count: 299)
-
-        let uri = uriScheme.getSignTransactionURI(
-            transactionXDR: transactionXDR,
-            message: message
-        )
-
-        XCTAssertTrue(uri.contains("msg="))
+        for length in [299, 300] {
+            let message = message(ofLength: length)
+            let uri = uriScheme.getSignTransactionURI(transactionXDR: transactionXDR, message: message)
+            XCTAssertEqual(try queryValue("msg", of: uri), message, "message of \(length) characters")
+        }
     }
 
-    func testGetSignTransactionURIWithMessageExceedingMaxLength() throws {
-        let transactionXDR = try createTestTransactionXDR()
-        // Create a message at exactly the max length (300 characters) - should NOT be included
-        let message = String(repeating: "a", count: 300)
-
-        let uri = uriScheme.getSignTransactionURI(
-            transactionXDR: transactionXDR,
-            message: message
-        )
-
-        // Message at or exceeding max length should not be included
-        XCTAssertFalse(uri.contains("msg="))
+    func testGetSignTransactionURILeavesOutMessageOf301Characters() throws {
+        let uri = uriScheme.getSignTransactionURI(transactionXDR: try createTestTransactionXDR(), message: message(ofLength: 301))
+        XCTAssertNil(try queryValue("msg", of: uri))
     }
 
     func testGetSignTransactionURIWithNetworkPassphrase() throws {
@@ -357,6 +354,50 @@ class URISchemeUnitTests: XCTestCase {
         XCTAssertTrue(uri.contains("memo="))
     }
 
+    func testGetPayOperationURITakesBase64HashMemoAsIs() throws {
+        let hash = Data((0..<32).map { UInt8(0xE0 + $0) })
+        for (memoType, sepMemoType) in [(MemoTypeAsString.HASH, "MEMO_HASH"), (MemoTypeAsString.RETURN, "MEMO_RETURN")] {
+            let uri = uriScheme.getPayOperationURI(destination: testDestinationAccountId, memo: hash.base64EncodedString(), memoType: memoType)
+
+            XCTAssertEqual(try queryValue("memo", of: uri).flatMap { Data(base64Encoded: $0) }, hash, sepMemoType)
+            XCTAssertTrue(uri.contains("&memo=4OHi4%2BTl5ufo6err7O3u7%2FDx8vP09fb3%2BPn6%2B%2Fz9%2Fv8%3D&"), uri)
+            XCTAssertEqual(try queryValue("memo_type", of: uri), sepMemoType)
+        }
+    }
+
+    func testGetPayOperationURIEncodesPlainTextHashMemo() throws {
+        let memo = "0123456789abcdef0123456789abcdef"
+        for (memoType, sepMemoType) in [(MemoTypeAsString.HASH, "MEMO_HASH"), (MemoTypeAsString.RETURN, "MEMO_RETURN")] {
+            let uri = uriScheme.getPayOperationURI(destination: testDestinationAccountId, memo: memo, memoType: memoType)
+
+            XCTAssertEqual(try queryValue("memo", of: uri).flatMap { Data(base64Encoded: $0) }, Data(memo.utf8), sepMemoType)
+            XCTAssertEqual(try queryValue("memo_type", of: uri), sepMemoType)
+        }
+    }
+
+    func testGetPayOperationURITakesBothFormsOfTheMemoType() throws {
+        for (memoType, sepMemoType, memo, memoInURI) in [
+            (MemoTypeAsString.TEXT, "MEMO_TEXT", "order 7", "order 7"),
+            (MemoTypeAsString.ID, "MEMO_ID", "12345", "12345"),
+            (MemoTypeAsString.HASH, "MEMO_HASH", "order 7", "b3JkZXIgNw=="),
+            (MemoTypeAsString.RETURN, "MEMO_RETURN", "order 7", "b3JkZXIgNw==")
+        ] {
+            let uri = uriScheme.getPayOperationURI(destination: testDestinationAccountId, memo: memo, memoType: sepMemoType)
+
+            XCTAssertEqual(try queryValue("memo", of: uri), memoInURI, sepMemoType)
+            XCTAssertEqual(try queryValue("memo_type", of: uri), sepMemoType)
+            XCTAssertEqual(uri, uriScheme.getPayOperationURI(destination: testDestinationAccountId, memo: memo, memoType: memoType))
+        }
+    }
+
+    func testGetPayOperationURITakesNilMemoTypeAsText() throws {
+        let uri = uriScheme.getPayOperationURI(destination: testDestinationAccountId, memo: "order 7", memoType: nil)
+
+        XCTAssertEqual(try queryValue("memo", of: uri), "order 7")
+        XCTAssertEqual(try queryValue("memo_type", of: uri), "MEMO_TEXT")
+        XCTAssertEqual(uri, uriScheme.getPayOperationURI(destination: testDestinationAccountId, memo: "order 7", memoType: MemoTypeAsString.TEXT))
+    }
+
     func testGetPayOperationURIWithCallback() {
         let callback = "url:https://example.com/callback"
 
@@ -368,28 +409,17 @@ class URISchemeUnitTests: XCTestCase {
         XCTAssertTrue(uri.contains("callback="))
     }
 
-    func testGetPayOperationURIWithMessageAtMaxLength() {
-        // Create a message just under the max length (299 characters)
-        let message = String(repeating: "b", count: 299)
-
-        let uri = uriScheme.getPayOperationURI(
-            destination: testDestinationAccountId,
-            message: message
-        )
-
-        XCTAssertTrue(uri.contains("msg="))
+    func testGetPayOperationURIIncludesMessageOfUpTo300Characters() throws {
+        for length in [299, 300] {
+            let message = message(ofLength: length)
+            let uri = uriScheme.getPayOperationURI(destination: testDestinationAccountId, message: message)
+            XCTAssertEqual(try queryValue("msg", of: uri), message, "message of \(length) characters")
+        }
     }
 
-    func testGetPayOperationURIWithMessageExceedingMaxLength() {
-        // Create a message at exactly the max length (300 characters) - should NOT be included
-        let message = String(repeating: "b", count: 300)
-
-        let uri = uriScheme.getPayOperationURI(
-            destination: testDestinationAccountId,
-            message: message
-        )
-
-        XCTAssertFalse(uri.contains("msg="))
+    func testGetPayOperationURILeavesOutMessageOf301Characters() throws {
+        let uri = uriScheme.getPayOperationURI(destination: testDestinationAccountId, message: message(ofLength: 301))
+        XCTAssertNil(try queryValue("msg", of: uri))
     }
 
     func testGetPayOperationURIWithNetworkPassphrase() {
@@ -1513,32 +1543,6 @@ class URISchemeUnitTests: XCTestCase {
 
         XCTAssertTrue(uri.contains("memo=\(idMemo)"))
         XCTAssertTrue(uri.contains("memo_type=MEMO_ID"))
-    }
-
-    func testPayOperationURIWithHashMemoEncoding() {
-        let hashHex = "0123456789abcdef0123456789abcdef"
-
-        let uri = uriScheme.getPayOperationURI(
-            destination: testDestinationAccountId,
-            memo: hashHex,
-            memoType: MemoTypeAsString.HASH
-        )
-
-        XCTAssertTrue(uri.contains("memo="))
-        XCTAssertTrue(uri.contains("memo_type=MEMO_HASH"))
-    }
-
-    func testPayOperationURIWithReturnMemoEncoding() {
-        let returnHash = "fedcba9876543210fedcba9876543210"
-
-        let uri = uriScheme.getPayOperationURI(
-            destination: testDestinationAccountId,
-            memo: returnHash,
-            memoType: MemoTypeAsString.RETURN
-        )
-
-        XCTAssertTrue(uri.contains("memo="))
-        XCTAssertTrue(uri.contains("memo_type=MEMO_RETURN"))
     }
 
     // MARK: - Asset Code Validation Tests
