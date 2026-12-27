@@ -821,6 +821,209 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         ServerMock.remove(mock: mock)
     }
 
+    // MARK: - funding_method Tests
+
+    func testDepositWithoutFundingMethodSendsExactQuery() async {
+        let query = await depositQuery(depositRequest())
+
+        XCTAssertEqual(query, "asset_code=USDC&account=GTEST&memo_type=text&memo=a%20b&email_address=user@example.com&type=SWIFT&wallet_name=Wallet&wallet_url=https://wallet.example.com&lang=en&on_change_callback=https://callback.example.com&amount=100.5&country_code=USA&claimable_balance_supported=true&customer_id=c1&location_id=l1&custom_field=x%26y")
+    }
+
+    func testDepositExchangeWithoutFundingMethodSendsExactQuery() async {
+        let query = await depositExchangeQuery(depositExchangeRequest())
+
+        XCTAssertEqual(query, "destination_asset=stellar:USDC:GTEST&source_asset=iso4217:USD&amount=100&account=GTEST&quote_id=q1&memo_type=text&memo=a%20b&email_address=user@example.com&type=SWIFT&wallet_name=Wallet&wallet_url=https://wallet.example.com&lang=en&on_change_callback=https://callback.example.com&country_code=USA&claimable_balance_supported=true&customer_id=c1&location_id=l1&custom_field=x%26y")
+    }
+
+    func testWithdrawWithoutFundingMethodSendsExactQuery() async {
+        let query = await withdrawQuery(withdrawRequest())
+
+        XCTAssertEqual(query, "type=bank_account&asset_code=USDC&dest=123&dest_extra=456&account=GTEST&memo=7&memo_type=id&wallet_name=Wallet&wallet_url=https://wallet.example.com&lang=en&on_change_callback=https://callback.example.com&amount=100.5&country_code=USA&refund_memo=a%20b&refund_memo_type=text&customer_id=c1&location_id=l1&custom_field=x%26y")
+    }
+
+    func testWithdrawExchangeWithoutFundingMethodSendsExactQuery() async {
+        let query = await withdrawExchangeQuery(withdrawExchangeRequest())
+
+        XCTAssertEqual(query, "type=bank_account&source_asset=stellar:USDC:GTEST&destination_asset=iso4217:USD&amount=100&quote_id=q1&dest=123&dest_extra=456&account=GTEST&memo=7&memo_type=id&wallet_name=Wallet&wallet_url=https://wallet.example.com&lang=en&on_change_callback=https://callback.example.com&country_code=USA&refund_memo=a%20b&refund_memo_type=text&customer_id=c1&location_id=l1&custom_field=x%26y")
+    }
+
+    func testDepositSendsFundingMethodBesideType() async {
+        var request = depositRequest()
+        request.fundingMethod = "A&B=1"
+
+        let query = await depositQuery(request)
+
+        XCTAssertEqual(values(of: "funding_method", in: query), ["A&B=1"])
+        XCTAssertEqual(values(of: "type", in: query), ["SWIFT"])
+    }
+
+    func testDepositExchangeSendsFundingMethodBesideType() async {
+        var request = depositExchangeRequest()
+        request.fundingMethod = "SEPA"
+
+        let query = await depositExchangeQuery(request)
+
+        XCTAssertEqual(values(of: "funding_method", in: query), ["SEPA"])
+        XCTAssertEqual(values(of: "type", in: query), ["SWIFT"])
+    }
+
+    func testWithdrawSendsFundingMethodBesideType() async {
+        var request = withdrawRequest()
+        request.fundingMethod = "SEPA"
+
+        let query = await withdrawQuery(request)
+
+        XCTAssertEqual(values(of: "funding_method", in: query), ["SEPA"])
+        XCTAssertEqual(values(of: "type", in: query), ["bank_account"])
+    }
+
+    func testWithdrawExchangeSendsFundingMethodBesideType() async {
+        var request = withdrawExchangeRequest()
+        request.fundingMethod = "SEPA"
+
+        let query = await withdrawExchangeQuery(request)
+
+        XCTAssertEqual(values(of: "funding_method", in: query), ["SEPA"])
+        XCTAssertEqual(values(of: "type", in: query), ["bank_account"])
+    }
+
+    func testFundingMethodWithoutTypeSendsNoType() async {
+        var deposit = depositRequest()
+        deposit.type = nil
+        deposit.fundingMethod = "SEPA"
+        var depositExchange = depositExchangeRequest()
+        depositExchange.type = nil
+        depositExchange.fundingMethod = "SEPA"
+
+        for query in [await depositQuery(deposit), await depositExchangeQuery(depositExchange)] {
+            XCTAssertEqual(values(of: "funding_method", in: query), ["SEPA"])
+            XCTAssertEqual(values(of: "type", in: query), [])
+        }
+    }
+
+    /// The decoded values of every query item called `name`, so that a duplicate shows.
+    private func values(of name: String, in query: String?) -> [String?] {
+        var components = URLComponents()
+        components.percentEncodedQuery = query
+        return (components.queryItems ?? []).filter { $0.name == name }.map(\.value)
+    }
+
+    /// A deposit request with every parameter set except `fundingMethod`. It has a single extra
+    /// field, because the order of several is not defined.
+    private func depositRequest() -> DepositRequest {
+        var request = DepositRequest(assetCode: "USDC", account: "GTEST")
+        request.memoType = "text"
+        request.memo = "a b"
+        request.emailAddress = "user@example.com"
+        request.type = "SWIFT"
+        request.walletName = "Wallet"
+        request.walletUrl = "https://wallet.example.com"
+        request.lang = "en"
+        request.onChangeCallback = "https://callback.example.com"
+        request.amount = "100.5"
+        request.countryCode = "USA"
+        request.claimableBalanceSupported = "true"
+        request.customerId = "c1"
+        request.locationId = "l1"
+        request.extraFields = ["custom_field": "x&y"]
+        return request
+    }
+
+    /// The exchange counterpart of `depositRequest()`.
+    private func depositExchangeRequest() -> DepositExchangeRequest {
+        var request = DepositExchangeRequest(destinationAsset: "stellar:USDC:GTEST", sourceAsset: "iso4217:USD", amount: "100", account: "GTEST")
+        request.quoteId = "q1"
+        request.memoType = "text"
+        request.memo = "a b"
+        request.emailAddress = "user@example.com"
+        request.type = "SWIFT"
+        request.walletName = "Wallet"
+        request.walletUrl = "https://wallet.example.com"
+        request.lang = "en"
+        request.onChangeCallback = "https://callback.example.com"
+        request.countryCode = "USA"
+        request.claimableBalanceSupported = "true"
+        request.customerId = "c1"
+        request.locationId = "l1"
+        request.extraFields = ["custom_field": "x&y"]
+        return request
+    }
+
+    /// A withdraw request with every parameter set except `fundingMethod`. It has a single extra
+    /// field, because the order of several is not defined.
+    private func withdrawRequest() -> WithdrawRequest {
+        var request = WithdrawRequest(type: "bank_account", assetCode: "USDC")
+        request.dest = "123"
+        request.destExtra = "456"
+        request.account = "GTEST"
+        request.memo = "7"
+        request.memoType = "id"
+        request.walletName = "Wallet"
+        request.walletUrl = "https://wallet.example.com"
+        request.lang = "en"
+        request.onChangeCallback = "https://callback.example.com"
+        request.amount = "100.5"
+        request.countryCode = "USA"
+        request.refundMemo = "a b"
+        request.refundMemoType = "text"
+        request.customerId = "c1"
+        request.locationId = "l1"
+        request.extraFields = ["custom_field": "x&y"]
+        return request
+    }
+
+    /// The exchange counterpart of `withdrawRequest()`.
+    private func withdrawExchangeRequest() -> WithdrawExchangeRequest {
+        var request = WithdrawExchangeRequest(sourceAsset: "stellar:USDC:GTEST", destinationAsset: "iso4217:USD", amount: "100", type: "bank_account")
+        request.quoteId = "q1"
+        request.dest = "123"
+        request.destExtra = "456"
+        request.account = "GTEST"
+        request.memo = "7"
+        request.memoType = "id"
+        request.walletName = "Wallet"
+        request.walletUrl = "https://wallet.example.com"
+        request.lang = "en"
+        request.onChangeCallback = "https://callback.example.com"
+        request.countryCode = "USA"
+        request.refundMemo = "a b"
+        request.refundMemoType = "text"
+        request.customerId = "c1"
+        request.locationId = "l1"
+        request.extraFields = ["custom_field": "x&y"]
+        return request
+    }
+
+    private func depositQuery(_ request: DepositRequest) async -> String? {
+        await sentQuery(path: "/deposit") { _ = await transferServerService.deposit(request: request) }
+    }
+
+    private func depositExchangeQuery(_ request: DepositExchangeRequest) async -> String? {
+        await sentQuery(path: "/deposit-exchange") { _ = await transferServerService.depositExchange(request: request) }
+    }
+
+    private func withdrawQuery(_ request: WithdrawRequest) async -> String? {
+        await sentQuery(path: "/withdraw") { _ = await transferServerService.withdraw(request: request) }
+    }
+
+    private func withdrawExchangeQuery(_ request: WithdrawExchangeRequest) async -> String? {
+        await sentQuery(path: "/withdraw-exchange") { _ = await transferServerService.withdrawExchange(request: request) }
+    }
+
+    /// Returns the percent-encoded query of the `GET` request that `send` makes to `path`, nil when
+    /// none arrives.
+    private func sentQuery(path: String, send: () async -> Void) async -> String? {
+        var query: String?
+        let mock = RequestMock(host: testHost, path: path, httpMethod: "GET") { _, request in
+            query = request.url?.query
+            return "{}"
+        }
+        ServerMock.add(mock: mock)
+        await send()
+        ServerMock.remove(mock: mock)
+        return query
+    }
+
     // MARK: - info Tests (Additional Coverage)
 
     func testInfoWithLanguageParameter() async {
