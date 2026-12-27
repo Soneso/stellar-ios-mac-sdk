@@ -1303,6 +1303,27 @@ final class SorobanServerAdditionalUnitTests: XCTestCase {
         }
     }
 
+    func testHttpErrorNamesTheStatusUnlessTheBodyIsJson() async {
+        let page = "<html><head><title>502 Bad Gateway</title></head></html>"
+        let rpcError = #"{"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": "Internal error"}}"#
+        let cases = [(status: 502, body: page, message: "The server answered with HTTP status 502: \(page)"),
+                     (status: 502, body: "", message: "The server answered with HTTP status 502"),
+                     (status: 429, body: "Too many requests", message: "The server answered with HTTP status 429: Too many requests"),
+                     (status: 500, body: rpcError, message: rpcError)]
+        for (status, body, message) in cases {
+            ServerMock.removeAll()
+            ServerMock.add(mock: RequestMock(host: testHost, path: "/", httpMethod: "POST", statusCode: status) { _, _ in body })
+
+            let response = await server.getHealth()
+
+            guard case .failure(.requestFailed(let receivedMessage)) = response else {
+                XCTFail("expected requestFailed for \(message), got \(response)")
+                continue
+            }
+            XCTAssertEqual(receivedMessage, message)
+        }
+    }
+
     // MARK: - Logging Tests
 
     func testEnableLogging() {

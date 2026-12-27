@@ -150,12 +150,63 @@ class StreamingHelperUnitTests: XCTestCase {
                 }
                 XCTAssertEqual(payload.label, name)
                 let values = Mirror(reflecting: payload.value).children.map { $0.value }
-                XCTAssertEqual((values.first ?? payload.value) as? String, body)
+                let namesStatus = name == "requestFailed" && body == "no document"
+                XCTAssertEqual((values.first ?? payload.value) as? String,
+                               namesStatus ? "The server answered with HTTP status \(status): no document" : body)
                 let document = values.compactMap { $0 as? ErrorResponse }.first
                 let expectsDocument = status != 401 && body != "no document"
                 XCTAssertEqual(document?.title, expectsDocument ? "Title \(status)" : nil)
             }
         }
+    }
+
+    func testStatusWithoutItsOwnCaseIsNamedUnlessTheBodyIsJson() async {
+        let page = "<html><head><title>502 Bad Gateway</title></head></html>"
+        let anchorError = "{\"error\": \"The amount is too low\"}"
+        let document = "{\"type\": \"t\", \"title\": \"Bad Gateway\", \"status\": 502}"
+        let notUTF8 = Data([0xff])
+        let cases: [(status: Int, body: Data, message: String, title: String?)] = [
+            (502, Data(page.utf8), "The server answered with HTTP status 502: \(page)", nil),
+            (502, Data(), "The server answered with HTTP status 502", nil),
+            (520, Data("error code: 520".utf8), "The server answered with HTTP status 520: error code: 520", nil),
+            (502, notUTF8, "The server answered with HTTP status 502: \(HTTPURLResponse.localizedString(forStatusCode: 502))", nil),
+            (422, Data(anchorError.utf8), anchorError, nil),
+            (502, Data("\"Bad Gateway\"".utf8), "\"Bad Gateway\"", nil),
+            (502, Data(document.utf8), document, "Bad Gateway")]
+        for (status, body, message, title) in cases {
+            let result = await whileServing(status: status, body: body) {
+                await StellarSDK(withHorizonUrl: "https://horizon.example.com").accounts.getAccountDetails(accountId: "GABC")
+            }
+            guard case .failure(.requestFailed(let receivedMessage, let receivedDocument)) = result else {
+                XCTFail("expected requestFailed for \(message), got \(result)")
+                continue
+            }
+            XCTAssertEqual(receivedMessage, message)
+            XCTAssertEqual(receivedDocument?.title, title, message)
+        }
+    }
+
+    func testAnchorErrorWithAStatusWithoutItsOwnCaseReachesTheAppAsItsText() async {
+        let result = await whileServing(status: 422, body: Data("{\"error\": \"The amount is too low\"}".utf8)) {
+            await InteractiveService(serviceAddress: "https://horizon.example.com").info()
+        }
+        guard case .failure(.anchorError(let message)) = result else {
+            return XCTFail("expected anchorError, got \(result)")
+        }
+        XCTAssertEqual(message, "The amount is too low")
+    }
+
+    /// Runs `request` while horizon.example.com answers every GET with `status` and `body`.
+    private func whileServing<Response>(status: Int, body: Data, _ request: () async -> Response) async -> Response {
+        URLProtocol.registerClass(ServerMock.self)
+        defer {
+            ServerMock.removeAll()
+            URLProtocol.unregisterClass(ServerMock.self)
+        }
+        let mock = RequestMock(host: "horizon.example.com", path: "*", httpMethod: "GET", statusCode: status) { _, _ in nil }
+        mock.bodyData = body
+        ServerMock.add(mock: mock)
+        return await request()
     }
 
     // MARK: - Lifetime of the connections

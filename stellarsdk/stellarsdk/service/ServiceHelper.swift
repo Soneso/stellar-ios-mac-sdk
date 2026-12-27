@@ -370,10 +370,25 @@ class ServiceHelper: @unchecked Sendable {
         }
     }
 
+    /// The sentence that names the HTTP status of a failed request in the message of its error.
+    static func statusMessage(_ status: Int) -> String {
+        return "The server answered with HTTP status \(status)"
+    }
+
+    /// The message of a `requestFailed` error for an answer with `status`: `message` with the status
+    /// ahead of it. If `body` is JSON, `message` stays as it is, because its readers decode it.
+    static func requestFailedMessage(status: Int, message: String, body: Data) -> String {
+        guard (try? JSONSerialization.jsonObject(with: body, options: .fragmentsAllowed)) == nil else {
+            return message
+        }
+        return message.isEmpty ? statusMessage(status) : "\(statusMessage(status)): \(message)"
+    }
+
     /// Maps the HTTP status of a failed request to its error.
     ///
     /// - Parameter status: The status the server answered with
-    /// - Parameter message: The message of the error
+    /// - Parameter message: The message of the error. Without a `document` it has to name the status
+    ///   itself.
     /// - Parameter document: The body of the answer, nil if it was not read. The error carries the
     ///   Horizon error document if the body is one.
     static func requestError(status: Int, message: String, document: Data?) -> HorizonRequestError {
@@ -409,7 +424,8 @@ class ServiceHelper: @unchecked Sendable {
         case 504:
             return .timeout(message: message, horizonErrorResponse: errorResponse())
         default:
-            return .requestFailed(message: message, horizonErrorResponse: errorResponse())
+            return .requestFailed(message: document.map { requestFailedMessage(status: status, message: message, body: $0) } ?? message,
+                                  horizonErrorResponse: errorResponse())
         }
     }
 

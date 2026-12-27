@@ -1311,7 +1311,7 @@ public class SorobanServer: @unchecked Sendable {
             case 200, 201, 202:
                 return .success(data: data)
             default:
-                return .failure(error: .requestFailed(message: message))
+                return .failure(error: .requestFailed(message: ServiceHelper.requestFailedMessage(status: httpResponse.statusCode, message: message, body: data)))
             }
         } catch {
             return .failure(error: .requestFailed(message: error.localizedDescription))

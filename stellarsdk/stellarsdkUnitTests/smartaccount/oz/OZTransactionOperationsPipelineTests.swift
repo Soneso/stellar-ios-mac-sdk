@@ -4025,7 +4025,7 @@ final class OZTransactionOperationsPipelineTests: XCTestCase {
     func test_simulate_transportFailures_keepTheCauseAndCarryNoEvents() async throws {
         let expectedMessages: [SimulationTransportFailure: String] = [
             .jsonRpcError: "Transaction simulation failed: Simulation error: -32603: Internal error",
-            .http500: "Transaction simulation failed: Simulation error: Internal Server Error",
+            .http500: "Transaction simulation failed: Simulation error: The server answered with HTTP status 500: Internal Server Error",
             .unparsable: "Transaction simulation failed: Simulation error: Parse failure: Invalid JSON",
         ]
         for transport in SimulationTransportFailure.allCases {
