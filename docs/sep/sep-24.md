@@ -477,14 +477,20 @@ if tx.status == "pending_user_transfer_start",
         amount: amount
     )
 
-    let withdrawMemoType = tx.withdrawMemoType ?? "text"
     let memo: Memo
-    switch withdrawMemoType {
-    case "id": memo = Memo.id(UInt64(withdrawMemo) ?? 0)
+    switch tx.withdrawMemoType {
+    case "id":
+        guard let id = UInt64(withdrawMemo) else {
+            throw StellarSDKError.invalidArgument(message: "Invalid id memo")
+        }
+        memo = Memo.id(id)
     case "hash":
-        let data = Data(base64Encoded: withdrawMemo) ?? Data()
-        memo = try Memo.hash(data)
-    default: memo = Memo.text(withdrawMemo)
+        guard let data = Data(base64Encoded: withdrawMemo), data.count == 32 else {
+            throw StellarSDKError.invalidArgument(message: "Invalid hash memo")
+        }
+        memo = Memo.hash(data)
+    case "text": memo = Memo.text(withdrawMemo)
+    default: throw StellarSDKError.invalidArgument(message: "Unknown memo type")
     }
 
     let sourceAccount = try Account(
@@ -534,8 +540,8 @@ case .success(let response):
     if let amountOut = tx.amountOut {
         print("Amount out: \(amountOut)")
     }
-    if let amountFee = tx.amountFee {
-        print("Fee: \(amountFee)")
+    if let fee = tx.feeDetails?.total ?? tx.amountFee {
+        print("Fee: \(fee)")
     }
     if let message = tx.message {
         print("Message: \(message)")
@@ -661,8 +667,9 @@ The `Sep24Transaction` object contains detailed information about a transaction.
 | `amountInAsset` | `String?` | Asset received (SEP-38 format) |
 | `amountOut` | `String?` | Amount sent to user |
 | `amountOutAsset` | `String?` | Asset sent (SEP-38 format) |
-| `amountFee` | `String?` | Fee charged by anchor |
-| `amountFeeAsset` | `String?` | Asset for fee calculation |
+| `feeDetails` | `Sep24FeeDetails?` | Fee charged by anchor: `total`, `asset` and the single fees in `breakdown` |
+| `amountFee` | `String?` | Deprecated in favor of `feeDetails`: fee charged by anchor |
+| `amountFeeAsset` | `String?` | Deprecated in favor of `feeDetails`: asset of the fee |
 | `quoteId` | `String?` | SEP-38 quote ID if used |
 | `startedAt` | `Date` | Transaction start time |
 | `completedAt` | `Date?` | Completion time |
@@ -724,7 +731,7 @@ if tx.kind == "withdrawal" && tx.status == "pending_user_transfer_start" {
     if let anchorAccount = tx.withdrawAnchorAccount,
        let memo = tx.withdrawMemo {
         print("Send \(tx.amountIn ?? "?") to \(anchorAccount)")
-        print("With memo: \(memo) (\(tx.withdrawMemoType ?? "text"))")
+        print("With memo: \(memo) (\(tx.withdrawMemoType ?? "?"))")
     }
 }
 ```
@@ -816,7 +823,7 @@ case .failure(let error):
     case .parsingResponseFailed(let message):
         print("Parse error: \(message)")
     case .horizonError(let horizonError):
-        print("Network error: \(horizonError)")
+        print("Request failed: \(horizonError)")
     case .invalidDomain, .invalidToml, .noInteractiveServerSet:
         print("Init error: \(error)")
     }
@@ -896,7 +903,7 @@ func pollTransaction(
     service: InteractiveService,
     jwt: String,
     transactionId: String,
-    terminalStatuses: Set<String> = ["completed", "refunded", "expired", "error"]
+    terminalStatuses: Set<String> = ["completed", "refunded", "expired", "error", "no_market", "too_small", "too_large"]
 ) async -> Sep24Transaction? {
     var request = Sep24TransactionRequest(jwt: jwt)
     request.id = transactionId

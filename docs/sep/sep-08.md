@@ -291,9 +291,9 @@ case .revised(let revisedResponse):
 
 case .pending(let pendingResponse):
     // Approval pending - retry after the timeout period
-    // Note: timeout is in SECONDS per the SDK
-    let timeoutSec = pendingResponse.timeout
-    print("Pending. Check again in \(timeoutSec) seconds")
+    // Note: timeout is in milliseconds, 0 if the server can't tell the wait time
+    let timeoutMs = pendingResponse.timeout
+    print("Pending. Check again in \(timeoutMs) milliseconds")
     if let message = pendingResponse.message {
         print("Message: \(message)")
     }
@@ -308,7 +308,7 @@ case .rejected(let rejectedResponse):
     print("Rejected: \(rejectedResponse.error)")
 
 case .failure(let error):
-    // Network or parsing error
+    // Request or parsing error
     print("Request failed: \(error)")
 }
 ```
@@ -318,11 +318,11 @@ case .failure(let error):
 | Response Case | Status | HTTP Code | Meaning |
 |---------------|--------|-----------|---------|
 | `.success` | `success` | 200 | Approved and signed -- submit to network |
-| `.revised` | `revised` | 200 | Modified for compliance -- review before submitting |
-| `.pending` | `pending` | 200 | Check back after `timeout` seconds |
+| `.revised` | `revised` | 200 | Modified for compliance -- review and sign again before submitting |
+| `.pending` | `pending` | 200 | Check back after `timeout` milliseconds |
 | `.actionRequired` | `action_required` | 200 | User must complete action at URL |
 | `.rejected` | `rejected` | 400 | Denied -- see error message |
-| `.failure` | n/a | n/a | Network or parsing error |
+| `.failure` | n/a | n/a | Request or parsing error |
 
 ## Handling action required
 
@@ -465,11 +465,14 @@ case .revised(let revisedResponse):
     // IMPORTANT: Review revised transaction before accepting
     // The message should explain what was modified
     print("Transaction revised: \(revisedResponse.message)")
-    approvedTx = revisedResponse.tx
+    // Re-sign with your key, then submit
+    let revisedTx = try Transaction(envelopeXdr: revisedResponse.tx)
+    try revisedTx.sign(keyPair: senderKeyPair, network: service.network)
+    approvedTx = try revisedTx.encodedEnvelope()
 
 case .pending(let pendingResponse):
-    // Timeout is in seconds
-    print("Try again in \(pendingResponse.timeout) seconds")
+    // Timeout is in milliseconds
+    print("Try again in \(pendingResponse.timeout) milliseconds")
 
 case .actionRequired(let actionResponse):
     print("User action needed at: \(actionResponse.actionUrl)")
@@ -517,13 +520,13 @@ case .success(let service):
 
     switch response {
     case .failure(let error):
-        // Network or parsing error from approval server
+        // Request or parsing error from approval server
         switch error {
         case .parsingResponseFailed(let message):
             // Approval server returned an unrecognized status value
             print("Unknown server response: \(message)")
         case .requestFailed(let message, _):
-            print("Network error: \(message)")
+            print("Request failed: \(message)")
         default:
             print("Error: \(error)")
         }
@@ -552,13 +555,13 @@ case .failure(let error):
 | `RegulatedAssetsServiceError.invalidDomain` | Domain string cannot form a valid URL |
 | `RegulatedAssetsServiceError.invalidToml` | stellar.toml fetch/parse failed, or missing required fields |
 | `HorizonRequestError.parsingResponseFailed` | Approval server returned an unrecognized response |
-| `HorizonRequestError.requestFailed` | Network error communicating with approval server |
+| `HorizonRequestError.requestFailed` | Request to approval server failed |
 
 ## Security considerations
 
 ### Reviewing revised transactions
 
-When you receive a `revised` response, **always inspect the transaction before submitting**. Per SEP-08, the approval server should only add operations (like authorization ops), not modify your original operations' intent. However, malicious servers could attempt to:
+When you receive a `revised` response, **always inspect the transaction before signing it again**. The network accepts it only with your new signature. Per SEP-08, the approval server should only add operations (like authorization ops), not modify your original operations' intent. However, malicious servers could attempt to:
 
 - Add operations that spend funds from your account
 - Change payment destinations or amounts

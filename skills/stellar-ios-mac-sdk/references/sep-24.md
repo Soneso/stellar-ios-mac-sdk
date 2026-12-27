@@ -197,6 +197,7 @@ Return type: `Sep24InteractiveResponseEnum` — `.success(response: Sep24Interac
 | `kycFields` | `[KYCNaturalPersonFieldsEnum]?` | No | SEP-9 natural person KYC fields |
 | `kycOrganizationFields` | `[KYCOrganizationFieldsEnum]?` | No | SEP-9 organization KYC fields |
 | `kycFinancialAccountFields` | `[KYCFinancialAccountFieldsEnum]?` | No | SEP-9 financial account KYC fields |
+| `kycOrganizationFinancialAccountFields` | `[KYCFinancialAccountFieldsEnum]?` | No | SEP-9 financial account KYC fields of an organization |
 | `customFields` | `[String: String]?` | No | Non-standard KYC fields |
 | `customFiles` | `[String: Data]?` | No | Non-standard file uploads |
 
@@ -352,6 +353,7 @@ Return type: `Sep24InteractiveResponseEnum` — same as deposit.
 | `kycFields` | `[KYCNaturalPersonFieldsEnum]?` | No | SEP-9 natural person KYC fields |
 | `kycOrganizationFields` | `[KYCOrganizationFieldsEnum]?` | No | SEP-9 organization KYC fields |
 | `kycFinancialAccountFields` | `[KYCFinancialAccountFieldsEnum]?` | No | SEP-9 financial account KYC fields |
+| `kycOrganizationFinancialAccountFields` | `[KYCFinancialAccountFieldsEnum]?` | No | SEP-9 financial account KYC fields of an organization |
 | `customFields` | `[String: String]?` | No | Non-standard KYC fields |
 | `customFiles` | `[String: Data]?` | No | Non-standard file uploads |
 
@@ -463,14 +465,20 @@ if tx.status == "pending_user_transfer_start",
         amount: amount
     )
 
-    let memoType = tx.withdrawMemoType ?? "text"
     let memo: Memo
-    switch memoType {
-    case "id": memo = Memo.id(UInt64(withdrawMemo) ?? 0)
+    switch tx.withdrawMemoType {
+    case "id":
+        guard let id = UInt64(withdrawMemo) else {
+            throw StellarSDKError.invalidArgument(message: "Invalid id memo")
+        }
+        memo = Memo.id(id)
     case "hash":
-        let data = Data(base64Encoded: withdrawMemo) ?? Data()
-        memo = try Memo.hash(data)
-    default: memo = Memo.text(withdrawMemo)
+        guard let data = Data(base64Encoded: withdrawMemo), data.count == 32 else {
+            throw StellarSDKError.invalidArgument(message: "Invalid hash memo")
+        }
+        memo = Memo.hash(data)
+    case "text": memo = Memo.text(withdrawMemo)
+    default: throw StellarSDKError.invalidArgument(message: "Unknown memo type")
     }
 
     let transaction = try Transaction(
@@ -666,8 +674,9 @@ case .failure(let error):
 | `amountInAsset` | `String?` | `amount_in_asset` | SEP-38 format asset received by anchor |
 | `amountOut` | `String?` | `amount_out` | Amount sent to user (up to 7 decimals, as String) |
 | `amountOutAsset` | `String?` | `amount_out_asset` | SEP-38 format asset delivered to user |
-| `amountFee` | `String?` | `amount_fee` | Fee charged by anchor (as String) |
-| `amountFeeAsset` | `String?` | `amount_fee_asset` | SEP-38 format asset for fee |
+| `feeDetails` | `Sep24FeeDetails?` | `fee_details` | Fee charged by anchor: `total`, `asset` and the single fees in `breakdown` |
+| `amountFee` | `String?` | `amount_fee` | Deprecated in favor of `feeDetails`: fee charged by anchor (as String) |
+| `amountFeeAsset` | `String?` | `amount_fee_asset` | Deprecated in favor of `feeDetails`: SEP-38 format asset of the fee |
 | `quoteId` | `String?` | `quote_id` | SEP-38 quote ID used for this transaction |
 | `completedAt` | `Date?` | `completed_at` | When transaction completed (ISO 8601) |
 | `updatedAt` | `Date?` | `updated_at` | When transaction status last changed (ISO 8601) |
@@ -728,7 +737,7 @@ if tx.kind == "withdrawal" && tx.status == "pending_user_transfer_start" {
     if let anchorAccount = tx.withdrawAnchorAccount,
        let memo = tx.withdrawMemo {
         print("Send \(tx.amountIn ?? "?") to \(anchorAccount)")
-        print("Memo: \(memo) (\(tx.withdrawMemoType ?? "text"))")
+        print("Memo: \(memo) (\(tx.withdrawMemoType ?? "?"))")
     }
 }
 
@@ -888,7 +897,7 @@ All SEP-24 methods return a result enum with `.failure(error: InteractiveService
 | `.notFound(message: String?)` | HTTP 404 | Transaction ID not found or not owned by authenticated user |
 | `.anchorError(message: String)` | HTTP 400/5xx with `"error"` key in response | Check message for anchor-specific details (e.g., unsupported asset) |
 | `.parsingResponseFailed(message: String)` | JSON parsing failed | Anchor returned unexpected response format |
-| `.horizonError(error: HorizonRequestError)` | Network-level error | Check network connectivity |
+| `.horizonError(error: HorizonRequestError)` | Request failed without an error text from the anchor | Check the wrapped `HorizonRequestError` |
 
 ```swift
 import stellarsdk
@@ -912,7 +921,7 @@ case .failure(let error):
     case .parsingResponseFailed(let message):
         print("Parse error: \(message)")
     case .horizonError(let horizonError):
-        print("Network error: \(horizonError)")
+        print("Request failed: \(horizonError)")
     case .invalidDomain, .invalidToml, .noInteractiveServerSet:
         print("Init error: \(error)")
     }

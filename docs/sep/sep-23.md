@@ -136,7 +136,7 @@ let muxedDestination = try MuxedAccount(accountId: destinationAccountId, id: 200
 
 // Build payment operation with muxed destination
 let paymentOp = try PaymentOperation(
-    sourceAccountId: nil,
+    sourceAccountId: muxedSource.accountId,
     destinationAccountId: muxedDestination.accountId, // Can use M-address directly
     asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
     amount: 10.0

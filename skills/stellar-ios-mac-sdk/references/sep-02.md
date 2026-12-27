@@ -275,16 +275,18 @@ func sendFederatedPayment(
         case "text":
             memo = Memo.text(memoValue)
         case "id":
-            if let memoId = UInt64(memoValue) {
-                memo = Memo.id(memoId)
+            guard let memoId = UInt64(memoValue) else {
+                throw StellarSDKError.invalidArgument(message: "Invalid id memo")
             }
+            memo = Memo.id(memoId)
         case "hash":
             // CORRECT: hash memo is base64-encoded in the federation response; decode to Data
-            if let memoData = Data(base64Encoded: memoValue) {
-                memo = try Memo.hash(memoData)
+            guard let memoData = Data(base64Encoded: memoValue), memoData.count == 32 else {
+                throw StellarSDKError.invalidArgument(message: "Invalid hash memo")
             }
+            memo = Memo.hash(memoData)
         default:
-            break
+            throw StellarSDKError.invalidArgument(message: "Unknown memo type")
         }
     }
 
@@ -334,11 +336,11 @@ case .failure(let error):
         // Domain portion of the address is invalid (RFC 1035)
         print("Invalid domain in address")
     case .invalidTomlDomain:
-        // Domain passed to forDomain() is invalid or unreachable
+        // Domain passed to forDomain() is invalid
         print("Cannot fetch stellar.toml — invalid domain")
     case .invalidToml:
-        // stellar.toml was found but could not be parsed
-        print("stellar.toml parse error")
+        // stellar.toml could not be loaded or parsed
+        print("stellar.toml could not be loaded or parsed")
     case .noFederationSet:
         // stellar.toml exists but has no FEDERATION_SERVER field
         print("Domain does not publish a federation server")
@@ -359,8 +361,8 @@ case .failure(let error):
 | `.invalidAddress` | Address missing `*` or has more than one `*` |
 | `.invalidAccountId` | Account ID failed `PublicKey` validation (wrong prefix, length, or encoding) |
 | `.invalidDomain` | Domain portion of address does not conform to RFC 1035 |
-| `.invalidTomlDomain` | Domain passed to `forDomain()` is invalid or unreachable |
-| `.invalidToml` | `stellar.toml` could not be parsed |
+| `.invalidTomlDomain` | Domain passed to `forDomain()` is invalid |
+| `.invalidToml` | `stellar.toml` could not be loaded or parsed |
 | `.noFederationSet` | `stellar.toml` has no `FEDERATION_SERVER` entry |
 | `.parsingResponseFailed(message:)` | Federation server response is not valid JSON or missing expected fields |
 | `.horizonError(error:)` | Network failure or non-2xx HTTP status from the federation server |
@@ -380,13 +382,7 @@ let tx = try Transaction(
     maxOperationFee: 100
 )
 
-// CORRECT: always attach the federation memo when present
-var memo: Memo = Memo.none
-if let memoType = fedResponse.memoType, let memoValue = fedResponse.memo {
-    if memoType == "text" { memo = Memo.text(memoValue) }
-    else if memoType == "id", let id = UInt64(memoValue) { memo = Memo.id(id) }
-    else if memoType == "hash", let data = Data(base64Encoded: memoValue) { memo = try Memo.hash(data) }
-}
+// CORRECT: attach the memo as in step 4 of "Building a Payment with Federation"
 ```
 
 **Not base64-decoding hash memos:**
@@ -395,12 +391,15 @@ if let memoType = fedResponse.memoType, let memoValue = fedResponse.memo {
 // WRONG: passes base64 string as Data — Memo.hash() expects raw bytes
 if memoType == "hash" {
     let wrongData = memoValue.data(using: .utf8)!
-    memo = try Memo.hash(wrongData)  // Wrong bytes!
+    memo = Memo.hash(wrongData)  // Wrong bytes!
 }
 
-// CORRECT: decode base64 first
-if memoType == "hash", let rawData = Data(base64Encoded: memoValue) {
-    memo = try Memo.hash(rawData)
+// CORRECT: decode base64 first and check the length
+if memoType == "hash" {
+    guard let rawData = Data(base64Encoded: memoValue), rawData.count == 32 else {
+        throw StellarSDKError.invalidArgument(message: "Invalid hash memo")
+    }
+    memo = Memo.hash(rawData)
 }
 ```
 

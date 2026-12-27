@@ -534,7 +534,7 @@ case .failure(let error):
         // Unexpected response format from the server
 
     case .horizonError(let horizonError):
-        print("Network error: \(horizonError)")
+        print("Request failed: \(horizonError)")
         // Low-level HTTP or network failure
     }
 }

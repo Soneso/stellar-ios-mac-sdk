@@ -22,7 +22,7 @@ The Stellar iOS/Mac SDK (`stellarsdk`) is a native Swift library for building St
 Add the SDK with Swift Package Manager:
 
 ```swift
-.package(name: "stellarsdk", url: "git@github.com:Soneso/stellar-ios-mac-sdk.git", from: "3.19.0")
+.package(url: "https://github.com/Soneso/stellar-ios-mac-sdk.git", from: "3.19.0")
 ```
 
 > All code examples below assume `import stellarsdk`.
@@ -57,10 +57,10 @@ let publicOnly = try KeyPair(accountId: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJF
 // Fund testnet account (FriendBot)
 let keyPair = try KeyPair.generateRandomKeyPair()
 let sdk = StellarSDK.testNet()
-let responseEnum = await sdk.accounts.createTestAccount(accountId: keyPair.accountId)
+_ = await sdk.accounts.createTestAccount(accountId: keyPair.accountId)
 
 // Query account
-let responseEnum = await sdk.accounts.getAccountDetails(accountId: accountId)
+let responseEnum = await sdk.accounts.getAccountDetails(accountId: keyPair.accountId)
 switch responseEnum {
 case .success(let accountResponse):
     print("Sequence: \(accountResponse.sequenceNumber)")
@@ -169,7 +169,7 @@ class PaymentMonitor {
                     print("[\(id)] Payment: \(payment.amount) \(payment.assetCode ?? "XLM")")
                 }
             case .error(let error):
-                print("Stream error: \(error?.localizedDescription ?? "unknown")")
+                if let error { print("Stream error: \(error)") }
             default:
                 break
             }

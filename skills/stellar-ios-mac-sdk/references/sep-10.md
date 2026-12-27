@@ -71,7 +71,7 @@ case .failure(let error):
     case .invalidDomain:
         print("The domain string is not a valid URL or domain format")
     case .invalidToml:
-        print("stellar.toml could not be parsed or is malformed")
+        print("stellar.toml could not be loaded or parsed")
     case .noAuthEndpoint:
         print("stellar.toml does not specify WEB_AUTH_ENDPOINT")
     }
@@ -166,15 +166,7 @@ case .failure(let error):
 }
 ```
 
-The optional `homeDomain` parameter overrides the anchor's home domain in the challenge request. Use when an auth server handles multiple home domains:
-
-```swift
-let jwtResult = await webAuth.jwtToken(
-    forUserAccount: userKeyPair.accountId,
-    signers: [userKeyPair],
-    homeDomain: "other-domain.com"
-)
-```
+When an anchor serves multiple domains from the same authentication server, pass the domain to log in at to `from(domain:network:)`. The SDK requests the challenge for this domain. Leave `homeDomain` out: with another domain, the login fails with `.invalidHomeDomain`.
 
 ---
 
@@ -244,7 +236,7 @@ case .failure(let error):
 }
 ```
 
-**Important:** `memo` only works with G... (non-muxed) account IDs. Passing a memo together with an M... address results in a `.failure(error: .requestError(...))` because the server rejects the request before a challenge is issued.
+**Important:** `memo` only works with G... (non-muxed) account IDs. Passing a memo together with an M... address results in a `.failure(error: .requestError(.requestFailed(...)))` with the message "memo cannot be used if accountId is a muxed account". The SDK sends no request.
 
 ---
 
@@ -280,13 +272,13 @@ case .failure(let error):
 ```
 
 ```swift
-// WRONG: memo with M... address — server rejects the challenge request
+// WRONG: memo with M... address; the SDK refuses it and sends no request
 let jwtResult = await webAuth.jwtToken(
     forUserAccount: muxedAccountId,  // M... address
     memo: 12345,                     // ERROR: mutually exclusive with M... address
     signers: [baseKeyPair]
 )
-// → .failure(error: .requestError(...))
+// → .failure(error: .requestError(.requestFailed(...)))
 
 // CORRECT: use one or the other, never both
 // Option A: muxed account (no memo)
@@ -473,7 +465,7 @@ Returned when `WebAuthenticator.from(domain:network:)` fails.
 ```swift
 public enum WebAuthenticatorError: Error {
     case invalidDomain    // domain string is not a valid URL or domain format
-    case invalidToml      // stellar.toml could not be parsed or is malformed
+    case invalidToml      // stellar.toml could not be loaded or parsed
     case noAuthEndpoint   // stellar.toml does not specify WEB_AUTH_ENDPOINT (or SIGNING_KEY missing)
 }
 ```
@@ -722,7 +714,7 @@ case .failure(let error):
 // webAuth: the WebAuthenticator from forDomain(...) (see above)
 // keyPair: the user's signing KeyPair
 // WRONG: memo cannot be used with a muxed (M...) account ID
-// Server rejects the challenge GET request before any validation happens
+// The SDK refuses it and sends no request
 let wrongJwtResult = await webAuth.jwtToken(
     forUserAccount: "MC6PZZU7XEYLCV7XW5LZC3J72HKQ7CABZCLVGPXCPLLRPZ4SJHC2UAAAAAAACMICQPLEG",
     memo: 12345,  // ERROR: mutually exclusive with M... address

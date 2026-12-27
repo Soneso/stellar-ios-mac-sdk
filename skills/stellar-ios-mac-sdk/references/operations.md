@@ -32,7 +32,7 @@ let newKeyPair = try KeyPair.generateRandomKeyPair()
 let createOp = CreateAccountOperation(
     sourceAccountId: nil,
     destination: newKeyPair,
-    startBalance: 10.0  // Decimal - minimum ~1 XLM for base reserve
+    startBalance: 10.0  // Decimal - minimum 1 XLM, two base reserves
 )
 
 // Using account ID string

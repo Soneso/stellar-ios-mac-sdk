@@ -34,12 +34,15 @@ guard case .success(let transferService) = serviceResult else {
     throw StellarSDKError.invalidArgument(message: "Could not initialize the transfer service")
 }
 
-let request = DepositRequest(assetCode: "USD", account: userKeyPair.accountId, jwt: jwtToken)
+var request = DepositRequest(assetCode: "USD", account: userKeyPair.accountId, jwt: jwtToken)
+request.fundingMethod = "SEPA"
 
 let responseEnum = await transferService.deposit(request: request)
 switch responseEnum {
 case .success(let response):
-    print("Deposit instructions: \(response.how)")
+    for (key, instruction) in response.instructions ?? [:] {
+        print("\(key): \(instruction.value)")
+    }
     if let feeFixed = response.feeFixed {
         print("Fee: \(feeFixed)")
     }
@@ -110,6 +113,9 @@ case .success(let info):
             if let feePercent = asset.feePercent {
                 print("  Percent fee: \(feePercent)%")
             }
+            if let fundingMethods = asset.fundingMethods {
+                print("  Methods: \(fundingMethods.joined(separator: ", "))")
+            }
         }
     }
 
@@ -117,6 +123,9 @@ case .success(let info):
     if let withdrawAssets = info.withdraw {
         for (code, asset) in withdrawAssets {
             print("Withdraw \(code): \(asset.enabled ? "enabled" : "disabled")")
+            if let fundingMethods = asset.fundingMethods {
+                print("  Methods: \(fundingMethods.joined(separator: ", "))")
+            }
         }
     }
 
@@ -160,8 +169,6 @@ Request deposit instructions from the anchor by specifying the asset code and de
 
 > **Note:** The `account` parameter accepts both regular Stellar accounts (`G...`) and muxed accounts (`M...`).
 
-> **Note:** The `type` parameter corresponds to the SEP-06 `funding_method` concept introduced in v4.3.0. The SDK currently supports `type`; `funding_method` may be added in a future release.
-
 ```swift
 import stellarsdk
 
@@ -176,16 +183,13 @@ var request = DepositRequest(
     account: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",  // Stellar account to receive tokens (G... or M... for muxed)
     jwt: jwtToken
 )
-request.type = "bank_account"      // Optional: deposit method (SEPA, SWIFT, etc.)
+request.fundingMethod = "SEPA"     // Deposit method: one of the asset's fundingMethods in info()
 request.amount = "100.00"          // Optional: helps anchor determine KYC needs
 
 let responseEnum = await transferService.deposit(request: request)
 switch responseEnum {
 case .success(let response):
     // Display deposit instructions to user
-    print("How to deposit: \(response.how)")
-
-    // Structured deposit instructions (preferred over 'how')
     if let instructions = response.instructions {
         for (key, instruction) in instructions {
             print("\(key): \(instruction.value)")
@@ -268,7 +272,7 @@ var request = DepositRequest(
 request.memoType = "id"                                       // Memo type for Stellar payment (text, id, hash)
 request.memo = "12345"                                        // Memo value
 request.emailAddress = "user@example.com"                     // For anchor to send updates
-request.type = "SEPA"                                         // Deposit method
+request.fundingMethod = "SEPA"                                // Deposit method
 request.lang = "en"                                           // Response language (RFC 4646)
 request.onChangeCallback = "https://wallet.example.com/callback"  // Status update webhook
 request.amount = "500.00"                                     // Deposit amount
@@ -305,6 +309,7 @@ var request = WithdrawRequest(
     assetCode: "USDC",
     jwt: jwtToken
 )
+request.fundingMethod = "bank_account"  // Replaces type in SEP-6: one of the asset's fundingMethods in info()
 request.account = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"  // Optional: source Stellar account
 request.amount = "500.00"          // Optional: withdrawal amount
 
@@ -380,6 +385,7 @@ var request = WithdrawRequest(
     assetCode: "USDC",
     jwt: jwtToken
 )
+request.fundingMethod = "bank_account"                        // Replaces type in SEP-6
 request.account = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"                             // Source Stellar account
 request.lang = "en"                                           // Response language
 request.onChangeCallback = "https://wallet.example.com/callback"
@@ -420,7 +426,7 @@ var depositExchange = DepositExchangeRequest(
     jwt: jwtToken
 )
 depositExchange.quoteId = "282837"          // Optional: SEP-38 quote ID for locked exchange rate
-depositExchange.type = "bank_account"       // Deposit method
+depositExchange.fundingMethod = "WIRE"      // Deposit method
 
 let responseEnum = await transferService.depositExchange(request: depositExchange)
 switch responseEnum {
@@ -459,6 +465,7 @@ var withdrawExchange = WithdrawExchangeRequest(
     type: "bank_account",                   // Withdrawal method
     jwt: jwtToken
 )
+withdrawExchange.fundingMethod = "bank_account"  // Replaces type in SEP-6
 withdrawExchange.quoteId = "282838"         // Optional: SEP-38 quote ID for locked exchange rate
 withdrawExchange.account = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ" // Source Stellar account
 
@@ -636,7 +643,9 @@ let _ = await transferService.getTransaction(request: request3)
 
 ## Updating pending transactions
 
-When an anchor requests more info via `pending_transaction_info_update` status, use this endpoint to provide the missing information.
+When the status is `pending_customer_info_update`, the anchor needs other customer information. Read the required fields with SEP-12 `GET /customer` and send them with `PUT /customer`, both with the transaction ID, until the status of the customer is `ACCEPTED`. See [Transaction-based KYC](sep-12.md#transaction-based-kyc).
+
+When the status is `pending_transaction_info_update`, send the missing values with `patchTransaction`. This status comes from anchors that still use the deprecated `fields` of `/info`.
 
 ```swift
 import stellarsdk
@@ -669,11 +678,11 @@ if txResponse.transaction.status == .pendingTransactionInfoUpdate {
     }
 
     // Submit the updated information
-    let updateFields: [String: String] = [
+    let update = ["transaction": [
         "dest": "12345678901234",        // Bank account
         "dest_extra": "021000021",       // Routing number
-    ]
-    guard let body = try? JSONSerialization.data(withJSONObject: updateFields) else {
+    ]]
+    guard let body = try? JSONSerialization.data(withJSONObject: update) else {
         throw StellarSDKError.invalidArgument(message: "Could not encode the transaction update")
     }
 
@@ -703,16 +712,19 @@ import stellarsdk
 let serviceResult = await TransferServerService.forDomain(domain: "https://testanchor.stellar.org")
 switch serviceResult {
 case .success(let transferService):
-    let request = DepositRequest(
+    var request = DepositRequest(
         assetCode: "USD",
         account: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
         jwt: jwtToken
     )
+    request.fundingMethod = "SEPA"
 
     let responseEnum = await transferService.deposit(request: request)
     switch responseEnum {
     case .success(let response):
-        print("How: \(response.how)")
+        for (key, instruction) in response.instructions ?? [:] {
+            print("\(key): \(instruction.value)")
+        }
 
     case .failure(let error):
         switch error {
@@ -793,8 +805,8 @@ case .failure(let error):
 | `pending_anchor` | Anchor is processing the transaction |
 | `pending_stellar` | Stellar transaction pending |
 | `pending_trust` | User must add trustline for the asset |
-| `pending_customer_info_update` | Anchor needs more KYC info. Use SEP-12 `GET /customer` to find required fields |
-| `pending_transaction_info_update` | Anchor needs more transaction info. Query `/transaction` for `requiredInfoUpdates`, then use PATCH |
+| `pending_customer_info_update` | Anchor needs more KYC info. Use SEP-12 `GET /customer` to find required fields, then `PUT /customer` |
+| `pending_transaction_info_update` | Anchor needs more transaction info (deprecated `fields` of `/info`). Query `/transaction` for `requiredInfoUpdates`, then use PATCH |
 | `on_hold` | Transaction is on hold (e.g., compliance review) |
 | `completed` | Transaction successfully completed |
 | `refunded` | Transaction refunded to user |
@@ -848,7 +860,7 @@ var depositRequest = DepositRequest(
     account: userKeyPair.accountId,
     jwt: jwtToken
 )
-depositRequest.type = "bank_account"
+depositRequest.fundingMethod = "SEPA"
 depositRequest.amount = "100.00"
 depositRequest.claimableBalanceSupported = "true"
 
@@ -914,7 +926,7 @@ polling: while attempt < maxAttempts {
     case .pendingCustomerInfoUpdate:
         print("Additional KYC required")
 
-    case .error, .expired:
+    case .error, .expired, .refunded, .noMarket, .tooSmall, .tooLarge:
         print("Transaction failed: \(txResponse.transaction.message ?? status.rawValue)")
         break polling
 

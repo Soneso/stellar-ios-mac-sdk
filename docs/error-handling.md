@@ -203,7 +203,7 @@ case .failure(let error):
     case .rateLimitExceeded(let message, _):
         print("Too many requests: \(message)")
     case .requestFailed(let message, _):
-        print("Network error: \(message)")
+        print("Request failed: \(message)")
     case .timeout(let message, _):
         print("Request timed out: \(message)")
     default:
@@ -216,7 +216,7 @@ case .failure(let error):
 
 | Case | HTTP Code | When It Happens |
 |---|---|---|
-| `.requestFailed` | Network error | No connectivity, DNS failure, connection refused |
+| `.requestFailed` | Other or none | No connection to the server, or an HTTP status without its own case, such as 502 |
 | `.badRequest` | 400 | Invalid parameters, failed transaction |
 | `.unauthorized` | 401 | Missing or invalid credentials |
 | `.forbidden` | 403 | Access denied |
@@ -232,7 +232,7 @@ case .failure(let error):
 | `.timeout` | 504 | Request took too long |
 | `.emptyResponse` | -- | Empty body from Horizon |
 | `.parsingResponseFailed` | -- | JSON decode failure |
-| `.errorOnStreamReceive` | -- | SSE stream error |
+| `.errorOnStreamReceive` | -- | Stream connection failed, or Horizon stopped the stream with an error |
 
 ## Soroban RPC Errors
 
@@ -252,7 +252,7 @@ case .success(let health):
 case .failure(let error):
     switch error {
     case .requestFailed(let message):
-        print("Network error: \(message)")
+        print("Request failed: \(message)")
     case .errorResponse(let rpcError):
         print("RPC error \(rpcError.code): \(rpcError.message ?? "unknown")")
     case .parsingResponseFailed(let message, _):
@@ -487,7 +487,7 @@ The other strkey decoders report the same three cases. One exception: `decodeMux
 
 - **Enable Soroban RPC logging:** Set `sorobanServer.enableLogging = true` to print raw request/response data.
 - **Inspect transaction XDR before submission:** Call `try transaction.encodedEnvelope()` and log the base64 string.
-- **Verify network passphrase:** Signing with the wrong network (e.g., testnet key on pubnet) produces `tx_bad_auth`.
+- **Verify network passphrase:** Signing with the wrong network (e.g., the testnet passphrase on pubnet) produces `tx_bad_auth`.
 - **Use resultXdr for deep debugging:** The `errorResponse.extras.resultXdr` field contains the full `TransactionResult` XDR. Decode it to inspect individual operation results beyond what `resultCodes` provides.
 
 ---
