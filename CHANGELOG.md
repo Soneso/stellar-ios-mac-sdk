@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `PutCustomerInfoRequest.organizationFinancialAccountFields`, and `kycOrganizationFinancialAccountFields` of `Sep24DepositRequest` and `Sep24WithdrawRequest`, send the bank account of an organization under the names of SEP-9, such as `organization.bank_name`.
+- The page of trades from `getLiquidityPoolTrades` has `getNextPage()`, `getPreviousPage()`, `hasNextPage()` and `hasPreviousPage()`, like the other lists of Horizon.
 
 ### Changed
 - Breaking: `AnchorTransactionStatus` (SEP-6) has the new case `onHold` for a transaction that the anchor holds for additional checks. A `switch` over the status without `default` must handle it. In 3.19.0, `getTransaction` and `getTransactions` failed with `.parsingResponseFailed` when the anchor sent this status.
@@ -33,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `EventSource` calls `onError` for each failed connection and `onOpen` only for an accepted one, and `eventStream()` ends whenever the `EventSource` is closed. In 3.19.0, an error status called `onOpen`, a broken connection called nothing, and `eventStream()` did not end when `close()` was called between two connections.
 - A Horizon stream closes its connection when your app releases the stream item without `closeStream()`, and `closeStream()` closes every connection when `onReceive` was called more than once. In 3.19.0, these connections stayed open until the app ended.
 - `KYCNaturalPersonFieldsEnum.birthDate` sends the date only, such as `1990-05-15`, as SEP-9 defines it. It is the day of the value in UTC. In 3.19.0, the SDK sent the time too, such as `1990-05-15T00:00:00Z`.
+- `getNextPage()` loads further pages of claimable balances, liquidity pools and trade aggregations, and `getPreviousPage()` loads the previous page of claimable balances and liquidity pools. In 3.19.0, both methods failed for these lists with `.notImplemented`. Trade aggregations in ascending order need an `endTime`: without it, Horizon's link to the next page goes back to the first record of the market.
+- `getLiquidityPoolTrades` takes the address of a pool (`L...`) as well as its hex ID. In 3.19.0, Horizon refused the request with the address.
 
 ## [3.19.0] - 2026-12-23
 

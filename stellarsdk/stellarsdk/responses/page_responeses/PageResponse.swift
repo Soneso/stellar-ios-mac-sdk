@@ -142,104 +142,45 @@ public struct PageResponse<Element:Decodable & Sendable>: Decodable, Sendable {
     private func getRecordsFrom(url:String) async -> PageResponse<Element>.ResponseEnum {
         switch Element.self {
             case is AssetResponse.Type:
-                let service = AssetsService(baseURL:"")
-                let res =  await service.getAssetsFromUrl(url:url)
-                switch res {
-                case .success(let details):
-                    guard let records = details.records as? [Element] else {
-                        return .failure(error: HorizonRequestError.parsingResponseFailed(message: "Type mismatch in records"))
-                    }
-                    return .success(page: PageResponse(records: records, links: details.links))
-                case .failure(let error):
-                    return .failure(error: error)
-                }
+                return convert(await AssetsService(baseURL:"").getAssetsFromUrl(url:url))
             case is AccountResponse.Type:
-                let service = AccountService(baseURL:"")
-                let res = await service.getAccountsFromUrl(url:url)
-                switch res {
-                case .success(let details):
-                    guard let records = details.records as? [Element] else {
-                        return .failure(error: HorizonRequestError.parsingResponseFailed(message: "Type mismatch in records"))
-                    }
-                    return .success(page: PageResponse(records: records, links: details.links))
-                case .failure(let error):
-                    return .failure(error: error)
-                }
+                return convert(await AccountService(baseURL:"").getAccountsFromUrl(url:url))
             case is TradeResponse.Type:
-                let service = TradesService(baseURL:"")
-                let res = await service.getTradesFromUrl(url:url)
-                switch res {
-                case .success(let details):
-                    guard let records = details.records as? [Element] else {
-                        return .failure(error: HorizonRequestError.parsingResponseFailed(message: "Type mismatch in records"))
-                    }
-                    return .success(page: PageResponse(records: records, links: details.links))
-                case .failure(let error):
-                    return .failure(error: error)
-                }
+                return convert(await TradesService(baseURL:"").getTradesFromUrl(url:url))
             case is OfferResponse.Type:
-                let service = OffersService(baseURL:"")
-                let res = await service.getOffersFromUrl(url:url)
-                switch res {
-                case .success(let details):
-                    guard let records = details.records as? [Element] else {
-                        return .failure(error: HorizonRequestError.parsingResponseFailed(message: "Type mismatch in records"))
-                    }
-                    return .success(page: PageResponse(records: records, links: details.links))
-                case .failure(let error):
-                    return .failure(error: error)
-                }
+                return convert(await OffersService(baseURL:"").getOffersFromUrl(url:url))
             case is LedgerResponse.Type:
-                let service = LedgersService(baseURL:"")
-                let res = await service.getLedgersFromUrl(url:url)
-                switch res {
-                case .success(let details):
-                    guard let records = details.records as? [Element] else {
-                        return .failure(error: HorizonRequestError.parsingResponseFailed(message: "Type mismatch in records"))
-                    }
-                    return .success(page: PageResponse(records: records, links: details.links))
-                case .failure(let error):
-                    return .failure(error: error)
-                }
+                return convert(await LedgersService(baseURL:"").getLedgersFromUrl(url:url))
             case is OperationResponse.Type:
-                let service = PaymentsService(baseURL:"")
-                let res = await service.getPaymentsFromUrl(url:url)
-                switch res {
-                case .success(let details):
-                    guard let records = details.records as? [Element] else {
-                        return .failure(error: HorizonRequestError.parsingResponseFailed(message: "Type mismatch in records"))
-                    }
-                    return .success(page: PageResponse(records: records, links: details.links))
-                case .failure(let error):
-                    return .failure(error: error)
-                }
+                return convert(await PaymentsService(baseURL:"").getPaymentsFromUrl(url:url))
             case is TransactionResponse.Type:
-                let service = TransactionsService(baseURL:"")
-                let res = await service.getTransactionsFromUrl(url:url)
-                switch res {
-                case .success(let details):
-                    guard let records = details.records as? [Element] else {
-                        return .failure(error: HorizonRequestError.parsingResponseFailed(message: "Type mismatch in records"))
-                    }
-                    return .success(page: PageResponse(records: records, links: details.links))
-                case .failure(let error):
-                    return .failure(error: error)
-                }
+                return convert(await TransactionsService(baseURL:"").getTransactionsFromUrl(url:url))
             case is EffectResponse.Type:
-                let service = EffectsService(baseURL:"")
-                let res = await service.getEffectsFromUrl(url:url)
-                switch res {
-                case .success(let details):
-                    guard let records = details.records as? [Element] else {
-                        return .failure(error: HorizonRequestError.parsingResponseFailed(message: "Type mismatch in records"))
-                    }
-                    return .success(page: PageResponse(records: records, links: details.links))
-                case .failure(let error):
-                    return .failure(error: error)
-                }
+                return convert(await EffectsService(baseURL:"").getEffectsFromUrl(url:url))
+            case is ClaimableBalanceResponse.Type:
+                return convert(await ClaimableBalancesService(baseURL:"").getClaimableBalancesFromUrl(url:url))
+            case is LiquidityPoolResponse.Type:
+                return convert(await LiquidityPoolsService(baseURL:"").getLiquidityPoolsFromUrl(url:url))
+            case is TradeAggregationResponse.Type:
+                return convert(await TradeAggregationsService(baseURL:"").getTradeAggregationsFromUrl(url:url))
             default:
                 return .failure(error: HorizonRequestError.notImplemented(message: "Page record type not implemented in SDK", horizonErrorResponse: nil))
         }
     }
     
+    /// Converts the answer of a service to a page of `Element`.
+    ///
+    /// The conversion fails when `Element` is a subclass of `Record`, such as `PaymentOperationResponse`,
+    /// and the answer holds records of another class.
+    private func convert<Record>(_ response: PageResponse<Record>.ResponseEnum) -> PageResponse<Element>.ResponseEnum {
+        switch response {
+        case .success(let page):
+            guard let records = page.records as? [Element] else {
+                return .failure(error: HorizonRequestError.parsingResponseFailed(message: "Type mismatch in records"))
+            }
+            return .success(page: PageResponse(records: records, links: page.links))
+        case .failure(let error):
+            return .failure(error: error)
+        }
+    }
 }
