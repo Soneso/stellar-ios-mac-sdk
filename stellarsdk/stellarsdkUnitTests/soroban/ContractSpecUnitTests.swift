@@ -46,6 +46,7 @@ class ContractSpecUnitTests: XCTestCase {
         } else {
             XCTFail("Expected boolean SCVal")
         }
+        XCTAssertEqual(try spec.nativeToXdrSCVal(val: false, ty: .bool).bool, false)
     }
     
     func testContractSpecNumberTypes() throws {
@@ -490,11 +491,7 @@ class ContractSpecUnitTests: XCTestCase {
         
         // Test i128 conversion with negative Int
         let i128ValNeg = try spec.nativeToXdrSCVal(val: -123, ty: SCSpecTypeDefXDR.i128)
-        if case .i128(_) = i128ValNeg {
-            // Success - just check it creates the right type
-        } else {
-            XCTFail("Expected i128 SCVal")
-        }
+        XCTAssertEqual(i128ValNeg.i128String, "-123")
         
         // Test u256 conversion with Int
         let u256ValInt = try spec.nativeToXdrSCVal(val: 456, ty: SCSpecTypeDefXDR.u256)
@@ -507,13 +504,11 @@ class ContractSpecUnitTests: XCTestCase {
             XCTFail("Expected u256 SCVal")
         }
         
-        // Test i256 conversion with negative Int
+        // Test i256 conversion with positive and negative Int
+        let i256ValPos = try spec.nativeToXdrSCVal(val: 789, ty: SCSpecTypeDefXDR.i256)
+        XCTAssertEqual(i256ValPos.i256String, "789")
         let i256ValNeg = try spec.nativeToXdrSCVal(val: -456, ty: SCSpecTypeDefXDR.i256)
-        if case .i256(_) = i256ValNeg {
-            // Success - just check it creates the right type
-        } else {
-            XCTFail("Expected i256 SCVal")
-        }
+        XCTAssertEqual(i256ValNeg.i256String, "-456")
         
         // Test negative value error for unsigned types
         XCTAssertThrowsError(try spec.nativeToXdrSCVal(val: -1, ty: SCSpecTypeDefXDR.u128)) { error in
@@ -544,59 +539,17 @@ class ContractSpecUnitTests: XCTestCase {
     func testContractSpecBigNumberStringConversion() throws {
         let spec = ContractSpec(entries: [])
         
-        // Test u128 conversion with string
-        let u128ValStr = try spec.nativeToXdrSCVal(val: "340282366920938463463374607431768211455", ty: SCSpecTypeDefXDR.u128)
-        if case .u128(_) = u128ValStr {
-            // Success - just check it creates the right type
-        } else {
-            XCTFail("Expected u128 SCVal")
-        }
-        
-        // Test i128 conversion with negative string
-        let i128ValNegStr = try spec.nativeToXdrSCVal(val: "-170141183460469231731687303715884105728", ty: SCSpecTypeDefXDR.i128)
-        if case .i128(_) = i128ValNegStr {
-            // Success - just check it creates the right type
-        } else {
-            XCTFail("Expected i128 SCVal")
-        }
-        
-        // Test u256 conversion with large string
-        let u256ValStr = try spec.nativeToXdrSCVal(val: "115792089237316195423570985008687907853269984665640564039457584007913129639935", ty: SCSpecTypeDefXDR.u256)
-        if case .u256(_) = u256ValStr {
-            // Success - just check it creates the right type
-        } else {
-            XCTFail("Expected u256 SCVal")
-        }
-        
-        // Test i256 conversion with negative large string
-        let i256ValNegStr = try spec.nativeToXdrSCVal(val: "-57896044618658097711785492504343953926634992332820282019728792003956564819968", ty: SCSpecTypeDefXDR.i256)
-        if case .i256(_) = i256ValNegStr {
-            // Success - just check it creates the right type
-        } else {
-            XCTFail("Expected i256 SCVal")
-        }
-        
-        // Test small positive string values
-        let u128SmallStr = try spec.nativeToXdrSCVal(val: "12345", ty: SCSpecTypeDefXDR.u128)
-        if case .u128(_) = u128SmallStr {
-            // Success
-        } else {
-            XCTFail("Expected u128 SCVal")
-        }
-        
-        let i128SmallStr = try spec.nativeToXdrSCVal(val: "12345", ty: SCSpecTypeDefXDR.i128)
-        if case .i128(_) = i128SmallStr {
-            // Success
-        } else {
-            XCTFail("Expected i128 SCVal")
-        }
-        
-        // Test zero string
-        let u128ZeroStr = try spec.nativeToXdrSCVal(val: "0", ty: SCSpecTypeDefXDR.u128)
-        if case .u128(_) = u128ZeroStr {
-            // Success
-        } else {
-            XCTFail("Expected u128 SCVal")
+        let cases: [(text: String, type: SCSpecTypeDefXDR, read: (SCValXDR) -> String?)] = [
+            ("340282366920938463463374607431768211455", .u128, { $0.u128String }),
+            ("12345", .u128, { $0.u128String }),
+            ("0", .u128, { $0.u128String }),
+            ("-170141183460469231731687303715884105728", .i128, { $0.i128String }),
+            ("12345", .i128, { $0.i128String }),
+            ("115792089237316195423570985008687907853269984665640564039457584007913129639935", .u256, { $0.u256String }),
+            ("-57896044618658097711785492504343953926634992332820282019728792003956564819968", .i256, { $0.i256String }),
+        ]
+        for (text, type, read) in cases {
+            XCTAssertEqual(read(try spec.nativeToXdrSCVal(val: text, ty: type)), text, "\(type)")
         }
         
         // Test invalid string format
@@ -609,58 +562,19 @@ class ContractSpecUnitTests: XCTestCase {
     func testContractSpecBigNumberDataConversion() throws {
         let spec = ContractSpec(entries: [])
         
-        // Test u128 conversion with Data (16 bytes max)
-        let u128Data = Data([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10])
-        let u128ValData = try spec.nativeToXdrSCVal(val: u128Data, ty: SCSpecTypeDefXDR.u128)
-        if case .u128(_) = u128ValData {
-            // Success
-        } else {
-            XCTFail("Expected u128 SCVal")
-        }
-        
-        // Test i128 conversion with Data
-        let i128Data = Data([0xFF, 0xFE, 0xFD, 0xFC, 0xFB, 0xFA, 0xF9, 0xF8, 0xF7, 0xF6, 0xF5, 0xF4, 0xF3, 0xF2, 0xF1, 0xF0])
-        let i128ValData = try spec.nativeToXdrSCVal(val: i128Data, ty: SCSpecTypeDefXDR.i128)
-        if case .i128(_) = i128ValData {
-            // Success
-        } else {
-            XCTFail("Expected i128 SCVal")
-        }
-        
-        // Test u256 conversion with Data (32 bytes max)
-        let u256Data = Data(Array(repeating: UInt8(0x11), count: 32))
-        let u256ValData = try spec.nativeToXdrSCVal(val: u256Data, ty: SCSpecTypeDefXDR.u256)
-        if case .u256(_) = u256ValData {
-            // Success
-        } else {
-            XCTFail("Expected u256 SCVal")
-        }
-        
-        // Test i256 conversion with Data
-        let i256Data = Data(Array(repeating: UInt8(0x88), count: 32))
-        let i256ValData = try spec.nativeToXdrSCVal(val: i256Data, ty: SCSpecTypeDefXDR.i256)
-        if case .i256(_) = i256ValData {
-            // Success
-        } else {
-            XCTFail("Expected i256 SCVal")
-        }
-        
-        // Test small Data values (should be padded)
-        let smallData = Data([0x01, 0x02])
-        let u128SmallData = try spec.nativeToXdrSCVal(val: smallData, ty: SCSpecTypeDefXDR.u128)
-        if case .u128(_) = u128SmallData {
-            // Success
-        } else {
-            XCTFail("Expected u128 SCVal")
-        }
-        
-        // Test empty Data
-        let emptyData = Data()
-        let u128EmptyData = try spec.nativeToXdrSCVal(val: emptyData, ty: SCSpecTypeDefXDR.u128)
-        if case .u128(_) = u128EmptyData {
-            // Success
-        } else {
-            XCTFail("Expected u128 SCVal")
+        // Big-endian bytes, two's complement for the signed types; shorter data is padded with zeros.
+        let cases: [(data: Data, type: SCSpecTypeDefXDR, read: (SCValXDR) -> String?, expected: String)] = [
+            (Data(1...16), .u128, { $0.u128String }, "1339673755198158349044581307228491536"),
+            (Data((0xF0...0xFF).reversed()), .i128, { $0.i128String }, "-5233100606242806050955395731361296"),
+            (Data(repeating: 0x11, count: 32), .u256, { $0.u256String },
+             "7719472615821079694904732333912527190217998977709370935963838933860875309329"),
+            (Data(repeating: 0x88, count: 32), .i256, { $0.i256String },
+             "-54036308310747557864333126337387690331525992843965596551746872537026127165304"),
+            (Data([0x01, 0x02]), .u128, { $0.u128String }, "258"),
+            (Data(), .u128, { $0.u128String }, "0"),
+        ]
+        for (data, type, read, expected) in cases {
+            XCTAssertEqual(read(try spec.nativeToXdrSCVal(val: data, ty: type)), expected, "\(type)")
         }
         
         // Test Data too large for type

@@ -134,15 +134,11 @@ class WebAuthenticatorTestCase: XCTestCase {
     func testWebAuthenticatorFromUnreadableStellarTomlIsInvalidToml() async {
         for (statusCode, body) in [(200, "no toml"), (404, "Not Found")] {
             let host = "status\(statusCode).domain.com"
-            let recorder = WebAuthenticatorRequestRecorder()
-            ServerMock.add(mock: RequestMock(host: host, path: "/.well-known/stellar.toml", httpMethod: "GET", statusCode: statusCode) { _, request in
-                recorder.record(request)
-                return body
-            })
+            let tomlMock = EndpointMock(host: host, path: "/.well-known/stellar.toml", statusCode: statusCode, body: body)
 
             let result = await WebAuthenticator.from(domain: host, network: .testnet)
 
-            XCTAssertEqual(recorder.all.count, 1, "requests for status \(statusCode)")
+            XCTAssertEqual(tomlMock.requests.count, 1, "requests for status \(statusCode)")
             guard case .failure(.invalidToml) = result else {
                 XCTFail("expected invalidToml for status \(statusCode), got \(result)")
                 continue
@@ -229,11 +225,6 @@ class WebAuthenticatorTestCase: XCTestCase {
 
         XCTAssertEqual(signaturesBefore.count, 1)
         XCTAssertEqual(envelope.txSignatures.map { $0.signature }, signaturesBefore)
-    }
-
-    private func validPreconditions() -> TransactionPreconditions {
-        let now = UInt64(Date().timeIntervalSince1970)
-        return TransactionPreconditions(timeBounds: TimeBounds(minTime: now, maxTime: now + 300))
     }
 
     func testGetJWTSuccess() async {
@@ -662,8 +653,8 @@ class WebAuthenticatorTestCase: XCTestCase {
             XCTFail()
         case .failure(let error):
             switch error {
-            case .requestError(_):
-                return
+            case .requestError(.requestFailed(let message, _)):
+                XCTAssertEqual("memo cannot be used if accountId is a muxed account", message)
             default:
                 XCTFail()
             }
@@ -727,11 +718,9 @@ class WebAuthenticatorTestCase: XCTestCase {
         return Data(Data(bytes).base64EncodedString().utf8)
     }
 
-    /// Builds a valid, server-signed SEP-10 challenge envelope that uses the
-    /// caller supplied preconditions. The server key, home domain and web auth
-    /// domain match the harness configuration so the only variable under test is
-    /// the supplied preconditions / time bounds.
-    private func buildServerSignedChallenge(preconditions: TransactionPreconditions, userAccountId: String) -> TransactionEnvelopeXDR {
+    /// Builds a server-signed SEP-10 challenge envelope. The server key, home domain and web auth
+    /// domain match the harness configuration, so only the arguments decide whether it is valid.
+    private func buildServerSignedChallenge(preconditions: TransactionPreconditions, userAccountId: String?, memo: Memo = Memo.none) -> TransactionEnvelopeXDR {
         let serverKeyPair = try! KeyPair(secretSeed: serverPrivateKey)
         let transactionAccount = Account(keyPair: serverKeyPair, sequenceNumber: -1)
 
@@ -740,7 +729,7 @@ class WebAuthenticatorTestCase: XCTestCase {
         let operation1 = ManageDataOperation(sourceAccountId: userAccountId, name: "\(domain) auth", data: challengeNonce())
         let operation2 = ManageDataOperation(sourceAccountId: serverKeyPair.accountId, name: "web_auth_domain", data: Data(webAuthDomain.utf8))
 
-        let transaction = try! Transaction(sourceAccount: transactionAccount, operations: [operation1, operation2], memo: Memo.none, preconditions: preconditions)
+        let transaction = try! Transaction(sourceAccount: transactionAccount, operations: [operation1, operation2], memo: memo, preconditions: preconditions)
         try! transaction.sign(keyPair: serverKeyPair, network: .testnet)
 
         return try! TransactionEnvelopeXDR(xdr: transaction.encodedEnvelope())
@@ -841,6 +830,49 @@ class WebAuthenticatorTestCase: XCTestCase {
         case .failure(let error):
             XCTAssertEqual(error, .invalidTimeBounds)
         }
+    }
+
+    // MARK: - isValidChallenge source account, memo and transaction type
+
+    func testIsValidChallengeMemoForMuxedAccountFails() {
+        let envelope = buildServerSignedChallenge(preconditions: validPreconditions(), userAccountId: challengeMuxedAccountIdM, memo: .id(challengeMuxedAccountIdGMemo))
+
+        assertInvalid(envelope, userAccountId: challengeMuxedAccountIdM, .memoAndMuxedSourceAccountFound)
+    }
+
+    func testIsValidChallengeOperationWithoutSourceAccountFails() {
+        let envelope = buildServerSignedChallenge(preconditions: validPreconditions(), userAccountId: nil)
+
+        assertInvalid(envelope, userAccountId: clientPublicKey, .sourceAccountNotFound)
+    }
+
+    func testIsValidChallengeFeeBumpTransactionFails() throws {
+        let challenge = buildServerSignedChallenge(preconditions: validPreconditions(), userAccountId: clientPublicKey)
+        let feeBump = try FeeBumpTransaction(sourceAccount: MuxedAccount(accountId: serverPublicKey), fee: 300, innerTransaction: Transaction(envelopeXdr: XCTUnwrap(challenge.xdrEncoded)))
+
+        assertInvalid(try TransactionEnvelopeXDR(xdr: feeBump.encodedEnvelope()), userAccountId: clientPublicKey, .invalidTransactionType)
+    }
+
+    func testIsValidChallengeTruncatedServerSignatureFails() throws {
+        guard case .v1(let challenge) = buildServerSignedChallenge(preconditions: validPreconditions(), userAccountId: clientPublicKey) else {
+            return XCTFail("the challenge is no V1 envelope")
+        }
+        let signature = try XCTUnwrap(challenge.signatures.first)
+        let truncated = DecoratedSignatureXDR(hint: signature.hint, signature: signature.signature.dropLast())
+
+        assertInvalid(.v1(TransactionV1EnvelopeXDR(tx: challenge.tx, signatures: [truncated])), userAccountId: clientPublicKey, .validationFailure)
+    }
+
+    private func validPreconditions() -> TransactionPreconditions {
+        let now = UInt64(Date().timeIntervalSince1970)
+        return TransactionPreconditions(timeBounds: TimeBounds(minTime: now, maxTime: now + 300))
+    }
+
+    private func assertInvalid(_ envelope: TransactionEnvelopeXDR, userAccountId: String, _ expectedError: ChallengeValidationError, line: UInt = #line) {
+        guard case .failure(let error) = isValidChallengeResult(for: envelope, userAccountId: userAccountId) else {
+            return XCTFail("the challenge is valid", line: line)
+        }
+        XCTAssertEqual(error, expectedError, line: line)
     }
 
     // MARK: - V0 challenge

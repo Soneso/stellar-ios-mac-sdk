@@ -48,7 +48,6 @@ func fundTestAccountAndAwaitVisibility(
     accountId: String,
     horizon: StellarSDK? = nil,
     rpc: SorobanServer? = nil,
-    useFuturenet: Bool = false,
     pollInterval: TimeInterval = 2,
     confirmationInterval: TimeInterval = 1,
     requiredConsecutiveSuccesses: Int = 3,
@@ -60,16 +59,13 @@ func fundTestAccountAndAwaitVisibility(
         throw TestAccountFundingError.noEndpointProvided
     }
 
-    // The friendbot URLs are fixed inside the account service, so any
+    // The friendbot URL is fixed inside the account service, so any
     // instance funds correctly; the provided endpoints are what matters
     // for the visibility poll.
-    let fundingSdk = horizon ?? (useFuturenet ? StellarSDK.futureNet() : StellarSDK.testNet())
+    let fundingSdk = horizon ?? StellarSDK.testNet()
 
     func fund() async -> Bool {
-        let result = useFuturenet
-            ? await fundingSdk.accounts.createFutureNetTestAccount(accountId: accountId)
-            : await fundingSdk.accounts.createTestAccount(accountId: accountId)
-        switch result {
+        switch await fundingSdk.accounts.createTestAccount(accountId: accountId) {
         case .success:
             return true
         case .failure:

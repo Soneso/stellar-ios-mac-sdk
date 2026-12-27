@@ -41,7 +41,7 @@ Output goes to `stellarsdk/stellarsdk/responses/xdr/`. Types listed in `SKIP_TYP
 
 1. Update `XDR_COMMIT` in the repo-root `Makefile` to the new [stellar/stellar-xdr](https://github.com/stellar/stellar-xdr) commit
 2. Run `make xdr-update`
-3. Build and test: `swift build && swift test --filter stellarsdkUnitTests`
+3. Build and test: `make unit-test`
 4. If new types introduce naming conflicts, update the override files (see below)
 5. If a new type is reachable from the transaction envelope graph (operations, Soroban host functions, SCVal), add its canonical XDR name to `TXREP_XDR_NAMES` in `generator/txrep_types.rb` and regenerate. Without that entry, the generator emits no TxRep methods for the type, and generated code that references them fails to compile
 6. If a new struct has underscore-separated field names, add a camelCase mapping to `generator/field_overrides.rb` (TxRep keys keep the raw XDR name)

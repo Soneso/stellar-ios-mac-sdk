@@ -9,549 +9,121 @@
 import XCTest
 import stellarsdk
 
-class ClawbackTestCase: XCTestCase, @unchecked Sendable {
+private let sdk = StellarSDK.testNet()
 
-    static let testOn = "testnet" // "futurenet"
-    let sdk = testOn == "testnet" ? StellarSDK.testNet() : StellarSDK.futureNet()
-    let network = testOn == "testnet" ? Network.testnet : Network.futurenet
-    
-    let IOMIssuingAccountKeyPair = try! KeyPair.generateRandomKeyPair()
-    let destinationKeyPair = try! KeyPair.generateRandomKeyPair()
-    let donorKeyPair = try! KeyPair.generateRandomKeyPair()
-    let claimantKeyPair = try! KeyPair.generateRandomKeyPair()
-    var claimableBalanceId:String? = nil
-    
-    var streamItem:OperationsStreamItem? = nil
-    var effectsStreamItem:EffectsStreamItem? = nil
-    
-    override func setUp()  async throws {
-        try await super.setUp()
+class ClawbackTestCase: XCTestCase {
 
-        let donorAccountId = donorKeyPair.accountId
+    /// An issuer that can claw back IOM and a holder of 122.5 IOM. The account objects are ready
+    /// for the next transaction.
+    private struct ClawbackEnabledAsset {
+        let issuer: KeyPair
+        let holder: KeyPair
+        let issuerAccount: AccountResponse
+        let holderAccount: AccountResponse
+        let iom: ChangeTrustAsset
+        let transaction: TransactionResponse
+    }
 
-        let createAccountOp1 = CreateAccountOperation(sourceAccountId: donorAccountId, destination: IOMIssuingAccountKeyPair, startBalance: 100)
-        let createAccountOp2 = CreateAccountOperation(sourceAccountId: donorAccountId, destination: destinationKeyPair, startBalance: 100)
-        let createAccountOp3 = CreateAccountOperation(sourceAccountId: donorAccountId, destination: claimantKeyPair, startBalance: 100)
-        
-        try await fundTestAccountAndAwaitVisibility(accountId: donorAccountId, horizon: sdk, useFuturenet: network.passphrase != Network.testnet.passphrase)
+    /// The issuer sets its flags before the trustline exists, because a trustline takes over the
+    /// clawback flag of the issuer when it is created. The network accepts the clawback flag only
+    /// together with the revocable flag.
+    private func issueClawbackEnabledAsset() async throws -> ClawbackEnabledAsset {
+        let issuer = try KeyPair.generateRandomKeyPair()
+        let holder = try KeyPair.generateRandomKeyPair()
+        async let issuerFunding: Void = fundTestAccountAndAwaitVisibility(accountId: issuer.accountId, horizon: sdk)
+        async let holderFunding: Void = fundTestAccountAndAwaitVisibility(accountId: holder.accountId, horizon: sdk)
+        _ = try await (issuerFunding, holderFunding)
+        let issuerAccount = try await sdk.accounts.getAccountDetails(accountId: issuer.accountId).get()
+        let holderAccount = try await sdk.accounts.getAccountDetails(accountId: holder.accountId).get()
 
-        let accDetailsResEnum = await sdk.accounts.getAccountDetails(accountId: donorAccountId);
-        switch accDetailsResEnum {
-        case .success(let accountResponse):
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [createAccountOp1, createAccountOp2, createAccountOp3],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: self.donorKeyPair, network: self.network)
-            
-            let submitTxResponse = await sdk.transactions.submitTransaction(transaction: transaction);
-            switch submitTxResponse {
-            case .success(let details):
-                XCTAssert(details.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-            XCTFail("could not load account details")
+        let iom = try XCTUnwrap(ChangeTrustAsset(canonicalForm: "IOM:" + issuer.accountId))
+        let transaction = try await sdk.submit([
+            try SetOptionsOperation(sourceAccountId: nil, setFlags: AccountFlags.AUTH_REVOCABLE_FLAG | AccountFlags.AUTH_CLAWBACK_ENABLED_FLAG),
+            ChangeTrustOperation(sourceAccountId: holder.accountId, asset: iom),
+            try PaymentOperation(sourceAccountId: nil, destinationAccountId: holder.accountId, asset: iom, amount: 122.5)
+        ], source: issuerAccount, signers: [issuer, holder])
+        return ClawbackEnabledAsset(issuer: issuer, holder: holder, issuerAccount: issuerAccount, holderAccount: holderAccount, iom: iom, transaction: transaction)
+    }
+
+    /// The IOM trustline of the holder once Horizon serves the state after `transaction`.
+    private func trustline(of holder: KeyPair, after transaction: TransactionResponse) async throws -> AccountBalanceResponse {
+        _ = try await readIngested {
+            try await sdk.ledgers.getLedger(sequenceNumber: String(transaction.ledger)).get()
+        }
+        let account = try await sdk.accounts.getAccountDetails(accountId: holder.accountId).get()
+        return try XCTUnwrap(account.balances.first { $0.assetCode == "IOM" })
+    }
+
+    func testClawbackFromAnAccount() async throws {
+        let issued = try await issueClawbackEnabledAsset()
+        let issuer = issued.issuer
+        let holder = issued.holder
+        let muxedId: UInt64 = 9919191919
+        let muxedHolder = try MuxedAccount(accountId: holder.accountId, id: muxedId)
+        let clawback = ClawbackOperation(sourceAccountId: nil, asset: issued.iom, fromAccountId: muxedHolder.accountId, amount: 2.5)
+        let clawbackTransaction = try await sdk.submit([clawback], source: issued.issuerAccount, signers: [issuer])
+
+        let trustlineAfterClawback = try await trustline(of: holder, after: clawbackTransaction)
+        XCTAssertEqual(trustlineAfterClawback.balance, "120.0000000")
+        XCTAssertEqual(trustlineAfterClawback.isClawbackEnabled, true)
+
+        let issuance = try await sdk.operations.getOperations(forTransaction: issued.transaction.transactionHash).get()
+        let options = try XCTUnwrap(issuance.records.compactMap { $0 as? SetOptionsOperationResponse }.first)
+        XCTAssertEqual(options.setFlagsS?.sorted(), ["auth_clawback_enabled", "auth_revocable"])
+
+        let operations = try await sdk.operations.getOperations(forTransaction: clawbackTransaction.transactionHash).get()
+        XCTAssertEqual(operations.records.count, 1)
+        let clawedBack = try XCTUnwrap(operations.records.first as? ClawbackOperationResponse)
+        XCTAssertEqual(clawedBack.assetCode, "IOM")
+        XCTAssertEqual(clawedBack.assetIssuer, issuer.accountId)
+        XCTAssertEqual(clawedBack.amount, "2.5000000")
+        XCTAssertEqual(clawedBack.from, holder.accountId)
+        XCTAssertEqual(clawedBack.fromMuxed, muxedHolder.accountId)
+        XCTAssertEqual(clawedBack.fromMuxedId, String(muxedId))
+
+        let clearFlag = SetTrustlineFlagsOperation(sourceAccountId: nil, asset: issued.iom, trustorAccountId: holder.accountId,
+                                                   setFlags: 0, clearFlags: TrustLineFlags.TRUSTLINE_CLAWBACK_ENABLED_FLAG)
+        let clearTransaction = try await sdk.submit([clearFlag], source: issued.issuerAccount, signers: [issuer])
+        // Horizon leaves the flag out when it is false.
+        let trustlineAfterClear = try await trustline(of: holder, after: clearTransaction)
+        XCTAssertNil(trustlineAfterClear.isClawbackEnabled)
+        let effects = try await sdk.effects.getEffects(forTransaction: clearTransaction.transactionHash).get()
+        let flagsUpdated = try XCTUnwrap(effects.records.compactMap { $0 as? TrustLineFlagsUpdatedEffectResponse }.first)
+        XCTAssertEqual(flagsUpdated.trustor, holder.accountId)
+        XCTAssertEqual(flagsUpdated.clawbackEnabledFlag, false)
+
+        do {
+            _ = try await sdk.submit([clawback], source: issued.issuerAccount, signers: [issuer])
+            XCTFail("the network clawed back from a trustline without the clawback flag")
+        } catch HorizonTestError.request(.badRequest(_, let answer)) {
+            XCTAssertEqual(answer?.extras?.resultCodes?.operations, ["op_not_clawback_enabled"])
         }
     }
 
-    func testAll() async {
-        await setIssuerClawbackFlag()
-        await changeTrustlines()
-        await sendIOM()
-        await clawbackIOM()
-        transactionClawbackXDR()
-        await setTrustlineFlags()
-        transactionSetTrustlineFlagsXDR()
-        await createClaimableBalance()
-        await clawbackCalimableBalance()
-        transactionClaimableBalanceClawbackXDR()
-    }
-    
-    func setIssuerClawbackFlag() async {
-        let expectation = XCTestExpectation(description: "Clawback flag set")
-        
-        let sourceAccountKeyPair = IOMIssuingAccountKeyPair
-        
-        streamItem = sdk.operations.stream(for: .operationsForAccount(account:sourceAccountKeyPair.accountId, cursor:"now"))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let operationResponse):
-                if let updateFlagsResponse = operationResponse as?  SetOptionsOperationResponse {
-                    if let setFlags = updateFlagsResponse.setFlagsS {
-                        if setFlags.contains("auth_clawback_enabled") {
-                            self.streamItem?.closeStream()
-                            self.streamItem = nil
-                            expectation.fulfill()
-                        }
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"SCF Test - source", horizonRequestError:horizonRequestError)
-                } else {
-                    print("SCF Test stream error \(error?.localizedDescription ?? "")")
-                }
-            }
+    func testClawbackOfAClaimableBalance() async throws {
+        let issued = try await issueClawbackEnabledAsset()
+        let claimant = Claimant(destination: try KeyPair.generateRandomKeyPair().accountId)
+        let creation = try await sdk.submit([CreateClaimableBalanceOperation(asset: issued.iom, amount: 1, claimants: [claimant])],
+                                            source: issued.holderAccount, signers: [issued.holder])
+        let balanceId = try XCTUnwrap(creation.getCreatedClaimableBalanceId())
+        let balance = try await readIngested {
+            try await sdk.claimableBalances.getClaimableBalance(balanceId: balanceId).get()
         }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: sourceAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let setOp = try! SetOptionsOperation(sourceAccountId:sourceAccountKeyPair.accountId, setFlags:AccountFlags.AUTH_CLAWBACK_ENABLED_FLAG | AccountFlags.AUTH_REVOCABLE_FLAG)
+        let hexBalanceId = try balanceId.horizonClaimableBalanceId()
+        XCTAssertEqual(balance.balanceId, hexBalanceId)
+        XCTAssertTrue(balance.flags.clawbackEnabled)
 
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [setOp],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: sourceAccountKeyPair, network: self.network)
-            let submitTxResultEnum = await sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"setIssuerClawbackFlag()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"setIssuerClawbackFlag()", horizonRequestError: error)
-            XCTFail("could not load account details for \(sourceAccountKeyPair.accountId)")
+        let clawback = try await sdk.submit([ClawbackClaimableBalanceOperation(claimableBalanceID: balanceId)],
+                                            source: issued.issuerAccount, signers: [issued.issuer])
+        _ = try await readIngested {
+            try await sdk.ledgers.getLedger(sequenceNumber: String(clawback.ledger)).get()
         }
-        await fulfillment(of: [expectation], timeout: 15.0)
-    }
-
-    func changeTrustlines() async {
-        let expectation = XCTestExpectation(description: "Change trustline, allow destination account to receive IOM - our sdk token")
-        let issuingAccountKeyPair = IOMIssuingAccountKeyPair
-        let IOM = ChangeTrustAsset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: issuingAccountKeyPair)
-        let trustingAccountKeyPair = destinationKeyPair
-           
-        streamItem = sdk.operations.stream(for: .operationsForAccount(account: trustingAccountKeyPair.accountId, cursor: "now"))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response( _, let operationResponse):
-                if let changeTrustlineResponse = operationResponse as? ChangeTrustOperationResponse {
-                    if let assetCode = changeTrustlineResponse.assetCode, let assetIssuer = changeTrustlineResponse.assetIssuer {
-                        let limit = changeTrustlineResponse.limit
-                        if assetCode == "IOM", assetIssuer == issuingAccountKeyPair.accountId, limit == "100000000.0000000" {
-                            self.streamItem?.closeStream()
-                            self.streamItem = nil
-                            XCTAssert(true)
-                            expectation.fulfill()
-                        }
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"CTL Test - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("changeTrustlines stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
+        let effects = try await sdk.effects.getEffects(forTransaction: clawback.transactionHash).get()
+        let clawedBack = try XCTUnwrap(effects.records.compactMap { $0 as? ClaimableBalanceClawedBackEffectResponse }.first)
+        XCTAssertEqual(clawedBack.balanceId, hexBalanceId)
+        let clawedBackBalance = await sdk.claimableBalances.getClaimableBalance(balanceId: balanceId)
+        guard case .failure(.notFound) = clawedBackBalance else {
+            return XCTFail("the clawed back balance still exists: \(clawedBackBalance)")
         }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: trustingAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let changeTrustOp1 = ChangeTrustOperation(sourceAccountId: nil, asset:IOM!, limit: 100000000)
-            let changeTrustOp2 = ChangeTrustOperation(sourceAccountId: self.donorKeyPair.accountId, asset:IOM!, limit: 100000000)
-            let changeTrustOp3 = ChangeTrustOperation(sourceAccountId: self.claimantKeyPair.accountId, asset:IOM!, limit: 100000000)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [changeTrustOp1, changeTrustOp2, changeTrustOp3],
-                                              memo: Memo.none)
-            
-            try! transaction.sign(keyPair: trustingAccountKeyPair, network: self.network)
-            try! transaction.sign(keyPair: self.donorKeyPair, network: self.network)
-            try! transaction.sign(keyPair: self.claimantKeyPair, network: self.network)
-            let submitTxResultEnum = await sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"changeTrustlines()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"changeTrustlines()", horizonRequestError: error)
-            XCTFail("could not load account details for \(trustingAccountKeyPair.accountId)")
-        }
-        await fulfillment(of: [expectation], timeout: 15.0)
-    }
-    
-    func sendIOM() async {
-        let expectation = XCTestExpectation(description: "sendIOM payment successfully sent and received")
-        
-        let destinationAccountKeyPair = destinationKeyPair
-        let issuingAccountKeyPair = IOMIssuingAccountKeyPair
-        let IOM = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: issuingAccountKeyPair)
-        
-        streamItem = sdk.payments.stream(for: .paymentsForAccount(account: destinationAccountKeyPair.accountId, cursor: "now"))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let operationResponse):
-                if let paymentResponse = operationResponse as? PaymentOperationResponse {
-                    if paymentResponse.assetCode == IOM?.code {
-                        XCTAssert(true)
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"sendIOM - destination", horizonRequestError:horizonRequestError)
-                } else {
-                    print("Error \(error?.localizedDescription ?? "")")
-                }
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: issuingAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let muxSource = MuxedAccount(keyPair: issuingAccountKeyPair, sequenceNumber: accountResponse.sequenceNumber, id: 1278881)
-            let muxDest = try! MuxedAccount(accountId: destinationAccountKeyPair.accountId, id:9919191919)
-
-            let paymentOperation1 = try! PaymentOperation(sourceAccountId: muxSource.accountId,
-                                                          destinationAccountId: muxDest.accountId,
-                                                          asset: IOM!,
-                                                          amount: 122.5)
-            let paymentOperation2 = try! PaymentOperation(sourceAccountId: muxSource.accountId,
-                                                          destinationAccountId: self.donorKeyPair.accountId,
-                                                          asset: IOM!,
-                                                          amount: 5000.0)
-            
-            let transaction = try! Transaction(sourceAccount: muxSource,
-                                              operations: [paymentOperation1, paymentOperation2],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: issuingAccountKeyPair, network: self.network)
-            let submitTxResultEnum = await sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"sendIOM()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"sendIOM()", horizonRequestError: error)
-            XCTFail("could not load account details for \(issuingAccountKeyPair.accountId)")
-        }
-    }
-    
-    func clawbackIOM() async {
-        let expectation = XCTestExpectation(description: "IOM payment successfully clawed back")
-    
-        let destinationAccountKeyPair = destinationKeyPair
-        let issuingAccountKeyPair = IOMIssuingAccountKeyPair
-        let IOM = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: issuingAccountKeyPair)
-        
-        streamItem = sdk.operations.stream(for: .operationsForAccount(account: issuingAccountKeyPair.accountId, cursor: "now"))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let operationResponse):
-                if let clawbackResponse = operationResponse as? ClawbackOperationResponse {
-                    if clawbackResponse.assetCode == IOM?.code {
-                        XCTAssert(true)
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"clawbackIOM - destination", horizonRequestError:horizonRequestError)
-                } else {
-                    print("Error \(error?.localizedDescription ?? "")")
-                }
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: issuingAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let muxSource = MuxedAccount(keyPair: issuingAccountKeyPair, sequenceNumber: accountResponse.sequenceNumber, id: 1278881)
-            let muxDest = try! MuxedAccount(accountId: destinationAccountKeyPair.accountId, id:9919191919)
-
-            let clawbackOperation = ClawbackOperation(sourceAccountId: muxSource.accountId,
-                                                          asset: IOM!,
-                                                          fromAccountId: muxDest.accountId,
-                                                          amount: 2.5)
-            
-            let transaction = try! Transaction(sourceAccount: muxSource,
-                                              operations: [clawbackOperation],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: issuingAccountKeyPair, network: self.network)
-            let submitTxResultEnum = await sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"clawbackIOM()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"clawbackIOM()", horizonRequestError: error)
-            XCTFail("could not load account details for \(issuingAccountKeyPair.accountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-        
-    }
-    
-    func transactionClawbackXDR() {
-        let xdr = "AAAAAgAAAQAAAAAAABODoS/iUtAZeMgYDtpy9HMFk/dRkRD3+exczQvghJZShvt7AAAAZAAAficAAAAMAAAAAAAAAAAAAAABAAAAAQAAAQAAAAAAABODoS/iUtAZeMgYDtpy9HMFk/dRkRD3+exczQvghJZShvt7AAAAEwAAAAFTS1kAAAAAAC/iUtAZeMgYDtpy9HMFk/dRkRD3+exczQvghJZShvt7AAABAAAAAAJPOttvUOtftcj4FgTXzV7Zkqisq3x67nLKsLyf14XVl5xAQ+wAAAAAAX14QAAAAAAAAAABUob7ewAAAEA3ABxO2mMBepQaN9iqKNixUHC3u4GiaCW2tpeImk1MY7TPrKa6BFaN8SvuDheOm9MXcWeJpOYEZUlHN/oQQ9oF"
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        let envelopeXDR = try! transaction.encodedEnvelope()
-        
-        XCTAssertEqual(xdr, envelopeXDR)
-    }
-    
-    func setTrustlineFlags() async {
-        let expectation = XCTestExpectation(description: "remove clawback flag")
-        let issuingAccountKeyPair = IOMIssuingAccountKeyPair
-        let IOM = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: issuingAccountKeyPair)
-        let trustingAccountKeyPair = destinationKeyPair
-        
-        effectsStreamItem = sdk.effects.stream(for: .effectsForAccount(account:issuingAccountKeyPair.accountId, cursor: "now"))
-        effectsStreamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let effectResponse):
-                if let effect = effectResponse as? TrustLineFlagsUpdatedEffectResponse, let ceflag = effect.clawbackEnabledFlag {
-                    if effect.trustor == trustingAccountKeyPair.accountId && !ceflag {
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"setTrustlineFlags - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("setTrustlineFlags stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: issuingAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let setTrustlineFlagsOp = SetTrustlineFlagsOperation(sourceAccountId: nil, asset:IOM!,
-                                                                 trustorAccountId: trustingAccountKeyPair.accountId,
-                                                                 setFlags: 0,
-                                                                 clearFlags: TrustLineFlags.TRUSTLINE_CLAWBACK_ENABLED_FLAG)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [setTrustlineFlagsOp],
-                                              memo: Memo.none)
-            
-            try! transaction.sign(keyPair: issuingAccountKeyPair, network: self.network)
-            let submitTxResultEnum = await sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"setTrustlineFlags()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"setTrustlineFlags()", horizonRequestError: error)
-            XCTFail("could not load account details for \(issuingAccountKeyPair.accountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-    }
-    
-    func transactionSetTrustlineFlagsXDR() {
-        let xdr = "AAAAAgAAAAAv4lLQGXjIGA7acvRzBZP3UZEQ9/nsXM0L4ISWUob7ewAAAGQAAH4nAAAADQAAAAAAAAAAAAAAAQAAAAAAAAAVAAAAAFDrX7XI+BYE181e2ZKorKt8eu5yyrC8n9eF1ZecQEPsAAAAAVNLWQAAAAAAL+JS0Bl4yBgO2nL0cwWT91GREPf57FzNC+CEllKG+3sAAAAEAAAAAAAAAAAAAAABUob7ewAAAECRznSEYj2xr7S5Pikvh5jbY04A/f89lp1OuU2A9qbhmRkWhDSrI+Hu/jWfZXNzPblVjpzGsdRIh8mkhx4WL8gD"
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        let envelopeXDR = try! transaction.encodedEnvelope()
-        
-        XCTAssertEqual(xdr, envelopeXDR)
-    }
-
-    
-    func createClaimableBalance() async {
-        let expectation = XCTestExpectation(description: "creates claimable balance")
-        let sourceAccountKeyPair = donorKeyPair
-        let sourceAccountId = sourceAccountKeyPair.accountId
-        let claimantAccountKeyPair = claimantKeyPair
-        let claimantAccountId = claimantAccountKeyPair.accountId
-        let issuingAccountKeyPair = IOMIssuingAccountKeyPair
-        
-        let IOM = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: issuingAccountKeyPair)
-        
-        effectsStreamItem = sdk.effects.stream(for: .effectsForAccount(account:sourceAccountId, cursor: "now"))
-        effectsStreamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let effectResponse):
-                if let effect = effectResponse as? ClaimableBalanceCreatedEffectResponse {
-                    if let balanceId = self.claimableBalanceId, effect.balanceId.hasSuffix(balanceId) {
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"createClaimableBalance - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("createClaimableBalance stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: sourceAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let claimant = Claimant(destination:claimantAccountId)
-            let claimants = [ claimant]
-            let createClaimableBalance = CreateClaimableBalanceOperation(asset: IOM!, amount: 1.00, claimants: claimants)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [createClaimableBalance],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: sourceAccountKeyPair, network: self.network)
-            let submitTxResultEnum = await sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let submitTransactionResponse):
-                switch submitTransactionResponse.transactionResult.result {
-                case .success(let array):
-                    if let opResult = array.first {
-                        switch opResult {
-                        case .tr(.createClaimableBalanceResult(let createClaimableBalanceResultXDR)):
-                            switch createClaimableBalanceResultXDR {
-                            case .balanceID(let claimableBalanceIDXDR):
-                                switch claimableBalanceIDXDR {
-                                case .claimableBalanceIDTypeV0(let data):
-                                    self.claimableBalanceId = self.hexEncodedBalanceId(data: data.wrapped)
-                                }
-                            default:
-                                break
-                            }
-                        default:
-                            break
-                        }
-                    }
-                default:
-                    break
-                }
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"createClaimableBalance()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"createClaimableBalance()", horizonRequestError: error)
-            XCTFail("could not load account details for \(sourceAccountKeyPair.accountId)")
-        }
-        
-        XCTAssertNotNil(self.claimableBalanceId)
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-        
-    }
-
-    func clawbackCalimableBalance() async {
-        let expectation = XCTestExpectation(description: "IOM successfully clawed back from claimable balance")
-        let issuingAccountKeyPair = IOMIssuingAccountKeyPair
-        
-        effectsStreamItem = sdk.effects.stream(for: .effectsForAccount(account:issuingAccountKeyPair.accountId, cursor: "now"))
-        effectsStreamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let effectResponse):
-                if let effect = effectResponse as? ClaimableBalanceClawedBackEffectResponse {
-                    if let balanceId = self.claimableBalanceId, effect.balanceId.hasSuffix(balanceId) {
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"CCB Test - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("clawbackCalimableBalance stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: issuingAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let muxSource = MuxedAccount(keyPair: issuingAccountKeyPair, sequenceNumber: accountResponse.sequenceNumber, id: 1232322)
-
-            let clawbackOperation = ClawbackClaimableBalanceOperation(claimableBalanceID: self.claimableBalanceId!)
-            
-            let transaction = try! Transaction(sourceAccount: muxSource,
-                                              operations: [clawbackOperation],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: issuingAccountKeyPair, network: self.network)
-            let submitTxResultEnum = await sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"clawbackCalimableBalance()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"clawbackCalimableBalance()", horizonRequestError: error)
-            XCTFail("could not load account details for \(issuingAccountKeyPair.accountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-    }
-    
-    func transactionClaimableBalanceClawbackXDR() {
-        let xdr = "AAAAAgAAAQAAAAAAABLNwi/iUtAZeMgYDtpy9HMFk/dRkRD3+exczQvghJZShvt7AAAAZAAAficAAAAUAAAAAAAAAAAAAAABAAAAAAAAABQAAAAATmGey02MRjiN/ElCFzI/AsB2Ym1tYM1C1Fry7umY06IAAAAAAAAAAVKG+3sAAABAeA9ueIXWF1jAXMJU5o+8nk209KyH7Tfi35WvxXSgQeVmm1g5lVgQh0c0EAKJgAKkBbm32n0/I2itYKZxZBwDDA=="
-
-        let transaction = try! Transaction(envelopeXdr: xdr)
-        let envelopeXDR = try! transaction.encodedEnvelope()
-        
-        XCTAssertEqual(xdr, envelopeXDR)
-    }
- 
-    func hexEncodedBalanceId(data: Data) -> String {
-        let hexDigits = Array(("0123456789abcdef").utf16)
-        var chars: [unichar] = []
-        chars.reserveCapacity(2 * data.count)
-        for byte in data {
-            chars.append(hexDigits[Int(byte / 16)])
-            chars.append(hexDigits[Int(byte % 16)])
-        }
-        var z = String(utf16CodeUnits: chars, count: chars.count)
-        let leadingZeros = 72 - chars.count
-        if (leadingZeros > 0){
-            z = String(format: "%0"+String(leadingZeros)+"d", 0) + z
-        }
-        return z
     }
 }

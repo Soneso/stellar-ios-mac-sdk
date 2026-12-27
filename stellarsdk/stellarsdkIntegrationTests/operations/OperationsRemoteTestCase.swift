@@ -9,922 +9,195 @@
 import XCTest
 import stellarsdk
 
-class OperationsRemoteTestCase: XCTestCase, @unchecked Sendable {
+private let sdk = StellarSDK.testNet()
 
-    static let testOn = "testnet" // "futurenet"
-    let sdk = testOn == "testnet" ? StellarSDK.testNet() : StellarSDK.futureNet()
-    let network = testOn == "testnet" ? Network.testnet : Network.futurenet
-    
-    var streamItem:OperationsStreamItem? = nil
-    var effectsStreamItem:EffectsStreamItem? = nil
+class OperationsRemoteTestCase: XCTestCase {
 
-    let testKeyPair = try! KeyPair.generateRandomKeyPair()
-    let IOMIssuingAccountKeyPair = try! KeyPair.generateRandomKeyPair()
-    let accountToMergeKeyPair = try! KeyPair.generateRandomKeyPair()
-    let accountToSponsorKeyPair = try! KeyPair.generateRandomKeyPair()
-    let trustingAccountKeyPair = try! KeyPair.generateRandomKeyPair()
-    var claimableBalanceId:String? = nil
-    var transactionId:String? = nil
-    var ledger:Int? = nil
-    var operationId:String? = nil
-    
-    override func setUp() async throws {
-        try await super.setUp()
+    func testOperationsOfAnAccount() async throws {
+        let keyPair = try KeyPair.generateRandomKeyPair()
+        let issuer = try KeyPair.generateRandomKeyPair()
+        let merged = try KeyPair.generateRandomKeyPair()
+        let accountId = keyPair.accountId
+        async let funding: Void = fundTestAccountAndAwaitVisibility(accountId: accountId, horizon: sdk)
+        async let issuerFunding: Void = fundTestAccountAndAwaitVisibility(accountId: issuer.accountId, horizon: sdk)
+        _ = try await (funding, issuerFunding)
 
-        let testAccountId = testKeyPair.accountId
-        let issuingAccountId = IOMIssuingAccountKeyPair.accountId
-        
-        let IOMAsset = ChangeTrustAsset(canonicalForm: "IOM:" + issuingAccountId)!
-        let changeTrustOp = ChangeTrustOperation(sourceAccountId:testAccountId, asset:IOMAsset, limit: 100000000)
-        let claimant = Claimant(destination:testAccountId)
-        let createClaimableBalance = CreateClaimableBalanceOperation(asset: IOMAsset, amount: 1.00, claimants: [claimant], sourceAccountId: issuingAccountId)
-        let createAccountOp = CreateAccountOperation(sourceAccountId: testAccountId, destination: accountToMergeKeyPair, startBalance: 100.0)
-        let createAccountOp2 = CreateAccountOperation(sourceAccountId: testAccountId, destination: trustingAccountKeyPair, startBalance: 100.0)
-        let createAccountOp3 = CreateAccountOperation(sourceAccountId: testAccountId, destination: accountToSponsorKeyPair, startBalance: 100.0)
-        let paymentOp1 = try! PaymentOperation(sourceAccountId: issuingAccountId, destinationAccountId: testAccountId, asset: IOMAsset, amount: 20000)
-        
-        try await fundTestAccountAndAwaitVisibility(accountId: testAccountId, horizon: sdk, useFuturenet: network.passphrase != Network.testnet.passphrase)
+        let account = try await sdk.accounts.getAccountDetails(accountId: accountId).get()
+        let bumpTo = account.sequenceNumber + 100
+        let native = try XCTUnwrap(Asset(type: AssetType.ASSET_TYPE_NATIVE))
+        let iom = try XCTUnwrap(ChangeTrustAsset(canonicalForm: "IOM:" + issuer.accountId))
+        let transaction = try await sdk.submit([
+            try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: merged.accountId, startBalance: 100),
+            try SetOptionsOperation(sourceAccountId: nil, masterKeyWeight: 5, lowThreshold: 1, mediumThreshold: 2, highThreshold: 3, homeDomain: "www.soneso.com"),
+            ChangeTrustOperation(sourceAccountId: nil, asset: iom, limit: 1000),
+            ManageSellOfferOperation(sourceAccountId: nil, selling: native, buying: iom, amount: 10, price: Price(numerator: 2, denominator: 1), offerId: 0),
+            CreatePassiveSellOfferOperation(sourceAccountId: nil, selling: native, buying: iom, amount: 20, price: Price(numerator: 5, denominator: 2)),
+            BumpSequenceOperation(bumpTo: bumpTo, sourceAccountId: nil)
+        ], source: account, signers: [keyPair])
 
-        try await fundTestAccountAndAwaitVisibility(accountId: issuingAccountId, horizon: sdk, useFuturenet: network.passphrase != Network.testnet.passphrase)
+        let mergedAccount = try await readIngested {
+            try await sdk.accounts.getAccountDetails(accountId: merged.accountId).get()
+        }
+        let muxedId: UInt64 = 9919191919
+        let muxedDestination = try MuxedAccount(accountId: accountId, id: muxedId)
+        let mergeTransaction = try await sdk.submit([
+            try AccountMergeOperation(destinationAccountId: muxedDestination.accountId, sourceAccountId: nil)
+        ], source: mergedAccount, signers: [merged])
+        _ = try await readIngested {
+            try await sdk.ledgers.getLedger(sequenceNumber: String(mergeTransaction.ledger)).get()
+        }
 
-        let accDetailsResEnum = await self.sdk.accounts.getAccountDetails(accountId: testAccountId);
-        switch accDetailsResEnum {
-        case .success(let accountResponse):
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [changeTrustOp, createClaimableBalance,
-                                                           createAccountOp, createAccountOp2,
-                                                           createAccountOp3, paymentOp1],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: self.testKeyPair, network: self.network)
-            try! transaction.sign(keyPair: self.IOMIssuingAccountKeyPair, network: self.network)
-            
-            let submitTxResponse = await self.sdk.transactions.submitTransaction(transaction: transaction);
-            switch submitTxResponse {
-            case .success(let response):
-                XCTAssert(response.operationCount > 0)
-                self.transactionId = response.transactionHash
-                self.ledger = response.ledger
-                switch response.transactionResult.result {
-                case .success(let array):
-                    for opResult in array {
-                        switch opResult {
-                        case .tr(.createClaimableBalanceResult(let createClaimableBalanceResultXDR)):
-                            switch createClaimableBalanceResultXDR {
-                            case .balanceID(let claimableBalanceIDXDR):
-                                switch claimableBalanceIDXDR {
-                                case .claimableBalanceIDTypeV0(let data):
-                                    self.claimableBalanceId = self.hexEncodedBalanceId(data: data.wrapped)
-                                }
-                            default:
-                                break
-                            }
-                        default:
-                            break
-                        }
-                    }
-                default:
-                    break
-                }
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-            XCTFail("could not load account details")
-        }
-        
-        XCTAssertNotNil(self.transactionId)
-        XCTAssertNotNil(self.ledger)
-        XCTAssertNotNil(self.claimableBalanceId)
-        
-    }
-    
-    func testAll() async {
-        await getOperations()
-        await getOperationsForAccount()
-        await getOperationsForClaimableBalance()
-        await getOperationsForLedger()
-        await getOperationsForTransaction()
-        await getOperationDetails()
-        await createAccount()
-        await updateHomeDomain()
-        await accountMerge()
-        await changeTrustline()
-        await mangeOffer()
-        await createPassiveSellOffer()
-        await manageAccountData()
-        await createClaimableBalances()
-        await getClaimableBalancesForSponsor()
-        await getClaimableBalancesForClaimant()
-        await getClaimableBalancesForAsset()
-        await claimClaimableBalance()
-        await sponsorship()
-        await sponsorship2()
-    }
-        
-    func getOperations() async {
-        let operationsResEnum = await sdk.operations.getOperations()
-        switch operationsResEnum {
-        case .success(let firstPage):
-            let nextPageResult = await firstPage.getNextPage()
-            switch nextPageResult {
-            case .success(let nextPage):
-                let prevPageResult = await nextPage.getPreviousPage()
-                switch prevPageResult {
-                case .success(let page):
-                    XCTAssertTrue(page.records.count > 0)
-                    XCTAssertTrue(firstPage.records.count > 0)
-                    let operation1 = firstPage.records.first!
-                    let operation2 = page.records.last! // because ordering is asc now.
-                    XCTAssertTrue(operation1.id == operation2.id)
-                    XCTAssertTrue(operation1.sourceAccount == operation2.sourceAccount)
-                    XCTAssertTrue(operation1.sourceAccount == operation2.sourceAccount)
-                    XCTAssertTrue(operation1.operationTypeString == operation2.operationTypeString)
-                    XCTAssertTrue(operation1.operationType == operation2.operationType)
-                    XCTAssertTrue(operation1.createdAt == operation2.createdAt)
-                    XCTAssertTrue(operation1.transactionHash == operation2.transactionHash)
-                case .failure(let error):
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"getOperations()", horizonRequestError: error)
-                    XCTFail("failed to load prev page")
-                }
-            case .failure(let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"getOperations()", horizonRequestError: error)
-                XCTFail("failed to load next page")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getOperations()", horizonRequestError: error)
-            XCTFail("failed to load operations")
-        }
-    }
-    
-    func getOperationsForAccount() async {
-        let responseEnum = await sdk.operations.getOperations(forAccount: testKeyPair.accountId, from: nil, order: Order.descending, includeFailed: true, join: "transactions")
-        switch responseEnum {
-        case .success(let page):
-            XCTAssertFalse(page.records.isEmpty)
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getOperationsForAccount()", horizonRequestError: error)
-            XCTFail()
-        }
-    }
-    
-    func getOperationsForClaimableBalance() async {
-        let claimableBalanceId = self.claimableBalanceId!
-        let responseEnum = await sdk.operations.getOperations(forClaimableBalance: claimableBalanceId, from: nil, order: Order.descending, includeFailed: true, join: "transactions")
-        switch responseEnum {
-        case .success(let page):
-            XCTAssertFalse(page.records.isEmpty)
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getOperationsForClaimableBalance()", horizonRequestError: error)
-            XCTFail()
-        }
-    }
-    
-    func getOperationsForLedger() async {
-        let responseEnum = await sdk.operations.getOperations(forLedger: String(self.ledger!), includeFailed:false, join:"transactions")
-        switch responseEnum {
-        case .success(let page):
-            XCTAssertFalse(page.records.isEmpty)
-            self.operationId = page.records.first!.id
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getOperationsForLedger()", horizonRequestError: error)
-            XCTFail()
-        }
-        XCTAssertNotNil(self.operationId)
-    }
-    
-    func getOperationsForTransaction() async {
-        
-        let responseEnum = await sdk.operations.getOperations(forTransaction: self.transactionId!, includeFailed:true, join:"transactions")
-        switch responseEnum {
-        case .success(let page):
-            XCTAssertFalse(page.records.isEmpty)
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getOperationsForLedger()", horizonRequestError: error)
-            XCTFail()
-        }
-    }
-    
-    func getOperationDetails() async {
-        let responseEnum = await sdk.operations.getOperationDetails(operationId: self.operationId!, join:"transactions")
-        switch responseEnum {
-        case .success(let details):
-            XCTAssertTrue(details.transactionSuccessful)
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getOperationDetails()", horizonRequestError: error)
-            XCTFail("could not load op details for op \(self.operationId!)")
-        }
-    }
-    
-    func createAccount() async {
-        let expectation = XCTestExpectation(description: "Create and fund a new account")
-        let sourceAccountKeyPair = testKeyPair
-        let destinationKeyPair = try! KeyPair.generateRandomKeyPair()
+        let operations = try await sdk.operations.getOperations(forTransaction: transaction.transactionHash, order: .ascending).get().records
+        XCTAssertEqual(operations.map(\.operationTypeString),
+                       ["create_account", "set_options", "change_trust", "manage_sell_offer", "create_passive_sell_offer", "bump_sequence"])
 
-        streamItem = sdk.operations.stream(for: .operationsForAccount(account:destinationKeyPair.accountId, cursor:nil))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let operationResponse):
-                if let _ = operationResponse as? AccountCreatedOperationResponse {
-                    self.streamItem?.closeStream()
-                    self.streamItem = nil
-                    XCTAssert(true)
-                    expectation.fulfill()
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"createAccount()", horizonRequestError:horizonRequestError)
-                } else {
-                    print("createAccount: Stream error on destination account: \(error?.localizedDescription ?? "")")
-                }
-            }
+        let creation = try XCTUnwrap(operations.compactMap { $0 as? AccountCreatedOperationResponse }.first)
+        XCTAssertEqual(creation.funder, accountId)
+        XCTAssertEqual(creation.account, merged.accountId)
+        XCTAssertEqual(creation.startingBalance, 100)
+
+        let options = try XCTUnwrap(operations.compactMap { $0 as? SetOptionsOperationResponse }.first)
+        XCTAssertEqual(options.homeDomain, "www.soneso.com")
+        XCTAssertEqual(options.masterKeyWeight, 5)
+        XCTAssertEqual(options.lowThreshold, 1)
+        XCTAssertEqual(options.medThreshold, 2)
+        XCTAssertEqual(options.highThreshold, 3)
+
+        let trust = try XCTUnwrap(operations.compactMap { $0 as? ChangeTrustOperationResponse }.first)
+        XCTAssertEqual(trust.trustor, accountId)
+        XCTAssertEqual(trust.trustee, issuer.accountId)
+        XCTAssertEqual(trust.assetCode, "IOM")
+        XCTAssertEqual(trust.assetIssuer, issuer.accountId)
+        XCTAssertEqual(trust.limit, "1000.0000000")
+
+        let offer = try XCTUnwrap(operations.compactMap { $0 as? ManageSellOfferOperationResponse }.first)
+        XCTAssertEqual(offer.offerId, "0")
+        XCTAssertEqual(offer.sellingAssetType, AssetTypeAsString.NATIVE)
+        XCTAssertEqual(offer.buyingAssetCode, "IOM")
+        XCTAssertEqual(offer.buyingAssetIssuer, issuer.accountId)
+        XCTAssertEqual(offer.amount, "10.0000000")
+        XCTAssertEqual(offer.price, "2.0000000")
+        XCTAssertEqual(offer.priceR.numerator, 2)
+        XCTAssertEqual(offer.priceR.denominator, 1)
+
+        let passiveOffer = try XCTUnwrap(operations.compactMap { $0 as? CreatePassiveSellOfferOperationResponse }.first)
+        XCTAssertEqual(passiveOffer.sellingAssetType, AssetTypeAsString.NATIVE)
+        XCTAssertEqual(passiveOffer.buyingAssetCode, "IOM")
+        XCTAssertEqual(passiveOffer.buyingAssetIssuer, issuer.accountId)
+        XCTAssertEqual(passiveOffer.amount, "20.0000000")
+        XCTAssertEqual(passiveOffer.price, "2.5000000")
+        XCTAssertEqual(passiveOffer.priceR.numerator, 5)
+        XCTAssertEqual(passiveOffer.priceR.denominator, 2)
+
+        let bump = try XCTUnwrap(operations.compactMap { $0 as? BumpSequenceOperationResponse }.first)
+        XCTAssertEqual(bump.bumpTo, String(bumpTo))
+
+        let mergeOperations = try await sdk.operations.getOperations(forTransaction: mergeTransaction.transactionHash).get().records
+        XCTAssertEqual(mergeOperations.map(\.operationTypeString), ["account_merge"])
+        let merge = try XCTUnwrap(mergeOperations.first as? AccountMergeOperationResponse)
+        XCTAssertEqual(merge.account, merged.accountId)
+        XCTAssertEqual(merge.into, accountId)
+        XCTAssertEqual(merge.intoMuxed, muxedDestination.accountId)
+        XCTAssertEqual(merge.intoMuxedId, String(muxedId))
+
+        let firstPage = try await sdk.operations.getOperations(forAccount: accountId, order: .descending, limit: 4, join: "transactions").get()
+        let secondPage = try await firstPage.getNextPage().get()
+        XCTAssertEqual(firstPage.records.count, 4)
+        let accountOperations = firstPage.records + secondPage.records
+        XCTAssertEqual(accountOperations.count, 8)
+        XCTAssertEqual(accountOperations.dropLast().map(\.id), [merge.id] + operations.reversed().map(\.id))
+        let ownCreation = try XCTUnwrap(accountOperations.last as? AccountCreatedOperationResponse)
+        XCTAssertEqual(ownCreation.account, accountId)
+        XCTAssertEqual(accountOperations.map { $0.transaction?.transactionHash }, accountOperations.map(\.transactionHash))
+
+        // A page starts after its cursor, so this one starts with the own record.
+        let cursor = try XCTUnwrap(Int64(merge.pagingToken)) - 1
+        let byLedger = try await sdk.operations.getOperations(forLedger: String(mergeTransaction.ledger), from: String(cursor), limit: 1).get()
+        XCTAssertEqual(byLedger.records.map(\.id), [merge.id])
+        let byId = try await sdk.operations.getOperationDetails(operationId: merge.id).get()
+        XCTAssertEqual(byId.id, merge.id)
+        XCTAssertEqual(byId.transactionHash, mergeTransaction.transactionHash)
+        XCTAssertTrue(byId is AccountMergeOperationResponse)
+
+        let accountAfter = try await sdk.accounts.getAccountDetails(accountId: accountId).get()
+        XCTAssertEqual(accountAfter.homeDomain, "www.soneso.com")
+        XCTAssertEqual(accountAfter.thresholds.lowThreshold, 1)
+        XCTAssertEqual(accountAfter.thresholds.medThreshold, 2)
+        XCTAssertEqual(accountAfter.thresholds.highThreshold, 3)
+        let mergedAfter = await sdk.accounts.getAccountDetails(accountId: merged.accountId)
+        guard case .failure(.notFound) = mergedAfter else {
+            return XCTFail("the merged account still exists: \(mergedAfter)")
         }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: sourceAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let createAccount = try! CreateAccountOperation(sourceAccountId: nil, destinationAccountId: destinationKeyPair.accountId, startBalance: 2.0)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [createAccount],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: sourceAccountKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"createAccount()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"createAccount()", horizonRequestError: error)
-            XCTFail("could not load account details for \(sourceAccountKeyPair.accountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-        
-    }
-    
-    func updateHomeDomain() async {
-        let expectation = XCTestExpectation(description: "Set www.soneso.com as home domain")
-        let sourceAccountKeyPair = testKeyPair
-        let homeDomain = "http://www.soneso.com"
-        
-        streamItem = sdk.operations.stream(for: .operationsForAccount(account:sourceAccountKeyPair.accountId, cursor:"now"))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let operationResponse):
-                if let updateHomeDomainResponse = operationResponse as?  SetOptionsOperationResponse {
-                    if let responseHomeDomain = updateHomeDomainResponse.homeDomain {
-                        if homeDomain == responseHomeDomain {
-                            self.streamItem?.closeStream()
-                            self.streamItem = nil
-                            expectation.fulfill()
-                        }
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"UDH Test - source", horizonRequestError:horizonRequestError)
-                } else {
-                    print("updateHomeDomain stream error \(error?.localizedDescription ?? "")")
-                }
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: sourceAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let setHomeDomainOperation = try! SetOptionsOperation(sourceAccountId: sourceAccountKeyPair.accountId, homeDomain: homeDomain)
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [setHomeDomainOperation],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: sourceAccountKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"createAccount()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"createAccount()", horizonRequestError: error)
-            XCTFail("could not load account details for \(sourceAccountKeyPair.accountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-    
-    }
-    
-    func accountMerge() async {
-        let sourceAccountKeyPair = accountToMergeKeyPair
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: sourceAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let muxDestination = try! MuxedAccount(accountId: self.testKeyPair.accountId,  id: 100000029292)
-            let mergeAccountOperation = try! AccountMergeOperation(destinationAccountId: muxDestination.accountId, sourceAccountId: accountResponse.accountId)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [mergeAccountOperation],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: sourceAccountKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"accountMerge()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"accountMerge()", horizonRequestError: error)
-            XCTFail("could not load account details for \(sourceAccountKeyPair.accountId)")
-        }
-    }
-    
-    func changeTrustline() async {
-        let expectation = XCTestExpectation(description: "Change trustline, allow destination account to receive IOM - our sdk token")
-        let issuingAccountKeyPair = IOMIssuingAccountKeyPair
-        let IOM = ChangeTrustAsset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: issuingAccountKeyPair)
-        let trustingAccountKeyPair = trustingAccountKeyPair
-    
-        
-        streamItem = sdk.operations.stream(for: .operationsForAccount(account: trustingAccountKeyPair.accountId, cursor: "now"))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response( _, let operationResponse):
-                if let changeTrustlineResponse = operationResponse as? ChangeTrustOperationResponse {
-                    if let assetCode = changeTrustlineResponse.assetCode, let assetIssuer = changeTrustlineResponse.assetIssuer {
-                        let limit = changeTrustlineResponse.limit
-                        if assetCode == "IOM", assetIssuer ==  issuingAccountKeyPair.accountId, limit == "100000000.0000000" {
-                            self.streamItem?.closeStream()
-                            self.streamItem = nil
-                            expectation.fulfill()
-                        }
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"changeTrustline - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("changeTrustline stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: trustingAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let changeTrustOp = ChangeTrustOperation(sourceAccountId:accountResponse.accountId, asset:IOM!, limit: 100000000)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [changeTrustOp],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: trustingAccountKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"changeTrustline()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"changeTrustline()", horizonRequestError: error)
-            XCTFail("could not load account details for \(trustingAccountKeyPair.accountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
     }
 
-    func mangeOffer() async {
-        let expectation = XCTestExpectation(description: "Create an offer for IOM, the sdk token.")
-        let sourceAccountKeyPair = testKeyPair
-        
-        let issuingAccountKeyPair = IOMIssuingAccountKeyPair
-        let IOM = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: issuingAccountKeyPair)
-        let XLM = Asset(type: AssetType.ASSET_TYPE_NATIVE)
-        
-        streamItem = sdk.operations.stream(for: .operationsForAccount(account: sourceAccountKeyPair.accountId, cursor: "now"))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response( _, let operationResponse):
-                if let manageOfferResponse = operationResponse as? ManageSellOfferOperationResponse {
-                    if manageOfferResponse.buyingAssetType == AssetTypeAsString.NATIVE, manageOfferResponse.offerId == "0" {
-                        self.streamItem?.closeStream()
-                        self.streamItem = nil
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"MOF Test - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("mangeOffer: stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: sourceAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let random = arc4random_uniform(21) + 10;
-            let manageOfferOperation = ManageSellOfferOperation(sourceAccountId:nil, selling:IOM!, buying:XLM!,
-                                                                amount:Decimal(random),
-                                                                price:Price(numerator:5, denominator:15),
-                                                                offerId:0)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [manageOfferOperation],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: sourceAccountKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"mangeOffer()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"mangeOffer()", horizonRequestError: error)
-            XCTFail("could not load account details for \(sourceAccountKeyPair.accountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-    }
-    
-    func createPassiveSellOffer() async {
-        let expectation = XCTestExpectation(description: "Create a passive offer for IOM, the sdk token.")
-        let sourceAccountKeyPair = testKeyPair
-        
-        let issuingAccountKeyPair = try! KeyPair(accountId: IOMIssuingAccountKeyPair.accountId)
-        let IOM = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: issuingAccountKeyPair)
-        let XLM = Asset(type: AssetType.ASSET_TYPE_NATIVE)
-        
-        
-        streamItem = sdk.operations.stream(for: .operationsForAccount(account: sourceAccountKeyPair.accountId, cursor: "now"))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response( _, let operationResponse):
-                if let createOfferResponse = operationResponse as? CreatePassiveSellOfferOperationResponse {
-                    if createOfferResponse.buyingAssetType == AssetTypeAsString.NATIVE {
-                        XCTAssert(true)
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"CPO Test - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("createPassiveSellOffer: stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
-        }
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: sourceAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let random = arc4random_uniform(81) + 10;
-            
-            let createPassiveSellOfferOperation = CreatePassiveSellOfferOperation(sourceAccountId:sourceAccountKeyPair.accountId,
-                                                                                  selling:IOM!,
-                                                                                  buying:XLM!,
-                                                                                  amount:Decimal(random),
-                                                                                  price:Price(numerator:6, denominator:17))
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [createPassiveSellOfferOperation],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: sourceAccountKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"createPassiveSellOffer()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"createPassiveSellOffer()", horizonRequestError: error)
-            XCTFail("could not load account details for \(sourceAccountKeyPair.accountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-    }
-    
-    func manageAccountData() async {
-        let expectation = XCTestExpectation(description: "Add a key value pair to an account")
-        let sourceAccountKeyPair = testKeyPair
-        
-        let name = "soneso"
-        let value = "is super"
-        
-        streamItem = sdk.operations.stream(for: .operationsForAccount(account: sourceAccountKeyPair.accountId, cursor: "now"))
-        streamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response( _, let operationResponse):
-                if let manageDataResponse = operationResponse as? ManageDataOperationResponse {
-                    if (manageDataResponse.name == name && manageDataResponse.value.base64Decoded() == value) {
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"manageAccountData - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("manageAccountData stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: sourceAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let manageDataOperation = ManageDataOperation(sourceAccountId:sourceAccountKeyPair.accountId, name:name, data:value.data(using: .utf8))
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [manageDataOperation],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: sourceAccountKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"manageAccountData()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"manageAccountData()", horizonRequestError: error)
-            XCTFail("could not load account details for \(sourceAccountKeyPair.accountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-    }
+    func testSponsorshipAndItsEnd() async throws {
+        let sponsor = try KeyPair.generateRandomKeyPair()
+        let sponsored = try KeyPair.generateRandomKeyPair()
+        let claimant = try KeyPair.generateRandomKeyPair()
+        let cosigner = try KeyPair.generateRandomKeyPair()
+        let sponsorId = sponsor.accountId
+        let sponsoredId = sponsored.accountId
+        try await fundTestAccountAndAwaitVisibility(accountId: sponsorId, horizon: sdk)
 
-    func createClaimableBalances() async {
-        let expectation = XCTestExpectation(description: "can create claimable balances")
-        let sourceAccountKeyPair = testKeyPair
-        let sourceAccountId = sourceAccountKeyPair.accountId
+        let account = try await sdk.accounts.getAccountDetails(accountId: sponsorId).get()
+        let native = try XCTUnwrap(Asset(type: AssetType.ASSET_TYPE_NATIVE))
+        let token = try XCTUnwrap(ChangeTrustAsset(canonicalForm: "TOKEN:" + sponsorId))
+        let signerHash = Data(0..<32)
+        let hashSigner = Signer.sha256Hash(hash: signerHash)
+        let keySigner = Signer.ed25519PublicKey(keyPair: cosigner)
+        let operations = [
+            BeginSponsoringFutureReservesOperation(sponsoredAccountId: sponsoredId),
+            try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: sponsoredId, startBalance: 10),
+            ManageDataOperation(sourceAccountId: sponsoredId, name: "soneso", data: Data("is super".utf8)),
+            ChangeTrustOperation(sourceAccountId: sponsoredId, asset: token),
+            try PaymentOperation(sourceAccountId: nil, destinationAccountId: sponsoredId, asset: token, amount: 100),
+            ManageSellOfferOperation(sourceAccountId: sponsoredId, selling: token, buying: native, amount: 10, price: Price(numerator: 1, denominator: 1), offerId: 0),
+            CreateClaimableBalanceOperation(asset: native, amount: 2, claimants: [Claimant(destination: claimant.accountId)], sourceAccountId: sponsoredId),
+            try SetOptionsOperation(sourceAccountId: sponsoredId, signer: hashSigner, signerWeight: 1),
+            try SetOptionsOperation(sourceAccountId: sponsoredId, signer: keySigner, signerWeight: 1),
+            EndSponsoringFutureReservesOperation(sponsoredAccountId: sponsoredId)
+        ]
+        let sponsorship = try await sdk.submit(operations, source: account, signers: [sponsor, sponsored])
+        let balanceIndex = try XCTUnwrap(operations.firstIndex { $0 is CreateClaimableBalanceOperation })
+        let balanceId = try XCTUnwrap(sponsorship.getCreatedClaimableBalanceId(operationIndex: balanceIndex))
+        let addedSigners = [try signerHash.encodeSha256Hash(), cosigner.accountId]
 
-        nonisolated(unsafe) var balanceId = "-1"
+        /// Checks who carries the reserves after a transaction. The offer and the claimable balance
+        /// name the sponsor in each case, the account, its trustline and its signers `entrySponsor`.
+        func assertSponsors(after transaction: TransactionResponse, entrySponsor: String?, numSponsored: Int, numSponsoring: Int, line: UInt = #line) async throws {
+            let sponsoredAccount = try await readIngested(marker: (\.lastModifiedLedger, atLeast: transaction.ledger)) {
+                try await sdk.accounts.getAccountDetails(accountId: sponsoredId).get()
+            }
+            XCTAssertEqual(sponsoredAccount.sponsor, entrySponsor, line: line)
+            XCTAssertEqual(sponsoredAccount.numSponsored, numSponsored, line: line)
+            XCTAssertEqual(sponsoredAccount.numSponsoring, 0, line: line)
+            let trustline = try XCTUnwrap(sponsoredAccount.balances.first { $0.assetCode == "TOKEN" }, line: line)
+            XCTAssertEqual(trustline.sponsor, entrySponsor, line: line)
+            let signers = sponsoredAccount.signers.filter { $0.key != sponsoredId }
+            XCTAssertEqual(signers.map(\.key).sorted(), addedSigners.sorted(), line: line)
+            XCTAssertTrue(signers.allSatisfy { $0.sponsor == entrySponsor }, line: line)
 
-        effectsStreamItem = sdk.effects.stream(for: .effectsForAccount(account:sourceAccountId, cursor: "now"))
-        effectsStreamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let effectResponse):
-                if let effect = effectResponse as? ClaimableBalanceCreatedEffectResponse {
-                    if effect.balanceId.hasSuffix(balanceId) {
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"CB Test - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("createClaimableBalances stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
+            let sponsorAccount = try await sdk.accounts.getAccountDetails(accountId: sponsorId).get()
+            XCTAssertEqual(sponsorAccount.numSponsoring, numSponsoring, line: line)
+            XCTAssertEqual(sponsorAccount.numSponsored, 0, line: line)
+            let offers = try await sdk.offers.getOffers(forAccount: sponsoredId).get()
+            XCTAssertEqual(offers.records.map(\.sponsor), [sponsorId], line: line)
+            let balance = try await sdk.claimableBalances.getClaimableBalance(balanceId: balanceId).get()
+            XCTAssertEqual(balance.sponsor, sponsorId, line: line)
         }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: sourceAccountKeyPair.accountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let firstClaimant = Claimant(destination:"GDSHZPWSL5QBQKKDQNECFPI2PF7JQUACNWG65PMFOK6G5V4QBH4CX2KH")
-            let predicateA = Claimant.predicateBeforeRelativeTime(seconds: 100)
-            let predicateB = Claimant.predicateBeforeAbsoluteTime(unixEpoch: 1634000400)
-            let predicateC = Claimant.predicateNot(predicate: predicateA)
-            let predicateD = Claimant.predicateAnd(left: predicateC, right: predicateB)
-            let predicateE = Claimant.predicateBeforeAbsoluteTime(unixEpoch: 1601671345)
-            let predicateF = Claimant.predicateOr(left: predicateD, right: predicateE)
-            let secondClaimant = Claimant(destination:"GAHHMAYMOTYPHQQEIPZNHPOXMSIBYR6LSU2BDW4GAFQH6HKA56U7EDE6",predicate: predicateF)
-            let IOM = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: self.IOMIssuingAccountKeyPair)
-            
-            let claimants = [ firstClaimant, secondClaimant]
-            let createClaimableBalance = CreateClaimableBalanceOperation(asset: IOM!, amount: 2.00, claimants: claimants)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [createClaimableBalance],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: sourceAccountKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let submitTransactionResponse):
-                XCTAssertTrue(submitTransactionResponse.operationCount > 0)
-                switch submitTransactionResponse.transactionResult.result {
-                case .success(let array):
-                    for opResult in array {
-                        switch opResult {
-                        case .tr(.createClaimableBalanceResult(let createClaimableBalanceResultXDR)):
-                            switch createClaimableBalanceResultXDR {
-                            case .balanceID(let claimableBalanceIDXDR):
-                                switch claimableBalanceIDXDR {
-                                case .claimableBalanceIDTypeV0(let data):
-                                    balanceId = self.hexEncodedBalanceId(data: data.wrapped)
-                                }
-                            default:
-                                break
-                            }
-                        default:
-                            break
-                        }
-                    }
-                default:
-                    break
-                }
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"createClaimableBalances()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"createClaimableBalances()", horizonRequestError: error)
-            XCTFail("could not load account details for \(sourceAccountKeyPair.accountId)")
-        }
-        await fulfillment(of: [expectation], timeout: 15.0)
-    }
-   
-    func getClaimableBalancesForSponsor() async {
-        let sourceAccountKeyPair = testKeyPair
-        let sourceAccountId = sourceAccountKeyPair.accountId
-        let responseEnum = await sdk.claimableBalances.getClaimableBalances(sponsorAccountId: sourceAccountId, order:Order.descending)
-        switch responseEnum {
-        case .success(let page):
-            XCTAssert(page.records.count > 0)
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"claimableBalancesForSponsor()", horizonRequestError: error)
-            XCTFail("could not get claimable balances for sponsor \(sourceAccountId)")
-        }
-    }
-    
-    func getClaimableBalancesForClaimant() async {
-        let claimantAccountId = "GDSHZPWSL5QBQKKDQNECFPI2PF7JQUACNWG65PMFOK6G5V4QBH4CX2KH"
-        
-        let responseEnum = await sdk.claimableBalances.getClaimableBalances(claimantAccountId: claimantAccountId, order:Order.descending)
-        switch responseEnum {
-        case .success(let page):
-            XCTAssert(page.records.count > 0)
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getClaimableBalancesForClaimant()", horizonRequestError: error)
-            XCTFail("could not get claimable balances for claimantAccountId \(claimantAccountId)")
-        }
-    }
-    
-    func getClaimableBalancesForAsset() async {
-        let native = "native"
-        let responseEnum = await sdk.claimableBalances.getClaimableBalances(asset: Asset.init(canonicalForm: native)!, order:Order.descending)
-        switch responseEnum {
-        case .success(let page):
-            XCTAssert(page.records.count > 0)
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"getClaimableBalancesForAsset()", horizonRequestError: error)
-            XCTFail("could not get claimable balances for asset native")
-        }
-    }
-    
-    func claimClaimableBalance() async {
-        let expectation = XCTestExpectation(description: "can claim claimable balance")
-        let balanceId = self.claimableBalanceId!
-        let claimantAccountKeyPair = testKeyPair
-        let claimantAccountId = claimantAccountKeyPair.accountId
-       
-        effectsStreamItem = sdk.effects.stream(for: .effectsForAccount(account:claimantAccountId, cursor: "now"))
-        effectsStreamItem?.onReceive { (response) -> (Void) in
-            switch response {
-            case .open:
-                break
-            case .response(_, let effectResponse):
-                if let effect = effectResponse as? ClaimableBalanceClaimedEffectResponse {
-                    if effect.balanceId.hasSuffix(balanceId) {
-                        expectation.fulfill()
-                    }
-                }
-            case .error(let error):
-                if let horizonRequestError = error as? HorizonRequestError {
-                    StellarSDKLog.printHorizonRequestErrorMessage(tag:"CB Test - stream", horizonRequestError:horizonRequestError)
-                } else {
-                    print("claimClaimableBalance stream error \(error?.localizedDescription ?? "")")
-                }
-                break
-            }
-        }
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: claimantAccountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            // test also acceptance of claimable balance ids in their strkey representation
-            var requestBalanceId = balanceId
-            if (requestBalanceId.isHexString()) {
-                // convert to strkey representation. hexEncodedBalanceId reports the id in
-                // the 72 character XDR form, which the encoder takes directly
-                requestBalanceId = try! requestBalanceId.encodeClaimableBalanceIdHex()
-            }
-            let claimClaimableBalanceOp = ClaimClaimableBalanceOperation(balanceId: requestBalanceId)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [claimClaimableBalanceOp],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: claimantAccountKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"claimClaimableBalance()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"claimClaimableBalance()", horizonRequestError: error)
-            XCTFail("could not load account details for \(claimantAccountId)")
-        }
-        
-        await fulfillment(of: [expectation], timeout: 15.0)
-    }
-    
-    
-    func sponsorship() async {
-        let masterAccountKeyPair = testKeyPair
-        let masterAccountId = masterAccountKeyPair.accountId
-        let accountAKeyPair = try! KeyPair.generateRandomKeyPair()
-        let accountAId = accountAKeyPair.accountId
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: masterAccountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let begingSponsorshipOp = BeginSponsoringFutureReservesOperation(sponsoredAccountId: accountAId)
-            
-            let createAccountOp = CreateAccountOperation(sourceAccountId: masterAccountId, destination: accountAKeyPair, startBalance: 10.0)
-            let name = "soneso"
-            let value = "is super"
-            let manageDataOp = ManageDataOperation(sourceAccountId: accountAId, name: name, data: value.data(using: .utf8))
-            let richAsset = ChangeTrustAsset(canonicalForm: "RICH:" + masterAccountId)!
-            let nativeAsset = Asset(canonicalForm: "native")!
-            let changeTrustOp = ChangeTrustOperation(sourceAccountId: accountAId, asset: richAsset, limit: 10000.00)
-            let payRichOp = try! PaymentOperation(sourceAccountId:masterAccountId, destinationAccountId: accountAId, asset: richAsset, amount: 100)
-            let claimantM = Claimant(destination: masterAccountId)
-            let createOfferOp = ManageSellOfferOperation(sourceAccountId: accountAId, selling: richAsset, buying: nativeAsset, amount: 10, price: Price(numerator: 2, denominator: 5), offerId: 0)
-            
-            let createClaimableBalanceAOp = CreateClaimableBalanceOperation(asset: Asset(canonicalForm: "native")!, amount: 2, claimants: [claimantM], sourceAccountId: accountAId)
-            
-            let signerKey = Signer.sha256Hash(hash: "stellar.org".sha256Hash)
-            let addSignerOperation = try! SetOptionsOperation(sourceAccountId:accountAId, signer:signerKey, signerWeight: 1)
-            
-            let accSignerKey =  try! Signer.ed25519PublicKey(accountId: masterAccountId)
-            let addAccSignerOperation = try! SetOptionsOperation(sourceAccountId:accountAId, signer:accSignerKey, signerWeight: 1)
-            
-            let endSponsoringOp = EndSponsoringFutureReservesOperation(sponsoredAccountId: accountAId)
-            
-            let revokeAccountLedgerKeyXdr = try! RevokeSponsorshipOperation.revokeAccountSponsorshipLedgerKey(accountId:accountAId)
-            let revokeAccountSponsorshipOp = RevokeSponsorshipOperation(ledgerKey: revokeAccountLedgerKeyXdr, sourceAccountId: masterAccountId)
-            
-            let revokeDataLedgerKeyXdr = try! RevokeSponsorshipOperation.revokeDataSponsorshipLedgerKey(accountId:accountAId,dataName:name)
-            let revokeDataSponsorshipOp = RevokeSponsorshipOperation(ledgerKey: revokeDataLedgerKeyXdr, sourceAccountId: masterAccountId)
-            
-            let revokeTrustlineLedgerKeyXdr = try! RevokeSponsorshipOperation.revokeTrustlineSponsorshipLedgerKey(accountId:accountAId, asset:richAsset)
-            let revokeTrustlineSponsorshipOp = RevokeSponsorshipOperation(ledgerKey: revokeTrustlineLedgerKeyXdr, sourceAccountId: masterAccountId)
-            
-            let revokeSignerSponsorshipOp = RevokeSponsorshipOperation(signerAccountId: accountAId, signerKey: signerKey)
-            let revokeAccSignerSponsorshipOp = RevokeSponsorshipOperation(signerAccountId: accountAId, signerKey: accSignerKey)
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [begingSponsorshipOp, createAccountOp, manageDataOp, changeTrustOp, payRichOp, createClaimableBalanceAOp, createOfferOp, addSignerOperation, addAccSignerOperation, endSponsoringOp, revokeAccountSponsorshipOp, revokeDataSponsorshipOp, revokeTrustlineSponsorshipOp, revokeSignerSponsorshipOp, revokeAccSignerSponsorshipOp],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: masterAccountKeyPair, network: self.network))
-            XCTAssertNoThrow(try transaction.sign(keyPair: accountAKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"sponsorship()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"sponsorship()", horizonRequestError: error)
-            XCTFail("could not load account details for \(masterAccountId)")
-        }
-    }
-    
-    
-    func sponsorship2() async {
-        let masterAccountKeyPair = testKeyPair
-        let masterAccountId = masterAccountKeyPair.accountId
-        let accountAKeyPair = accountToSponsorKeyPair
-        let accountAId = accountAKeyPair.accountId
-        let issuingAccountKeyPair = try! KeyPair(accountId: IOMIssuingAccountKeyPair.accountId)
-        
-        let accDetailsEnum = await sdk.accounts.getAccountDetails(accountId: masterAccountId)
-        switch accDetailsEnum {
-        case .success(let accountResponse):
-            let begingSponsorshipOp = BeginSponsoringFutureReservesOperation(sponsoredAccountId: accountAId,sponsoringAccountId: masterAccountId)
-        
-            
-            let IOM = ChangeTrustAsset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "IOM", issuer: issuingAccountKeyPair)
-            let changeTrustOp = ChangeTrustOperation(sourceAccountId: accountAId, asset: IOM!, limit: 10000.00)
-            
-            let endSponsoringOp = EndSponsoringFutureReservesOperation(sponsoredAccountId: accountAId)
-            
-            
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [begingSponsorshipOp, changeTrustOp, endSponsoringOp],
-                                              memo: Memo.none)
-            
-            XCTAssertNoThrow(try transaction.sign(keyPair: masterAccountKeyPair, network: self.network))
-            XCTAssertNoThrow(try transaction.sign(keyPair: accountAKeyPair, network: self.network))
- 
-            let submitTxResultEnum = await self.sdk.transactions.submitTransaction(transaction: transaction)
-            switch submitTxResultEnum {
-            case .success(let result):
-                XCTAssertTrue(result.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"sponsorship()", horizonRequestError: error)
-                XCTFail("submit transaction error")
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"sponsorship()", horizonRequestError: error)
-            XCTFail("could not load account details for \(masterAccountId)")
-        }
-    }
-     
-    func hexEncodedBalanceId(data: Data) -> String {
-        let hexDigits = Array(("0123456789abcdef").utf16)
-        var chars: [unichar] = []
-        chars.reserveCapacity(2 * data.count)
-        for byte in data {
-            chars.append(hexDigits[Int(byte / 16)])
-            chars.append(hexDigits[Int(byte % 16)])
-        }
-        var z = String(utf16CodeUnits: chars, count: chars.count)
-        let leadingZeros = 72 - chars.count
-        if (leadingZeros > 0){
-            z = String(format: "%0"+String(leadingZeros)+"d", 0) + z
-        }
-        return z
+
+        // Two entries for the account, one each for data, trustline, offer and both signers. The
+        // claimable balance counts one for its claimant, only at the sponsor.
+        try await assertSponsors(after: sponsorship, entrySponsor: sponsorId, numSponsored: 7, numSponsoring: 8)
+
+        let revocation = try await sdk.submit([
+            RevokeSponsorshipOperation(ledgerKey: try RevokeSponsorshipOperation.revokeAccountSponsorshipLedgerKey(accountId: sponsoredId)),
+            RevokeSponsorshipOperation(ledgerKey: try RevokeSponsorshipOperation.revokeDataSponsorshipLedgerKey(accountId: sponsoredId, dataName: "soneso")),
+            RevokeSponsorshipOperation(ledgerKey: try RevokeSponsorshipOperation.revokeTrustlineSponsorshipLedgerKey(accountId: sponsoredId, asset: token)),
+            RevokeSponsorshipOperation(signerAccountId: sponsoredId, signerKey: hashSigner),
+            RevokeSponsorshipOperation(signerAccountId: sponsoredId, signerKey: keySigner)
+        ], source: account, signers: [sponsor])
+        // The offer and the claimant of the balance remain.
+        try await assertSponsors(after: revocation, entrySponsor: nil, numSponsored: 1, numSponsoring: 2)
     }
 }

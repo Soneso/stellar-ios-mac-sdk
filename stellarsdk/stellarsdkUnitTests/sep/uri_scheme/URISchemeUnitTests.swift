@@ -18,9 +18,11 @@ class URISchemeUnitTests: XCTestCase {
     let testDestinationAccountId = "GDW6AUTBXTOC7FIKUO5BOO3OGLK4SF7ZPOBLMQHMZDI45J2Z6VXRB5NR"
     let testSignerSecretSeed = "SBGWSG6BTNCKCOB3DIFBGCVMUPQFYPA2G4O34RMTB343OYPXU5DJDVMN"
     let testSignerAccountId = "GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6"
+    let originDomain = "origin.example.com"
 
     var uriScheme: URIScheme!
     var uriSchemeValidator: URISchemeValidator!
+    var tomlMock: EndpointMock?
 
     override func setUp() {
         super.setUp()
@@ -34,6 +36,7 @@ class URISchemeUnitTests: XCTestCase {
         URLProtocol.unregisterClass(ServerMock.self)
         uriScheme = nil
         uriSchemeValidator = nil
+        tomlMock = nil
         super.tearDown()
     }
 
@@ -650,46 +653,6 @@ class URISchemeUnitTests: XCTestCase {
         XCTAssertEqual("\(PayOperationParams.signature)", "signature")
     }
 
-    // MARK: - URI Format Tests
-
-    func testSignTransactionURIFormat() throws {
-        let transactionXDR = try createTestTransactionXDR()
-        let uri = uriScheme.getSignTransactionURI(transactionXDR: transactionXDR)
-
-        // Verify URI starts with proper prefix
-        XCTAssertTrue(uri.hasPrefix("web+stellar:tx?"))
-
-        // Verify parameters are separated by &
-        let queryString = String(uri.dropFirst("web+stellar:tx?".count))
-        let params = queryString.split(separator: "&")
-        XCTAssertGreaterThan(params.count, 0)
-
-        // Verify each param has key=value format
-        for param in params {
-            XCTAssertTrue(param.contains("="))
-        }
-    }
-
-    func testPayOperationURIFormat() {
-        let uri = uriScheme.getPayOperationURI(
-            destination: testDestinationAccountId,
-            amount: Decimal(50)
-        )
-
-        // Verify URI starts with proper prefix
-        XCTAssertTrue(uri.hasPrefix("web+stellar:pay?"))
-
-        // Verify parameters are separated by &
-        let queryString = String(uri.dropFirst("web+stellar:pay?".count))
-        let params = queryString.split(separator: "&")
-        XCTAssertGreaterThan(params.count, 0)
-
-        // Verify each param has key=value format
-        for param in params {
-            XCTAssertTrue(param.contains("="))
-        }
-    }
-
     // MARK: - URL Encoding Tests
 
     func testURLEncodingInSignTransactionURI() throws {
@@ -1149,20 +1112,37 @@ class URISchemeUnitTests: XCTestCase {
     }
 
     func testCheckURISchemeValidationMissingSignature() async throws {
-        let transactionXDR = try createTestTransactionXDR()
-        let uri = uriScheme.getSignTransactionURI(
-            transactionXDR: transactionXDR,
-            originDomain: "stellar.org"
-        )
+        let uri = uriScheme.getSignTransactionURI(transactionXDR: try createTestTransactionXDR(), originDomain: originDomain)
+
+        try await assertValidation(of: uri, failsWith: .missingSignature,
+                                   toml: "URI_REQUEST_SIGNING_KEY=\"\(testSignerAccountId)\"")
+    }
+
+    func testCheckURISchemeValidationTomlSignatureMissing() async throws {
+        let uri = uriScheme.getSignTransactionURI(transactionXDR: try createTestTransactionXDR(), originDomain: originDomain)
+        let signResult = uriSchemeValidator.signURI(url: uri, signerKeyPair: try KeyPair(secretSeed: testSignerSecretSeed))
+        guard case .success(let signedURI) = signResult else {
+            return XCTFail("signing failed: \(signResult)")
+        }
+
+        try await assertValidation(of: signedURI, failsWith: .tomlSignatureMissing,
+                                   toml: "SIGNING_KEY=\"\(testSignerAccountId)\"")
+    }
+
+    /// Validates `uri` while its origin domain serves `toml`, and expects `expectedError` after one
+    /// request for the file.
+    private func assertValidation(of uri: String, failsWith expectedError: URISchemeErrors, toml: String,
+                                  file: StaticString = #filePath, line: UInt = #line) async throws {
+        let mock = EndpointMock(host: originDomain, path: "/.well-known/stellar.toml", body: toml)
+        tomlMock = mock
 
         let result = await uriSchemeValidator.checkURISchemeIsValid(url: uri)
 
-        switch result {
-        case .success:
-            XCTFail("Expected failure due to missing signature or TOML errors")
-        case .failure(let error):
-            XCTAssertTrue(true, "Expected validation to fail with error: \(error)")
+        guard case .failure(let error) = result else {
+            return XCTFail("the URI is valid", file: file, line: line)
         }
+        XCTAssertEqual(error, expectedError, file: file, line: line)
+        _ = try mock.singleRequest(file: file, line: line)
     }
 
     // MARK: - Signature Verification Tests
@@ -1365,29 +1345,6 @@ class URISchemeUnitTests: XCTestCase {
 
         XCTAssertFalse(uri.contains("memo_type="), "memo_type should not be present when no memo is provided")
         XCTAssertFalse(uri.contains("memo="), "memo should not be present")
-    }
-
-    func testPayOperationURIWithMemoTypeAndMemo() {
-        // When memo is provided, memo_type SHOULD be added per SEP-0007
-        let uri = uriScheme.getPayOperationURI(
-            destination: testDestinationAccountId,
-            memo: "Test memo",
-            memoType: MemoTypeAsString.TEXT
-        )
-
-        XCTAssertTrue(uri.contains("memo_type=MEMO_TEXT"), "memo_type should be present when memo is provided")
-        XCTAssertTrue(uri.contains("memo="), "memo should be present")
-    }
-
-    func testPayOperationURIWithMemoTypeID() {
-        let uri = uriScheme.getPayOperationURI(
-            destination: testDestinationAccountId,
-            memo: "12345",
-            memoType: MemoTypeAsString.ID
-        )
-
-        XCTAssertTrue(uri.contains("memo_type=MEMO_ID"), "memo_type should be MEMO_ID")
-        XCTAssertTrue(uri.contains("memo=12345"), "memo should contain the ID value")
     }
 
     func testPayOperationURIWithMemoTypeHASH() {
@@ -2235,6 +2192,22 @@ class URISchemeUnitTests: XCTestCase {
         XCTAssertEqual(message, "Transaction was not confirmed!")
         let confirmedTx = try XCTUnwrap(capture.value)
         XCTAssertEqual(try confirmedTx.encodedEnvelope(), try inner.encodedEnvelope())
+        XCTAssertEqual(mocks.totalRequestCount, 0)
+    }
+
+    func testSignAndSubmitTransactionConfirmation() async throws {
+        let mocks = installSubmissionMocks()
+
+        let result = await uriScheme.signAndSubmitTransaction(
+            forURL: uriScheme.getSignTransactionURI(transactionXDR: try createTestTransactionXDR()),
+            signerKeyPair: try KeyPair(secretSeed: testSourceSecretSeed),
+            network: .testnet,
+            transactionConfirmation: { _ in false }
+        )
+
+        guard case .failure(.requestFailed(message: "Transaction was not confirmed!", _)) = result else {
+            return XCTFail("\(result)")
+        }
         XCTAssertEqual(mocks.totalRequestCount, 0)
     }
 

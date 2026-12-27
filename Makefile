@@ -1,5 +1,16 @@
-.PHONY: xdr-generate xdr-clean-generated xdr-clean-all xdr-update \
+.PHONY: unit-test \
+       xdr-generate xdr-clean-generated xdr-clean-all xdr-update \
        xdr-generator-test xdr-generator-update-snapshots xdr-generate-tests
+
+# Run the unit suite; COVERAGE=YES also collects code coverage.
+# `swift test --filter` passes the name of every selected test in one argument, and the names of
+# the whole suite exceed the system's limit for arguments. xcodebuild passes the target's name.
+COVERAGE ?= NO
+
+unit-test:
+	xcodebuild test -scheme stellarsdk -destination 'platform=macOS' \
+		-only-testing:stellarsdkUnitTests -enableCodeCoverage $(COVERAGE) \
+		-derivedDataPath .build/xcode
 
 # XDR definition files fetched from stellar/stellar-xdr
 XDRS = xdr/Stellar-SCP.x \

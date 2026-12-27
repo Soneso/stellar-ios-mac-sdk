@@ -46,7 +46,7 @@
 import XCTest
 @testable import stellarsdk
 
-final class WebAuthForContractsAdditionalUnitTests: XCTestCase {
+final class WebAuthForContractsAdditionalUnitTests: XCTestCase, ContractChallengeBuilding {
 
     // MARK: - Test Constants
 
@@ -1342,23 +1342,8 @@ final class WebAuthForContractsAdditionalUnitTests: XCTestCase {
             signWith: serverKeyPair
         )
 
-        // Encode
-        struct AuthEntriesArray: XDREncodable {
-            let entries: [SorobanAuthorizationEntryXDR]
+        let base64 = try encodeAuthEntries([entry])
 
-            func xdrEncode(to encoder: XDREncoder) throws {
-                try encoder.encode(Int32(entries.count))
-                for entry in entries {
-                    try encoder.encode(entry)
-                }
-            }
-        }
-
-        let wrapper = AuthEntriesArray(entries: [entry])
-        let encodedBytes = try XDREncoder.encode(wrapper)
-        let base64 = Data(encodedBytes).base64EncodedString()
-
-        // Decode
         let decodedEntries = try webAuth.decodeAuthorizationEntries(base64Xdr: base64)
 
         XCTAssertEqual(decodedEntries.count, 1)
@@ -1660,127 +1645,38 @@ final class WebAuthForContractsAdditionalUnitTests: XCTestCase {
         }
     }
 
-    // MARK: - Helper Methods
+    // MARK: - Client Domain stellar.toml Tests
 
-    func buildArgsMap(
-        account: String,
-        homeDomain: String,
-        webAuthDomain: String,
-        webAuthDomainAccount: String,
-        nonce: String,
-        clientDomain: String? = nil,
-        clientDomainAccount: String? = nil
-    ) -> SCValXDR {
-        var mapEntries: [SCMapEntryXDR] = []
-
-        mapEntries.append(SCMapEntryXDR(
-            key: SCValXDR.symbol("account"),
-            val: SCValXDR.string(account)
-        ))
-        mapEntries.append(SCMapEntryXDR(
-            key: SCValXDR.symbol("home_domain"),
-            val: SCValXDR.string(homeDomain)
-        ))
-        mapEntries.append(SCMapEntryXDR(
-            key: SCValXDR.symbol("web_auth_domain"),
-            val: SCValXDR.string(webAuthDomain)
-        ))
-        mapEntries.append(SCMapEntryXDR(
-            key: SCValXDR.symbol("web_auth_domain_account"),
-            val: SCValXDR.string(webAuthDomainAccount)
-        ))
-        mapEntries.append(SCMapEntryXDR(
-            key: SCValXDR.symbol("nonce"),
-            val: SCValXDR.string(nonce)
-        ))
-
-        if let cd = clientDomain {
-            mapEntries.append(SCMapEntryXDR(
-                key: SCValXDR.symbol("client_domain"),
-                val: SCValXDR.string(cd)
-            ))
-        }
-
-        if let cda = clientDomainAccount {
-            mapEntries.append(SCMapEntryXDR(
-                key: SCValXDR.symbol("client_domain_account"),
-                val: SCValXDR.string(cda)
-            ))
-        }
-
-        return SCValXDR.map(mapEntries)
-    }
-
-    func buildInvocation(
-        contractId: String,
-        functionName: String,
-        argsMap: SCValXDR,
-        subInvocations: [SorobanAuthorizedInvocationXDR] = []
-    ) throws -> SorobanAuthorizedInvocationXDR {
-        let contractIdData = try contractId.decodeContractId()
-        let contractAddress = SCAddressXDR.contract(WrappedData32(contractIdData))
-
-        let contractFn = InvokeContractArgsXDR(
-            contractAddress: contractAddress,
-            functionName: functionName,
-            args: [argsMap]
+    func testJwtTokenWithUnusableClientDomainToml() async throws {
+        let webAuth = try WebAuthForContracts(
+            authEndpoint: authEndpoint,
+            webAuthContractId: webAuthContractId,
+            serverSigningKey: serverPublicKey,
+            serverHomeDomain: serverDomain,
+            network: .testnet
         )
+        let answers = [
+            (404, "", "Could not fetch stellar.toml for client domain"),
+            (200, "VERSION=\"2.0.0\"", "Could not find signing key in stellar.toml for client domain"),
+        ]
+        for (statusCode, toml, expectedMessage) in answers {
+            let challengeMock = EndpointMock(host: serverDomain, path: "/auth",
+                                             body: #"{"authorization_entries": "\#(try encodeAuthEntries([]))"}"#)
+            let tomlMock = EndpointMock(host: clientDomain, path: "/.well-known/stellar.toml",
+                                        statusCode: statusCode, body: toml)
 
-        let function = SorobanAuthorizedFunctionXDR.contractFn(contractFn)
-        return SorobanAuthorizedInvocationXDR(
-            function: function,
-            subInvocations: subInvocations
-        )
-    }
-
-    func buildAuthEntry(
-        credentialsAddress: String,
-        contractId: String,
-        functionName: String,
-        argsMap: SCValXDR,
-        nonce: Int64,
-        expirationLedger: UInt32,
-        signWith: KeyPair? = nil,
-        network: Network = .testnet,
-        subInvocations: [SorobanAuthorizedInvocationXDR] = []
-    ) throws -> SorobanAuthorizationEntryXDR {
-        let address: SCAddressXDR
-        if credentialsAddress.starts(with: "C") {
-            let contractIdData = try credentialsAddress.decodeContractId()
-            address = SCAddressXDR.contract(WrappedData32(contractIdData))
-        } else if credentialsAddress.starts(with: "G") {
-            let publicKey = try PublicKey(accountId: credentialsAddress)
-            address = SCAddressXDR.account(publicKey)
-        } else {
-            throw NSError(domain: "Invalid address", code: 0)
-        }
-
-        let credentials = SorobanCredentialsXDR.address(
-            SorobanAddressCredentialsXDR(
-                address: address,
-                nonce: nonce,
-                signatureExpirationLedger: expirationLedger,
-                signature: SCValXDR.vec([])
+            let result = await webAuth.jwtToken(
+                forContractAccount: validClientContractId,
+                signers: [],
+                clientDomain: clientDomain,
+                clientDomainSigningCallback: { $0 }
             )
-        )
 
-        let invocation = try buildInvocation(
-            contractId: contractId,
-            functionName: functionName,
-            argsMap: argsMap,
-            subInvocations: subInvocations
-        )
-
-        var entry = SorobanAuthorizationEntryXDR(
-            credentials: credentials,
-            rootInvocation: invocation
-        )
-
-        if let signer = signWith {
-            try entry.sign(signer: signer, network: network)
+            guard case .failure(.parsingError(let message)) = result else { return XCTFail("\(result)") }
+            XCTAssertEqual(message, expectedMessage)
+            XCTAssertEqual(challengeMock.requests.count, 1)
+            XCTAssertEqual(tomlMock.requests.count, 1)
         }
-
-        return entry
     }
 }
 

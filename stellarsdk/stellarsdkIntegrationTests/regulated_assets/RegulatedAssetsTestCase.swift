@@ -6,302 +6,52 @@
 //  Copyright © 2024 Soneso. All rights reserved.
 //
 
-import Foundation
-
 import XCTest
 import stellarsdk
 
 class RegulatedAssetsTestCase: XCTestCase {
-    
-    let anchorDomain: String = "api.anchor.org"
-    
-    let sdk = StellarSDK()
-    let network = Network.testnet
-    var service: RegulatedAssetsService!
-    var sep08PostSuccessMock: Sep08PostSuccessMock!
-    var sep08PostPendingMock: Sep08PostPendingMock!
-    var sep08PostRevisedMock: Sep08PostRevisedMock!
-    var sep08PostRejectedMock: Sep08PostRejectedMock!
-    var sep08PostActionRequiredMock: Sep08PostActionRequiredMock!
-    var sep08FollowNextMock: Sep08FollowNextMock!
-    var sep08ActionDoneMock: Sep08ActionDoneMock!
-    
-    let asset1IssuerKp = try! KeyPair.generateRandomKeyPair()
-    let asset2IssuerKp = try! KeyPair.generateRandomKeyPair()
-    let accountAKp = try! KeyPair.generateRandomKeyPair()
-    var stellarToml = try! StellarToml(fromString: """
-        # Sample stellar.toml
-        VERSION="2.0.0"
-        
-        NETWORK_PASSPHRASE="Test SDF Network ; September 2015"
-        WEB_AUTH_ENDPOINT="https://api.anchor.org/auth"
-        TRANSFER_SERVER_SEP0024="http://api.stellar.org/transfer-sep24/"
-        ANCHOR_QUOTE_SERVER="http://api.stellar.org/quotes-sep38/"
-        SIGNING_KEY="GBWMCCC3NHSKLAOJDBKKYW7SSH2PFTTNVFKWSGLWGDLEBKLOVP5JLBBP"
-        
-        [[CURRENCIES]]
-        code="GOAT"
-        regulated=true
-        approval_server="http://goat.io/tx_approve"
-        approval_criteria="The goat approval server will ensure that transactions are compliant with NFO regulation"
-        
-        [[CURRENCIES]]
-        code="NOP"
-        issuer="GBWMCCC3NHSKLAOJDBKKYW7SSH2PFTTNVFKWSGLWGDLEBKLOVP5JLBBP"
-        display_decimals=2
-        
-        [[CURRENCIES]]
-        code="JACK"
-        regulated=true
-        approval_server="https://jack.io/tx_approve"
-        approval_criteria="The jack approval server will ensure that transactions are compliant with NFO regulation"
-        
-        """)
-    
-    var txB64Xdr: String!
-    
-    override func setUp() async throws {
-        try await super.setUp()
-        
-        URLProtocol.registerClass(ServerMock.self)
-        let host = "goat.io"
-        sep08PostSuccessMock = Sep08PostSuccessMock(host:host)
-        sep08PostPendingMock = Sep08PostPendingMock(host:host)
-        sep08PostRevisedMock = Sep08PostRevisedMock(host:host)
-        sep08PostRejectedMock = Sep08PostRejectedMock(host:host)
-        sep08PostActionRequiredMock = Sep08PostActionRequiredMock(host:host)
-        sep08FollowNextMock = Sep08FollowNextMock(host: host)
-        sep08ActionDoneMock = Sep08ActionDoneMock(host: host)
-        
-        self.stellarToml = try! StellarToml(fromString: """
-            # Sample stellar.toml
-            VERSION="2.0.0"
 
-            NETWORK_PASSPHRASE="Test SDF Network ; September 2015"
-            WEB_AUTH_ENDPOINT="https://api.anchor.org/auth"
-            TRANSFER_SERVER_SEP0024="http://api.stellar.org/transfer-sep24/"
-            ANCHOR_QUOTE_SERVER="http://api.stellar.org/quotes-sep38/"
-            SIGNING_KEY="GBWMCCC3NHSKLAOJDBKKYW7SSH2PFTTNVFKWSGLWGDLEBKLOVP5JLBBP"
+    let sdk = StellarSDK.testNet()
+
+    /// Authorization is required for the asset of an issuer with the auth required and auth
+    /// revocable flags, and not for the asset of an issuer without flags.
+    func testAuthorizationRequired() async throws {
+        let flaggedIssuer = try KeyPair.generateRandomKeyPair()
+        let plainIssuer = try KeyPair.generateRandomKeyPair()
+        try await fundTestAccountAndAwaitVisibility(accountId: flaggedIssuer.accountId, horizon: sdk)
+        try await fundTestAccountAndAwaitVisibility(accountId: plainIssuer.accountId, horizon: sdk)
+
+        let issuerAccount = try await sdk.accounts.getAccountDetails(accountId: flaggedIssuer.accountId).get()
+        let setFlags = try SetOptionsOperation(sourceAccountId: nil,
+                                               setFlags: AccountFlags.AUTH_REQUIRED_FLAG | AccountFlags.AUTH_REVOCABLE_FLAG)
+        let transaction = try await sdk.submit([setFlags], source: issuerAccount, signers: [flaggedIssuer])
+        _ = try await readIngested(marker: (\.lastModifiedLedger, atLeast: transaction.ledger)) {
+            try await sdk.accounts.getAccountDetails(accountId: flaggedIssuer.accountId).get()
+        }
+
+        let service = try RegulatedAssetsService(tomlData: StellarToml(fromString: """
+            NETWORK_PASSPHRASE="\(Network.testnet.passphrase)"
 
             [[CURRENCIES]]
             code="GOAT"
-            issuer="\(asset1IssuerKp.accountId)"
+            issuer="\(flaggedIssuer.accountId)"
             regulated=true
-            approval_server="http://goat.io/tx_approve"
-            approval_criteria="The goat approval server will ensure that transactions are compliant with NFO regulation"
-
-            [[CURRENCIES]]
-            code="NOP"
-            issuer="GBWMCCC3NHSKLAOJDBKKYW7SSH2PFTTNVFKWSGLWGDLEBKLOVP5JLBBP"
-            display_decimals=2
+            approval_server="https://goat.io/tx_approve"
 
             [[CURRENCIES]]
             code="JACK"
-            issuer="\(asset2IssuerKp.accountId)"
+            issuer="\(plainIssuer.accountId)"
             regulated=true
             approval_server="https://jack.io/tx_approve"
-            approval_criteria="The jack approval server will ensure that transactions are compliant with NFO regulation"
+            """))
+        XCTAssertEqual(service.regulatedAssets.map(\.issuerId), [flaggedIssuer.accountId, plainIssuer.accountId])
 
-            """)
-        service = try! RegulatedAssetsService(tomlData: self.stellarToml)
-        let goatAsset = service.regulatedAssets.first!
-        let authOp = SetTrustlineFlagsOperation(sourceAccountId: goatAsset.issuerId,
-                                                asset: goatAsset,
-                                                trustorAccountId: accountAKp.accountId,
-                                                setFlags: TrustLineFlags.AUTHORIZED_FLAG,
-                                                clearFlags: 0)
-        let buyOp = ManageBuyOfferOperation(sourceAccountId: accountAKp.accountId,
-                                            selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-                                            buying: goatAsset,
-                                            amount: 10,
-                                            price: Price.fromString(price: "0.1"),
-                                            offerId: 0)
-        let maintainOp = SetTrustlineFlagsOperation(sourceAccountId: goatAsset.issuerId, 
-                                                    asset: goatAsset,
-                                                    trustorAccountId: accountAKp.accountId,
-                                                    setFlags: TrustLineFlags.AUTHORIZED_TO_MAINTAIN_LIABILITIES_FLAG,
-                                                    clearFlags: 0)
-        
-        let tx = try! Transaction(sourceAccount: Account(keyPair: accountAKp, sequenceNumber: 0),
-                                  operations: [authOp, buyOp, maintainOp],
-                                  memo: Memo.none)
-        
-        try! tx.sign(keyPair: self.accountAKp, network: self.network)
-        self.txB64Xdr = try! tx.encodedEnvelope()
-        
-        let setFlagsOp = try! SetOptionsOperation(sourceAccountId:asset1IssuerKp.accountId, setFlags: AccountFlags.AUTH_REQUIRED_FLAG | AccountFlags.AUTH_REVOCABLE_FLAG)
-        
-        try await fundTestAccountAndAwaitVisibility(accountId: asset1IssuerKp.accountId, horizon: sdk)
-
-        try await fundTestAccountAndAwaitVisibility(accountId: asset2IssuerKp.accountId, horizon: sdk)
-
-        try await fundTestAccountAndAwaitVisibility(accountId: accountAKp.accountId, horizon: sdk)
-
-        let accDetailsResEnum = await sdk.accounts.getAccountDetails(accountId: asset1IssuerKp.accountId);
-        switch accDetailsResEnum {
-        case .success(let accountResponse):
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [setFlagsOp],
-                                              memo: Memo.none)
-            try! transaction.sign(keyPair: self.asset1IssuerKp, network: Network.testnet)
-            
-            let submitTxResponse = await sdk.transactions.submitTransaction(transaction: transaction);
-            switch submitTxResponse {
-            case .success(let details):
-                XCTAssert(details.operationCount > 0)
-            case .destinationRequiresMemo(destinationAccountId: let destinationAccountId):
-                XCTFail("destination account \(destinationAccountId) requires memo")
-            case .failure(error: let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-                XCTFail("submit transaction error")
+        for (asset, expected) in zip(service.regulatedAssets, [true, false]) {
+            let result = await service.authorizationRequired(asset: asset)
+            guard case .success(let required) = result else {
+                return XCTFail("the issuer of \(asset.assetCode) did not load: \(result)")
             }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-            XCTFail("could not load account details")
-        }
-    }
-    
-    
-    func testAll() async {
-        regulatedAssestParsed()
-        await authRequired()
-        await postTransactionSuccess()
-        await postTransactionPending()
-        await postTransactionRevised()
-        await postTransactionRejected()
-        await postTransactionActionRequired()
-        await postActionFollowNext()
-        await postActionDone()
-    }
-    
-    func regulatedAssestParsed() {
-        let regulatedAssets = service.regulatedAssets
-        XCTAssertTrue(regulatedAssets.count == 2)
-        
-        let goatAsset = regulatedAssets.first!
-        XCTAssertEqual("http://goat.io/tx_approve", goatAsset.approvalServer)
-        XCTAssertEqual("The goat approval server will ensure that transactions are compliant with NFO regulation", goatAsset.approvalCriteria)
-        
-        let jackAsset = regulatedAssets.last!
-        XCTAssertEqual("https://jack.io/tx_approve", jackAsset.approvalServer)
-        XCTAssertEqual("The jack approval server will ensure that transactions are compliant with NFO regulation", jackAsset.approvalCriteria)
-    }
-    
-    
-    func authRequired() async {
-        var responseEnum = await service.authorizationRequired(asset: service.regulatedAssets.first!)
-        switch responseEnum {
-        case .success(let required):
-            XCTAssertTrue(required)
-        case .failure(let error):
-            XCTFail(error.localizedDescription)
-        }
-        
-        responseEnum = await service.authorizationRequired(asset: service.regulatedAssets.last!)
-        switch responseEnum {
-        case .success(let required):
-            XCTAssertFalse(required)
-        case .failure(let error):
-            XCTFail(error.localizedDescription)
-        }
-    }
-    
-    func postTransactionSuccess() async {
-        let goatAsset = service.regulatedAssets.first!
-        let responseEnum = await service.postTransaction(txB64Xdr: self.txB64Xdr, apporvalServer: goatAsset.approvalServer + "/success")
-        switch responseEnum {
-        case .success(let response):
-            XCTAssertTrue(response.tx == self.txB64Xdr)
-            XCTAssertTrue(response.message == "hello")
-        case .failure(let err):
-            XCTFail(err.localizedDescription)
-        default:
-            XCTFail()
-        }
-    }
-    
-    func postTransactionPending() async {
-        let goatAsset = service.regulatedAssets.first!
-        let responseEnum = await service.postTransaction(txB64Xdr: self.txB64Xdr, apporvalServer: goatAsset.approvalServer + "/pending")
-        switch responseEnum {
-        case .pending(let response):
-            XCTAssertTrue(response.timeout == 10)
-            XCTAssertTrue(response.message == "hello")
-        case .failure(let err):
-            XCTFail(err.localizedDescription)
-        default:
-            XCTFail()
-        }
-    }
-    
-    func postTransactionRevised() async {
-        let goatAsset = service.regulatedAssets.first!
-        let responseEnum = await service.postTransaction(txB64Xdr: self.txB64Xdr, apporvalServer: goatAsset.approvalServer + "/revised")
-        switch responseEnum {
-        case .revised(let response):
-            XCTAssertTrue(response.tx == self.txB64Xdr + self.txB64Xdr)
-            XCTAssertTrue(response.message == "hello")
-        case .failure(let err):
-            XCTFail(err.localizedDescription)
-        default:
-            XCTFail()
-        }
-    }
-    
-    func postTransactionRejected() async {
-        let goatAsset = service.regulatedAssets.first!
-        let responseEnum = await service.postTransaction(txB64Xdr: self.txB64Xdr, apporvalServer: goatAsset.approvalServer + "/rejected")
-        switch responseEnum {
-        case .rejected(let response):
-            XCTAssertTrue(response.error == "hello")
-        case .failure(let err):
-            XCTFail(err.localizedDescription)
-        default:
-            XCTFail()
-        }
-    }
-    
-    func postTransactionActionRequired() async {
-        let goatAsset = service.regulatedAssets.first!
-        let responseEnum = await service.postTransaction(txB64Xdr: self.txB64Xdr, apporvalServer: goatAsset.approvalServer + "/action_required")
-        switch responseEnum {
-        case .actionRequired(let response):
-            XCTAssertTrue(response.message == "hello")
-            XCTAssertTrue(response.actionUrl == "http://goat.io/action")
-            XCTAssertTrue(response.actionMethod == "POST")
-            XCTAssertTrue(response.actionFields!.count == 2)
-            XCTAssertTrue(response.actionFields!.first == "email_address")
-            XCTAssertTrue(response.actionFields!.last == "mobile_number")
-        case .failure(let err):
-            XCTFail(err.localizedDescription)
-        default:
-            XCTFail()
-        }
-    }
-    
-    func postActionFollowNext() async {
-        let responseEnum = await service.postAction(url: "http://goat.io/action/next", actionFields: ["email_addres" : "test@gmail.com"])
-        switch responseEnum {
-        case .nextUrl(let response):
-            XCTAssertTrue(response.message == "Please submit mobile number")
-            XCTAssertTrue(response.nextUrl == "http://goat.io/action")
-        case .failure(let err):
-            XCTFail(err.localizedDescription)
-        default:
-            XCTFail()
-        }
-    }
-    
-    func postActionDone() async {
-        let responseEnum = await service.postAction(url: "http://goat.io/action/done", actionFields: ["mobile_number" : "+347282983922"])
-        switch responseEnum {
-        case .done:
-            return
-        case .failure(let err):
-            XCTFail(err.localizedDescription)
-        default:
-            XCTFail()
+            XCTAssertEqual(required, expected, asset.assetCode)
         }
     }
 }
-

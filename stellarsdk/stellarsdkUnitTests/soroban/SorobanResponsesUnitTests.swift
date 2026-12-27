@@ -585,7 +585,13 @@ final class SorobanResponsesUnitTests: XCTestCase {
         XCTAssertEqual(response.error?.data, "op_no_destination")
     }
 
+    /// Diagnostic, transaction and contract events of a recorded testnet transaction. The expected
+    /// XDR-JSON is the output of the `stellar-xdr` command line tool for the same events.
     func testGetTransactionResponseWithEventsProtocol23() throws {
+        let diagnosticEvent = "AAAAAQAAAAAAAAAB3+uRtuHcrdavl7t8RV+X83R3Cn949pVzuZ9dW/hJznwAAAACAAAAAAAAAAIAAAAPAAAACWZuX3JldHVybgAAAAAAAA8AAAANY3JlYXRlX2VzY3JvdwAAAAAAAAE="
+        let feeEvent = "AAAAAAAAAAAAAAAB15KLcsJwPM/q9+uf9O9NUEpVqLl5/JtFDqLIQrTRzmEAAAABAAAAAAAAAAIAAAAPAAAAA2ZlZQAAAAASAAAAAAAAAADte5nJrehJq/pu3qlV/bASRSOiJVXdNC+gQW/nxVNWuQAAAAoAAAAAAAAAAAAAAAAAWOuO"
+        let refundEvent = "AAAAAQAAAAAAAAAB15KLcsJwPM/q9+uf9O9NUEpVqLl5/JtFDqLIQrTRzmEAAAABAAAAAAAAAAIAAAAPAAAAA2ZlZQAAAAASAAAAAAAAAADte5nJrehJq/pu3qlV/bASRSOiJVXdNC+gQW/nxVNWuQAAAAr/////////////////8/qT"
+        let contractEvent = "AAAAAAAAAAHf65G24dyt1q+Xu3xFX5fzdHcKf3j2lXO5n11b+EnOfAAAAAEAAAAAAAAAAQAAAA8AAAAEaW5pdAAAABAAAAABAAAABQAAAAUAAAAAAAaRmQAAABIAAAAAAAAAACcMY2GvjF3igK326WyiU8hv107p9YxvAS29gt1fml2WAAAAEgAAAAAAAAAAyewwXk7lqpxiQNYP3VlZ1EEprNK+dSBV4KQ9iluwbx8AAAASAAAAAAAAAAAY2Rm1IXXndEI0rYg2bt1/rw2mi1SYOUT2qeKPvf56cgAAABIAAAABusKzizgXRsUWKJQRrpWHAWG/yujQ6LBT/pMDljEiAeg="
         let json = """
         {
             "status": "SUCCESS",
@@ -601,10 +607,10 @@ final class SorobanResponsesUnitTests: XCTestCase {
             "resultXdr": "AAAAAAAAAGQAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAA=",
             "resultMetaXdr": "AAAAAwAAAAAAAAACAAAAAAAPPIAAAAAB",
             "txHash": "abc123",
-            "diagnosticEventsXdr": ["AAAA", "BBBB"],
+            "diagnosticEventsXdr": ["\(diagnosticEvent)"],
             "events": {
-                "transactionEventsXdr": ["CCCC"],
-                "contractEventsXdr": [["DDDD", "EEEE"]]
+                "transactionEventsXdr": ["\(feeEvent)", "\(refundEvent)"],
+                "contractEventsXdr": [["\(contractEvent)"]]
             }
         }
         """
@@ -615,10 +621,16 @@ final class SorobanResponsesUnitTests: XCTestCase {
 
         XCTAssertEqual(response.status, GetTransactionResponse.STATUS_SUCCESS)
         XCTAssertEqual(response.txHash, "abc123")
-        XCTAssertEqual(response.diagnosticEventsXdr, ["AAAA", "BBBB"])
-        XCTAssertNotNil(response.events)
-        XCTAssertEqual(response.events?.transactionEventsXdr?.count, 1)
-        XCTAssertEqual(response.events?.contractEventsXdr?.count, 1)
+        XCTAssertEqual(try response.diagnosticEventsXdr?.map { try DiagnosticEventXDR(xdr: $0).toXdrJson() }, [
+            #"{"in_successful_contract_call":true,"event":{"ext":"v0","contract_id":"CDP6XENW4HOK3VVPS65XYRK7S7ZXI5YKP54PNFLTXGPV2W7YJHHHYNZG","type":"diagnostic","body":{"v0":{"topics":[{"symbol":"fn_return"},{"symbol":"create_escrow"}],"data":"void"}}}}"#
+        ])
+        XCTAssertEqual(try response.events?.transactionEventsXdr?.map { try TransactionEventXDR(xdr: $0).toXdrJson() }, [
+            #"{"stage":"before_all_txs","event":{"ext":"v0","contract_id":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","type":"contract","body":{"v0":{"topics":[{"symbol":"fee"},{"address":"GDWXXGOJVXUETK72N3PKSVP5WAJEKI5CEVK52NBPUBAW7Z6FKNLLTQEA"}],"data":{"i128":"5827470"}}}}}"#,
+            #"{"stage":"after_tx","event":{"ext":"v0","contract_id":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","type":"contract","body":{"v0":{"topics":[{"symbol":"fee"},{"address":"GDWXXGOJVXUETK72N3PKSVP5WAJEKI5CEVK52NBPUBAW7Z6FKNLLTQEA"}],"data":{"i128":"-787821"}}}}}"#
+        ])
+        XCTAssertEqual(try response.events?.contractEventsXdr?.map { try $0.map { try ContractEventXDR(xdr: $0).toXdrJson() } }, [[
+            #"{"ext":"v0","contract_id":"CDP6XENW4HOK3VVPS65XYRK7S7ZXI5YKP54PNFLTXGPV2W7YJHHHYNZG","type":"contract","body":{"v0":{"topics":[{"symbol":"init"}],"data":{"vec":[{"u64":"430489"},{"address":"GATQYY3BV6GF3YUAVX3OS3FCKPEG7V2O5H2YY3YBFW6YFXK7TJOZMESW"},{"address":"GDE6YMC6J3S2VHDCIDLA7XKZLHKECKNM2K7HKICV4CSD3CS3WBXR6SRS"},{"address":"GAMNSGNVEF26O5CCGSWYQNTO3V726DNGRNKJQOKE62U6FD557Z5HFGR7"},{"address":"CC5MFM4LHALUNRIWFCKBDLUVQ4AWDP6K5DIORMCT72JQHFRREIA6QTPG"}]}}}}"#
+        ]])
     }
 
     func testGetTransactionResponseWithMissingOptionalFields() throws {

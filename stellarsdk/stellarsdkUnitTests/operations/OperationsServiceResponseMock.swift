@@ -10,6 +10,8 @@ import Foundation
 
 class OperationsServiceResponseMock: ResponsesMock {
     var address: String
+    /// The URL of every request this mock served, in order.
+    var requestedUrls: [URL] = []
 
     init(address: String) {
         self.address = address
@@ -22,6 +24,7 @@ class OperationsServiceResponseMock: ResponsesMock {
                 mock.statusCode = 404
                 return self?.resourceMissingResponse()
             }
+            self?.requestedUrls.append(url)
 
             let path = url.path
             let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
