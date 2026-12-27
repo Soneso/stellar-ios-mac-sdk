@@ -46,4 +46,32 @@ public struct LiquidityPoolTradesResponse: Decodable, Sendable {
         self.embeddedRecords = try values.decode(EmbeddedResponseService.self, forKey: .embeddedRecords)
         self.records = self.embeddedRecords.records
     }
+
+    /// Checks the current page's previous link without making a request, as `PageResponse.hasPreviousPage()` does.
+    ///
+    /// - Returns: false when the current page's previous href is empty; true otherwise.
+    public func hasPreviousPage() -> Bool {
+        return !links.prev.href.isEmpty
+    }
+
+    /// Checks whether the current page contains records without making a request, as `PageResponse.hasNextPage()` does.
+    ///
+    /// - Returns: false when the current page contains no records; true otherwise.
+    public func hasNextPage() -> Bool {
+        return !records.isEmpty
+    }
+
+    /// Fetches the next page from Horizon's link.
+    ///
+    /// - Returns: LiquidityPoolTradesResponseEnum with the next page of trades, or an error
+    public func getNextPage() async -> LiquidityPoolTradesResponseEnum {
+        return await LiquidityPoolsService(baseURL: "").getLiquidityPoolTradesFromUrl(url: links.next.href)
+    }
+
+    /// Fetches the previous page from Horizon's link, including an empty href.
+    ///
+    /// - Returns: LiquidityPoolTradesResponseEnum with the previous page of trades, or an error
+    public func getPreviousPage() async -> LiquidityPoolTradesResponseEnum {
+        return await LiquidityPoolsService(baseURL: "").getLiquidityPoolTradesFromUrl(url: links.prev.href)
+    }
 }
