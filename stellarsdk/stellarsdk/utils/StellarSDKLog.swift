@@ -23,7 +23,7 @@ import Foundation
 /// StellarSDKLog.printHorizonRequestErrorMessage(tag: "MyClass", horizonRequestError: error)
 ///
 /// // Log an error response directly
-/// if let errorResponse = error.errorResponse {
+/// if case .badRequest(_, let errorResponse) = error {
 ///     StellarSDKLog.printErrorResponse(tag: "MyClass", errorResponse: errorResponse)
 /// }
 /// ```
@@ -53,13 +53,13 @@ public final class StellarSDKLog: Sendable {
     /// ## Example
     ///
     /// ```swift
-    /// sdk.accounts.getAccountDetails(accountId: accountId) { response in
-    ///     switch response {
-    ///     case .failure(let error):
-    ///         StellarSDKLog.printHorizonRequestErrorMessage(tag: "AccountService", horizonRequestError: error)
-    ///     case .success(_):
-    ///         // Handle success
-    ///     }
+    /// let response = await sdk.accounts.getAccountDetails(accountId: accountId)
+    /// switch response {
+    /// case .failure(let error):
+    ///     StellarSDKLog.printHorizonRequestErrorMessage(tag: "AccountService", horizonRequestError: error)
+    /// case .success(_):
+    ///     // Handle success
+    ///     break
     /// }
     /// ```
     public static func printHorizonRequestErrorMessage(tag: String, horizonRequestError: HorizonRequestError) {

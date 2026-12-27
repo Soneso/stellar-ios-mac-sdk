@@ -18,30 +18,11 @@ import Foundation
 /// real-time streaming of ledgers, transactions, operations, effects, and other
 /// Horizon resources.
 ///
-/// ## Usage Example
-///
-/// ```swift
-/// let helper = StreamingHelper()
-///
-/// helper.streamFrom(requestUrl: "https://horizon.stellar.org/ledgers?cursor=now") { response in
-///     switch response {
-///     case .open:
-///         print("Stream connection opened")
-///     case .response(let id, let data):
-///         print("Received data: \(data)")
-///         // Parse JSON data
-///     case .error(let error):
-///         print("Stream error: \(error)")
-///     }
-/// }
-///
-/// // Close when done
-/// helper.close()
-/// ```
+/// An app streams with `stream(for:)` of a service; the example is at [StellarSDK].
 ///
 /// ## Response Types
 ///
-/// The `responseClosure` receives three types of responses:
+/// The `responseClosure` of `streamFrom(requestUrl:responseClosure:)` receives three types of responses:
 ///
 /// - `.open`: Horizon answered a connection with a 2xx status
 /// - `.response(id, data)`: Message received with event ID and JSON data
@@ -95,28 +76,6 @@ public class StreamingHelper: @unchecked Sendable {
     ///                       system for a connection that was not established or broke. Also
     ///                       called when Horizon stops an open stream with an error, with
     ///                       `HorizonRequestError.errorOnStreamReceive` and Horizon's text.
-    ///
-    /// ## Example
-    ///
-    /// ```swift
-    /// let helper = StreamingHelper()
-    ///
-    /// helper.streamFrom(
-    ///     requestUrl: "https://horizon.stellar.org/transactions?cursor=now"
-    /// ) { response in
-    ///     switch response {
-    ///     case .open:
-    ///         print("Streaming transactions...")
-    ///     case .response(let id, let data):
-    ///         if let jsonData = data.data(using: .utf8),
-    ///            let tx = try? JSONDecoder().decode(TransactionResponse.self, from: jsonData) {
-    ///             print("Transaction: \(tx.id)")
-    ///         }
-    ///     case .error(let error):
-    ///         print("Error: \(error)")
-    ///     }
-    /// }
-    /// ```
     ///
     /// - Note: The stream goes on until `close()` is called or Horizon answers with status 204:
     ///         the EventSource reconnects after every error.

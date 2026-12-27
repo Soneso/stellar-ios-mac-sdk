@@ -61,24 +61,24 @@ public enum Sep38QuoteResponseEnum: Sendable {
 /// )
 ///
 /// // Request firm quote
-/// let quoteRequest = Sep38PostQuoteRequest(
+/// var quoteRequest = Sep38PostQuoteRequest(
 ///     context: "sep6",
 ///     sellAsset: "iso4217:USD",
-///     buyAsset: "stellar:USDC:G...",
-///     sellAmount: "100"
+///     buyAsset: "stellar:USDC:G..."
 /// )
+/// quoteRequest.sellAmount = "100"
 /// let quoteResult = await service.postQuote(request: quoteRequest, jwt: jwtToken)
 ///
 /// // Use quote in SEP-6 deposit-exchange
 /// if case .success(let quote) = quoteResult {
-///     let depositRequest = DepositExchangeRequest(
-///         destinationAsset: quote.buyAsset,
+///     var depositRequest = DepositExchangeRequest(
+///         destinationAsset: "USDC",
 ///         sourceAsset: quote.sellAsset,
 ///         amount: quote.sellAmount,
-///         quoteId: quote.id,
 ///         account: accountId,
 ///         jwt: jwtToken
 ///     )
+///     depositRequest.quoteId = quote.id
 ///     // Submit to TransferServerService
 /// }
 /// ```

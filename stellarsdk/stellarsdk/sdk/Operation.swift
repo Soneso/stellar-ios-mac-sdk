@@ -38,7 +38,7 @@ import Foundation
 /// let payment1 = try PaymentOperation(
 ///     sourceAccountId: nil,
 ///     destinationAccountId: "GDEST...",
-///     asset: Asset(type: AssetType.ASSET_TYPE_NATIVE),
+///     asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
 ///     amount: 100.0
 /// )
 ///
@@ -46,7 +46,7 @@ import Foundation
 /// let payment2 = try PaymentOperation(
 ///     sourceAccountId: "GSOURCE...",
 ///     destinationAccountId: "GDEST...",
-///     asset: Asset(type: AssetType.ASSET_TYPE_NATIVE),
+///     asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
 ///     amount: 50.0
 /// )
 /// ```

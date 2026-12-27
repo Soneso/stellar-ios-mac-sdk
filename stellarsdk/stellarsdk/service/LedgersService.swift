@@ -33,10 +33,10 @@ public enum LedgersChange: Sendable {
 /// let sdk = StellarSDK()
 ///
 /// // Get details for a specific ledger
-/// let response = await sdk.ledgers.getLedgerDetails(sequence: "12345")
+/// let response = await sdk.ledgers.getLedger(sequenceNumber: "12345")
 /// switch response {
 /// case .success(let ledger):
-///     print("Transaction count: \(ledger.transactionCount)")
+///     print("Transaction count: \(ledger.successfulTransactionCount)")
 ///     print("Closed at: \(ledger.closedAt)")
 /// case .failure(let error):
 ///     print("Error: \(error)")

@@ -28,14 +28,14 @@ import Foundation
 /// let payment = try PaymentOperation(
 ///     sourceAccountId: nil,
 ///     destinationAccountId: "GDEST...",
-///     asset: Asset(type: AssetType.ASSET_TYPE_NATIVE),
+///     asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
 ///     amount: 100.0
 /// )
 ///
 /// // Send 50 USD (issued asset)
 /// let usd = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4,
 ///                 code: "USD",
-///                 issuer: "GISSUER...")!
+///                 issuer: try KeyPair(accountId: "GISSUER..."))!
 /// let usdPayment = try PaymentOperation(
 ///     sourceAccountId: nil,
 ///     destinationAccountId: "GDEST...",

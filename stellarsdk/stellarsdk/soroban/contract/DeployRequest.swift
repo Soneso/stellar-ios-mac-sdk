@@ -32,7 +32,7 @@ import Foundation
 /// ```swift
 /// // After installing contract and obtaining wasmHash
 /// let constructorArgs = [
-///     try SCValXDR.address(adminAddress),
+///     SCValXDR.address(adminAddress),
 ///     SCValXDR.u32(1000)
 /// ]
 ///

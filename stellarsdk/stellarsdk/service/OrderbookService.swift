@@ -39,7 +39,7 @@ public enum OrderbookChange: Sendable {
 /// let sdk = StellarSDK()
 ///
 /// // Get orderbook for USD/XLM
-/// let response = await sdk.orderbook.getOrderbook(
+/// let response = await sdk.orderbooks.getOrderbook(
 ///     sellingAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
 ///     sellingAssetCode: "USD",
 ///     sellingAssetIssuer: "GISSUER...",

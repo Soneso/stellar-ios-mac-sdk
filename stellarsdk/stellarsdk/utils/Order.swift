@@ -16,9 +16,7 @@ import Foundation
 /// Example:
 /// ```swift
 /// // Get most recent transactions first
-/// sdk.transactions.getTransactions(order: .descending) { response in
-///     // ...
-/// }
+/// let response = await sdk.transactions.getTransactions(order: .descending)
 /// ```
 public enum Order: String, Sendable {
     /// Ascending order (oldest to newest, chronological).

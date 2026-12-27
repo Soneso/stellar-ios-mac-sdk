@@ -15,16 +15,18 @@ import Foundation
 /// and key parameters.
 ///
 /// Topic matching:
-/// - Use exact values to match specific topics (e.g., "transfer")
+/// - Use exact values to match specific topics (base64-encoded SCVal XDR)
 /// - Use "*" as a wildcard to match any value at that position
 ///
 /// Example:
 /// ```swift
-/// // Match transfer events to a specific address
+/// // Match transfer events of an asset contract to a specific recipient
+/// let recipient = SCValXDR.address(try SCAddressXDR(accountId: "GADDR..."))
 /// let topicFilter = TopicFilter(segmentMatchers: [
-///     "transfer",    // Topic 0: event name
-///     "*",          // Topic 1: any sender
-///     "GADDR..."    // Topic 2: specific recipient
+///     SCValXDR.symbol("transfer").xdrEncoded!,  // Topic 0: event name
+///     "*",                                      // Topic 1: any sender
+///     recipient.xdrEncoded!,                    // Topic 2: specific recipient
+///     "*"                                       // Topic 3: any asset
 /// ])
 ///
 /// let eventFilter = EventFilter(

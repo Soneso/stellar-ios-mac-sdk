@@ -34,8 +34,8 @@ import Foundation
 ///     }
 /// }
 ///
-/// // Close stream when done
-/// tradesStream.closeStream()
+/// // Keep tradesStream in a property: events arrive only as long as your app holds it.
+/// // Call tradesStream.closeStream() when your app no longer needs the updates.
 /// ```
 ///
 /// See also:

@@ -9,7 +9,7 @@ Build and sign Stellar transactions, query [Horizon](https://developers.stellar.
 Add the SDK with Swift Package Manager:
 
 ```swift
-.package(name: "stellarsdk", url: "git@github.com:Soneso/stellar-ios-mac-sdk.git", from: "3.19.0"),
+.package(url: "https://github.com/Soneso/stellar-ios-mac-sdk.git", from: "3.19.0"),
 ```
 
 Requires iOS 15+, macOS 12+, Xcode 16+ (Swift 6 toolchain). Your app can build in Swift 5 or Swift 6 language mode.
@@ -21,10 +21,10 @@ Requires iOS 15+, macOS 12+, Xcode 16+ (Swift 6 toolchain). Your app can build i
 Transfer XLM between accounts:
 
 ```swift
-let paymentOp = PaymentOperation(sourceAccountId: nil,
-                                 destinationAccountId: receiverId,
-                                 asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
-                                 amount: 100)
+let paymentOp = try PaymentOperation(sourceAccountId: nil,
+                                     destinationAccountId: receiverId,
+                                     asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
+                                     amount: 100)
 let transaction = try Transaction(sourceAccount: senderAccount,
                                   operations: [paymentOp],
                                   memo: Memo.none)
@@ -55,7 +55,7 @@ Invoke a Soroban contract method:
 ```swift
 import stellarsdk
 
-// keyPair: your funded account's KeyPair (see "Create an account" above)
+// keyPair: your funded account's KeyPair
 let client = try await SorobanClient.forClientOptions(
     options: ClientOptions(
         sourceAccountKeyPair: keyPair,

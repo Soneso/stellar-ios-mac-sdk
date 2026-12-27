@@ -84,7 +84,7 @@ public enum TransactionsChange: Sendable {
 /// )
 /// switch submitResponse {
 /// case .success(let result):
-///     print("Transaction successful: \(result.hash)")
+///     print("Transaction successful: \(result.transactionHash)")
 /// case .destinationRequiresMemo(let accountId):
 ///     print("Destination \(accountId) requires a memo (SEP-29)")
 /// case .failure(let error):

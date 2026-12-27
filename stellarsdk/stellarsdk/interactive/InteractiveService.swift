@@ -80,17 +80,14 @@ public enum Sep24TransactionResponseEnum: Sendable {
 /// // Step 2: Check what assets are supported
 /// let infoResult = await service.info()
 /// guard case .success(let info) = infoResult else { return }
-/// print("Supported assets: \(info.deposit.keys)")
+/// print("Supported assets: \(info.depositAssets?.keys.sorted() ?? [])")
 ///
 /// // Step 3: Get JWT token (using SEP-0010)
 /// let jwtToken = "..." // Obtained from WebAuthenticator
 ///
 /// // Step 4: Initiate deposit
-/// let depositRequest = Sep24DepositRequest(
-///     assetCode: "USDC",
-///     account: userAccountId,
-///     jwt: jwtToken
-/// )
+/// var depositRequest = Sep24DepositRequest(jwt: jwtToken, assetCode: "USDC")
+/// depositRequest.account = userAccountId
 /// let depositResult = await service.deposit(request: depositRequest)
 ///
 /// switch depositResult {
@@ -100,12 +97,10 @@ public enum Sep24TransactionResponseEnum: Sendable {
 ///     // User completes KYC and provides deposit information
 ///
 ///     // Step 6: Monitor transaction status
-///     let txRequest = Sep24TransactionRequest(
-///         id: response.id,
-///         jwt: jwtToken
-///     )
+///     var txRequest = Sep24TransactionRequest(jwt: jwtToken)
+///     txRequest.id = response.id
 ///     let statusResult = await service.getTransaction(request: txRequest)
-///     // Check response.transaction.status
+///     // Check the status in statusResult
 /// case .failure(let error):
 ///     print("Deposit initiation failed: \(error)")
 /// }
@@ -114,12 +109,8 @@ public enum Sep24TransactionResponseEnum: Sendable {
 /// ## Example: Withdraw Flow
 ///
 /// ```swift
-/// let withdrawRequest = Sep24WithdrawRequest(
-///     assetCode: "USDC",
-///     dest: "bank_account",
-///     account: userAccountId,
-///     jwt: jwtToken
-/// )
+/// var withdrawRequest = Sep24WithdrawRequest(jwt: jwtToken, assetCode: "USDC")
+/// withdrawRequest.account = userAccountId
 ///
 /// let result = await service.withdraw(request: withdrawRequest)
 /// switch result {
@@ -138,24 +129,27 @@ public enum Sep24TransactionResponseEnum: Sendable {
 ///
 /// ```swift
 /// // Poll for transaction status updates
-/// let txRequest = Sep24TransactionRequest(
-///     id: transactionId,
-///     jwt: jwtToken
-/// )
+/// var txRequest = Sep24TransactionRequest(jwt: jwtToken)
+/// txRequest.id = transactionId
 ///
 /// let result = await service.getTransaction(request: txRequest)
 /// if case .success(let response) = result {
 ///     switch response.transaction.status {
 ///     case "incomplete":
 ///         // User needs to complete interactive flow
+///         break
 ///     case "pending_user_transfer_start":
 ///         // Waiting for user to send funds
+///         break
 ///     case "pending_anchor":
 ///         // Anchor is processing
+///         break
 ///     case "completed":
 ///         // Transaction complete
+///         break
 ///     case "error":
 ///         // Transaction failed
+///         break
 ///     default:
 ///         break
 ///     }
@@ -168,7 +162,7 @@ public enum Sep24TransactionResponseEnum: Sendable {
 /// let feeRequest = Sep24FeeRequest(
 ///     operation: "deposit",
 ///     assetCode: "USDC",
-///     amount: "100",
+///     amount: 100,
 ///     jwt: jwtToken
 /// )
 ///
@@ -185,16 +179,24 @@ public enum Sep24TransactionResponseEnum: Sendable {
 /// switch result {
 /// case .success(let response):
 ///     // Handle success
+///     break
 /// case .failure(let error):
 ///     switch error {
 ///     case .authenticationRequired:
 ///         // JWT token missing or expired, re-authenticate with SEP-10
+///         break
 ///     case .anchorError(let message):
 ///         // Anchor-specific error (e.g., unsupported asset, amount too large)
+///         break
 ///     case .parsingResponseFailed(let message):
 ///         // Response parsing error
+///         break
 ///     case .horizonError(let horizonError):
 ///         // Network or HTTP error
+///         break
+///     default:
+///         // Other errors, see InteractiveServiceError
+///         break
 ///     }
 /// }
 /// ```

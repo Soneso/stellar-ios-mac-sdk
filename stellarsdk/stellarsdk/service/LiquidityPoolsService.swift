@@ -34,8 +34,8 @@ public enum LiquidityPoolTradesResponseEnum: Sendable {
 /// let sdk = StellarSDK()
 ///
 /// // Get liquidity pool details
-/// let response = await sdk.liquidityPools.getLiquidityPoolDetails(
-///     liquidityPoolId: "L..."
+/// let response = await sdk.liquidityPools.getLiquidityPool(
+///     poolId: "L..."
 /// )
 /// switch response {
 /// case .success(let pool):
@@ -211,8 +211,8 @@ public class LiquidityPoolsService: @unchecked Sendable {
     ///     }
     /// }
     ///
-    /// // Close when done
-    /// tradesStream.closeStream()
+    /// // Keep tradesStream in a property: events arrive only as long as your app holds it.
+    /// // Call tradesStream.closeStream() when your app no longer needs the updates.
     /// ```
     ///
     /// - Parameter poolId: The liquidity pool ID (L-address or hex format)

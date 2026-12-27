@@ -28,8 +28,8 @@ public enum FeeStatsResponseEnum: Sendable {
 /// let response = await sdk.feeStats.getFeeStats()
 /// switch response {
 /// case .success(let feeStats):
-///     print("Min fee: \(feeStats.minAcceptedFee)")
-///     print("Mode fee: \(feeStats.modeAcceptedFee)")
+///     print("Min fee: \(feeStats.feeCharged.min)")
+///     print("Mode fee: \(feeStats.feeCharged.mode)")
 ///     print("P90 fee: \(feeStats.feeCharged.p90)")
 /// case .failure(let error):
 ///     print("Error: \(error)")

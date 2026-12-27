@@ -44,10 +44,9 @@ public enum Sep30AccountsResponseEnum: Sendable {
 /// let service = RecoveryService(serviceAddress: "https://recovery.example.com")
 ///
 /// // Register account with recovery identities
-/// let request = Sep30Request()
-/// request.identities = [
-///     Sep30Identity(role: "owner", authMethods: [...])
-/// ]
+/// let request = Sep30Request(identities: [
+///     Sep30RequestIdentity(role: "owner", authMethods: [...])
+/// ])
 /// let result = await service.registerAccount(
 ///     address: accountId,
 ///     request: request,
