@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WebAuthForContracts.jwtToken` logs in a contract account that needs no signature, with `signers: []`. Outside testnet, this needs `sorobanRpcUrl` or `signatureExpirationLedger`, as a login with signers does. In 3.19.0, such a login failed at the server without a `signatureExpirationLedger`, because the SDK left the expiration ledger at 0.
 - SEP-6 transactions without `started_at` can be read, and `startedAt` is nil then. In 3.19.0, `getTransaction` and `getTransactions` failed with `.parsingResponseFailed`.
 - `TransferServerService.patchTransaction`, the SEP-6 update for anchors that still use the deprecated `fields` of `/info`, sends its request to `/transactions/:id`, with the content type you pass. In 3.19.0, it used `/transaction/:id`, which SEP-6 does not define, and left out the content type.
+- `URIScheme.getPayOperationURI` also takes the memo type as SEP-7 names it: `"MEMO_TEXT"`, `"MEMO_ID"`, `"MEMO_HASH"` or `"MEMO_RETURN"`. The source comment of 3.19.0 listed these names, but a link created with one of them, or with `nil`, had no memo. Links created with `MemoTypeAsString.TEXT` or `.ID`, or without `memoType`, had it.
+- `URIScheme.getPayOperationURI` takes a hash for `MemoTypeAsString.HASH` and `.RETURN` as base64 text, for example `hash.base64EncodedString()`. In 3.19.0, the SDK encoded this text a second time, and a wallet got 44 bytes instead of the 32 bytes of the hash.
+- `URIScheme.getPayOperationURI` and `getSignTransactionURI` take a `message` of up to 300 characters. In 3.19.0, a link with a message of exactly 300 characters did not carry it.
 
 ## [3.19.0] - 2026-12-23
 
