@@ -39,28 +39,20 @@ jobs:
       - name: Run unit tests with coverage
         if: matrix.coverage
         run: |
-          swift test --filter stellarsdkUnitTests --enable-code-coverage
+          make unit-test COVERAGE=YES
 
       - name: Run unit tests
         if: ${{ !matrix.coverage }}
         run: |
-          swift test --filter stellarsdkUnitTests
+          make unit-test
 
       - name: Export coverage
         if: matrix.coverage
         run: |
           mkdir -p coverage
-          BIN_PATH=$(swift build --show-bin-path)
-          PROFDATA=$(find .build -name 'default.profdata' -type f | head -1)
-          TEST_BIN=$(find "$BIN_PATH" -name '*.xctest' -type d 2>/dev/null | head -1)
-          if [ -n "$TEST_BIN" ]; then
-            EXEC="$TEST_BIN/Contents/MacOS/$(basename "$TEST_BIN" .xctest)"
-          else
-            EXEC=$(find "$BIN_PATH" -name 'stellarsdkPackageTests' -type f | head -1)
-          fi
           xcrun llvm-cov export \
-            "$EXEC" \
-            -instr-profile="$PROFDATA" \
+            .build/xcode/Build/Products/Debug/stellarsdkUnitTests.xctest/Contents/MacOS/stellarsdkUnitTests \
+            -instr-profile="$(find .build/xcode/Build/ProfileData -name Coverage.profdata)" \
             -format=lcov > coverage/lcov.info
 
       - name: Upload coverage to Codecov

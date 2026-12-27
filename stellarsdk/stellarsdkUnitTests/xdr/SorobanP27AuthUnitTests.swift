@@ -50,6 +50,8 @@ private enum GoldenVectors {
     //   invocation = same as legacy vector.
     static let v2PreimageB64 =
         "AAAACs7gMC1ZhE0yvcqRXIID3USzP7t+3BkFHqN6vt8o7NRyAABwSIYPOjgAABCSAAAAAAAAAACye6+nvC/QBGzXlnxEUM9ckp1uevN+fsQL9108vQVKrQAAAAAAAAABNj6qOGeEH7rQ9O2Ix3nk/mblaiRw3JjA7JwHPQXHsQMAAAAFaGVsbG8AAAAAAAABAAAABQAAAAAAAATSAAAAAA=="
+    static let v2EntryB64 =
+        "AAAAAgAAAAAAAAAAsnuvp7wv0ARs15Z8RFDPXJKdbnrzfn7EC/ddPL0FSq0AAHBIhg86OAAAEJIAAAABAAAAAAAAAAE2Pqo4Z4QfutD07YjHeeT+ZuVqJHDcmMDsnAc9BcexAwAAAAVoZWxsbwAAAAAAAAEAAAAFAAAAAAAABNIAAAAA"
     static let v2PayloadSha256Hex = "252a0d6117840dff37b765839810fb6ecc446198e73062e01bc961e49355b7b9"
 }
 
@@ -917,6 +919,22 @@ final class SorobanP27AuthUnitTests: XCTestCase {
         } else {
             XCTFail("Expected account address")
         }
+    }
+
+    // MARK: - Golden vector: ADDRESS_V2 entry byte identity
+
+    /// The expected bytes come from the `stellar-xdr` command line tool.
+    func testV2EntryByteIdentity() throws {
+        let entry = try makeGoldenEntry(expirationLedger: GoldenVectors.expirationLedger, credentialArm: .v2)
+        XCTAssertEqual(entry.xdrEncoded, GoldenVectors.v2EntryB64)
+
+        let decoded = try SorobanAuthorizationEntryXDR(fromBase64: GoldenVectors.v2EntryB64)
+        guard case .addressV2(let credentials) = decoded.credentials else {
+            return XCTFail("decoded another arm: \(decoded.credentials)")
+        }
+        XCTAssertEqual(credentials.nonce, GoldenVectors.nonce)
+        XCTAssertEqual(credentials.signatureExpirationLedger, GoldenVectors.expirationLedger)
+        XCTAssertEqual(decoded.xdrEncoded, GoldenVectors.v2EntryB64)
     }
 
     // MARK: - Golden vector: ADDRESS_V2 (WITH_ADDRESS) preimage byte identity

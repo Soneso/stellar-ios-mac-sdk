@@ -852,7 +852,7 @@ final class SorobanServerAdditionalUnitTests: XCTestCase {
     }
 
     func testGetTransactionDiagnosticEventsXdr() async {
-        // A fn_return and a core_metrics event from the recorded response in SorobanEventsTest.
+        // A fn_return and a core_metrics event of a contract call.
         let diagnosticEventsXdr = [
             "AAAAAQAAAAAAAAAB3+uRtuHcrdavl7t8RV+X83R3Cn949pVzuZ9dW/hJznwAAAACAAAAAAAAAAIAAAAPAAAACWZuX3JldHVybgAAAAAAAA8AAAANY3JlYXRlX2VzY3JvdwAAAAAAAAE=",
             "AAAAAAAAAAAAAAAAAAAAAgAAAAAAAAACAAAADwAAAAxjb3JlX21ldHJpY3MAAAAPAAAACnJlYWRfZW50cnkAAAAAAAUAAAAAAAAAAw=="

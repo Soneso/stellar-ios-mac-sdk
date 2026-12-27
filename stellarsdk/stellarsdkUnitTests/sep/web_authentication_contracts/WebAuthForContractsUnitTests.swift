@@ -24,9 +24,8 @@ final class WebAuthForContractsUnitTests: XCTestCase {
     // Valid web auth contract ID (must start with C)
     let webAuthContractId = "CDZJIDQW5WTPAZ64PGIJGVEIDNK72LL3LKUZWG3G6GWXYQKI2JNIVFNV"
 
-    // Client contract IDs for various test scenarios
+    // Client contract ID
     let validClientContractId = "CDZJIDQW5WTPAZ64PGIJGVEIDNK72LL3LKUZWG3G6GWXYQKI2JNIVFNV"
-    let challengeErrorTestClient = "CLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLAPGFE"
 
     // Client domain keys
     let clientDomainPublicKey = "GAIWNNJMDNZTSKEIWBZIERE3WCRIW2LCA3PK3GRX2K7DGWDA7Z5MVUZN"
@@ -607,6 +606,34 @@ final class WebAuthForContractsUnitTests: XCTestCase {
             return XCTFail("expected requestError with notFound, got \(result)")
         }
         XCTAssertEqual(message, body)
+    }
+
+    func testJwtTokenReportsTheTextOfARefusedChallengeRequest() async throws {
+        challengeServerMock.refusal = (statusCode: 400, body: #"{"error": "unknown account"}"#)
+
+        let result = try await makeWebAuth(network: .testnet).jwtToken(forContractAccount: validClientContractId,
+                                                                       signers: [try KeyPair.generateRandomKeyPair()],
+                                                                       signatureExpirationLedger: 7777)
+
+        guard case .failure(.challengeRequestError(let message)) = result else {
+            return XCTFail("expected challengeRequestError, got \(result)")
+        }
+        XCTAssertEqual(message, "unknown account")
+        XCTAssertEqual(sendChallengeServerMock.requestBodies.count, 0)
+    }
+
+    func testJwtTokenReportsTheTextOfARefusedSignedChallenge() async throws {
+        sendChallengeServerMock.refusal = (statusCode: 400, body: #"{"error": "signer not registered"}"#)
+
+        let result = try await makeWebAuth(network: .testnet).jwtToken(forContractAccount: validClientContractId,
+                                                                       signers: [try KeyPair.generateRandomKeyPair()],
+                                                                       signatureExpirationLedger: 7777)
+
+        guard case .failure(.submitChallengeError(let message)) = result else {
+            return XCTFail("expected submitChallengeError, got \(result)")
+        }
+        XCTAssertEqual(message, "signer not registered")
+        XCTAssertEqual(sendChallengeServerMock.requestBodies.count, 1)
     }
 
     // MARK: - Authorization Entry Decoding Tests

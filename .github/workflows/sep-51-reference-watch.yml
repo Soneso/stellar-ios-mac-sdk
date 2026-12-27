@@ -179,7 +179,7 @@ jobs:
             printf '2. Rebuild the name table: `ruby tools/sep-51-oracle/name_map.rb --diff`\n'
             printf '3. Regenerate the corpus: `python3 tools/sep-51-corpus/generate_corpus.py`\n'
             printf '4. Re-emit the generated test harnesses: `make xdr-generate-tests`\n'
-            printf '5. Run the tests: `swift test --filter stellarsdkUnitTests`\n'
+            printf '5. Run the tests: `make unit-test`\n'
             printf '6. Review the diff before committing. A changed rendering is a wire-format change and belongs in the release notes.\n'
             printf '\n'
             printf 'A wire-format change caused by an XDR pin bump is expected and is not a SEP-0051 specification change.\n'
@@ -439,7 +439,7 @@ jobs:
                 printf '2. `ruby tools/sep-51-oracle/name_map.rb --diff`\n'
                 printf '3. `python3 tools/sep-51-corpus/generate_corpus.py`\n'
                 printf '4. `make xdr-generate-tests`\n'
-                printf '5. `swift test --filter stellarsdkUnitTests`\n'
+                printf '5. `make unit-test`\n'
               } >> /tmp/watch.md
             else
               {

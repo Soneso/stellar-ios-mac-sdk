@@ -12,7 +12,7 @@ Open a feature request issue and describe the use case and the proposed behavior
 
 ## Setting up
 
-- Xcode as `README.md` states it, with the Swift tools version in `Package.swift`. The package builds and tests from the command line; the Commands section of `AGENTS.md` has the commands, including the filter that runs the unit suite without the long integration suite. Opening `Package.swift` in Xcode works as well.
+- Xcode as `README.md` states it, with the Swift tools version in `Package.swift`. The package builds and tests from the command line; the Commands section of `AGENTS.md` has the commands, including the one that runs the unit suite without the long integration suite. Opening `Package.swift` in Xcode works as well.
 - For the XDR generator: Docker, or Ruby with Bundler for the setup without Docker; a cold run needs network for the image and the gems. For the SEP-51 tools: Ruby with the generator's gems, Python 3, and Rust's cargo for the pinned reference CLI. For the compatibility matrices: Python 3 and network; a GitHub token raises the API rate limit. Each tool's README under `tools/` names its requirements.
 
 Run the unit suite as `AGENTS.md` describes before you change anything, so you know the baseline is green on your machine.
@@ -25,7 +25,7 @@ Run the unit suite as `AGENTS.md` describes before you change anything, so you k
 4. Run the gates listed under "Definition of done" in `AGENTS.md`.
 5. Commit with an imperative subject and a body that states the motivation and what the change does. Open the pull request against `master` and describe what you verified.
 
-The user documentation under `docs/` and the skill under `skills/` describe the released SDK and are updated on the `release-docs` branch with the release; a pull request does not change them. Describe the needed documentation change in the pull request, and the maintainer adds it on that branch. `docs/documentation-strategy.md`, `AGENTS.md` and this file are process documents: change them in the pull request that changes a fact they state. A documentation example that your change affects has a test under the integration test target; change that test in the same pull request.
+The user documentation under `docs/` and the skill under `skills/` describe the released SDK and are updated on the `release-docs` branch with the release; a pull request does not change them. Describe the needed documentation change in the pull request, and the maintainer adds it on that branch. `docs/documentation-strategy.md`, `AGENTS.md` and this file are process documents: change them in the pull request that changes a fact they state. A documentation example that your change affects has a test under `stellarsdk/stellarsdkUnitTests/docs/`, or under `stellarsdk/stellarsdkIntegrationTests/docs/` when the example needs testnet; change that test in the same pull request.
 
 ## What the review checks
 

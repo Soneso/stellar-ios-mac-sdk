@@ -9,133 +9,56 @@
 import XCTest
 import stellarsdk
 
+/// Logs accounts in at the test anchor of the SDF with SEP-10.
 final class WebAuthRemoteTestCase: XCTestCase {
 
-    /// Integration test: SEP-10 authentication with testanchor.stellar.org
-    ///
-    /// Tests the basic SEP-10 web authentication flow without client domain signing.
     func testWithStellarTestAnchor() async throws {
-        let responseEnum = await WebAuthenticator.from(domain: "testanchor.stellar.org", network: .testnet)
+        let webAuth = try await WebAuthenticator.from(domain: anchorDomain, network: .testnet).get()
+        let user = try KeyPair.generateRandomKeyPair()
 
-        let webAuth: WebAuthenticator
-        switch responseEnum {
-        case .success(let response):
-            webAuth = response
-        case .failure(let error):
-            XCTFail("Failed to create WebAuthenticator: \(error)")
-            return
-        }
+        let accountToken = try await webAuth.jwtToken(forUserAccount: user.accountId, signers: [user]).get()
+        XCTAssertEqual(try anchorTokenClaims(accountToken).sub, user.accountId)
 
-        let userKeyPair = try KeyPair.generateRandomKeyPair()
-        let userAccountId = userKeyPair.accountId
-
-        print("Testing SEP-10 with testanchor.stellar.org...")
-        print("User account: \(userAccountId)")
-
-        let jwtResponseEnum = await webAuth.jwtToken(forUserAccount: userAccountId, signers: [userKeyPair])
-        switch jwtResponseEnum {
-        case .success(let jwtToken):
-            XCTAssertFalse(jwtToken.isEmpty)
-            print("Successfully received JWT token")
-            print("JWT: \(jwtToken)")
-        case .failure(let error):
-            XCTFail("Failed to get JWT token: \(error)")
-        }
+        let memo: UInt64 = 1234567890
+        let memoToken = try await webAuth.jwtToken(forUserAccount: user.accountId, memo: memo, signers: [user]).get()
+        XCTAssertEqual(try anchorTokenClaims(memoToken).sub, "\(user.accountId):\(memo)")
     }
 
-    /// Integration test: SEP-10 authentication with testanchor.stellar.org and client domain
-    ///
-    /// Uses testsigner.stellargate.com as the client domain signing server.
-    /// Remote signer source: https://github.com/Soneso/go-server-signer
     func testWithStellarTestAnchorAndClientDomain() async throws {
-        let responseEnum = await WebAuthenticator.from(domain: "testanchor.stellar.org", network: .testnet)
-
-        let webAuth: WebAuthenticator
-        switch responseEnum {
-        case .success(let response):
-            webAuth = response
-        case .failure(let error):
-            XCTFail("Failed to create WebAuthenticator: \(error)")
-            return
-        }
-
-        // Client domain configuration
-        // Remote signer source code: https://github.com/Soneso/go-server-signer
         let clientDomain = "testsigner.stellargate.com"
-        let clientDomainSigningKey = "GBWW7NMWWIKPDEWZZKTTCSUGV2ZMVN23IZ5JFOZ4FWZBNVQNHMU47HOR"
-        let remoteSigningUrl = "https://testsigner.stellargate.com/sign-sep-10"
-        let bearerToken = "7b23fe8428e7fb9b3335ed36c39fb5649d3cd7361af8bf88c2554d62e8ca3017"
-
-        // Create keypair with only the public key (no private key) for validation
-        // The SDK will call the signing function since there's no private key
-        let clientDomainAccountKeyPair = try KeyPair(accountId: clientDomainSigningKey)
-
-        // Track callback invocation
-        var callbackInvoked = false
-
-        // Create callback that calls the remote signing server
-        let signingFunction: (String) async throws -> String = { transactionXdr in
-            callbackInvoked = true
-            print("Callback invoked, sending transaction to remote signing server...")
-
-            guard let url = URL(string: remoteSigningUrl) else {
-                throw NSError(domain: "WebAuthRemoteTestCase", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid URL"])
-            }
-
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
-
-            let requestBody: [String: Any] = [
-                "transaction": transactionXdr,
-                "network_passphrase": "Test SDF Network ; September 2015"
-            ]
-            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-
-            let (data, response) = try await URLSession.shared.data(for: request)
-
-            guard let httpResponse = response as? HTTPURLResponse else {
-                throw NSError(domain: "WebAuthRemoteTestCase", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid response type"])
-            }
-
-            guard httpResponse.statusCode == 200 else {
-                let errorBody = String(data: data, encoding: .utf8) ?? "Unknown error"
-                throw NSError(domain: "WebAuthRemoteTestCase", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: "Remote signing failed: \(errorBody)"])
-            }
-
-            guard let jsonData = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let signedTransaction = jsonData["transaction"] as? String else {
-                throw NSError(domain: "WebAuthRemoteTestCase", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid server response"])
-            }
-
-            print("Remote signing server returned signed transaction")
-            return signedTransaction
-        }
-
-        let userKeyPair = try KeyPair.generateRandomKeyPair()
-        let userAccountId = userKeyPair.accountId
-
-        print("Testing SEP-10 with testanchor.stellar.org and client domain...")
-        print("User account: \(userAccountId)")
-        print("Client domain: \(clientDomain)")
-
-        let jwtResponseEnum = await webAuth.jwtToken(
-            forUserAccount: userAccountId,
-            signers: [userKeyPair],
+        let webAuth = try await WebAuthenticator.from(domain: anchorDomain, network: .testnet).get()
+        let user = try KeyPair.generateRandomKeyPair()
+        let token = try await webAuth.jwtToken(
+            forUserAccount: user.accountId,
+            signers: [user],
             clientDomain: clientDomain,
-            clientDomainAccountKeyPair: clientDomainAccountKeyPair,
-            clientDomainSigningFunction: signingFunction
-        )
+            clientDomainAccountKeyPair: try KeyPair(accountId: "GBWW7NMWWIKPDEWZZKTTCSUGV2ZMVN23IZ5JFOZ4FWZBNVQNHMU47HOR"),
+            clientDomainSigningFunction: signedByClientDomain
+        ).get()
 
-        switch jwtResponseEnum {
-        case .success(let jwtToken):
-            XCTAssertFalse(jwtToken.isEmpty)
-            XCTAssertTrue(callbackInvoked, "Client domain signing callback should have been invoked")
-            print("Successfully received JWT token with client domain support")
-            print("JWT: \(jwtToken)")
-        case .failure(let error):
-            XCTFail("Failed to get JWT token: \(error)")
+        XCTAssertEqual(try anchorTokenClaims(token).clientDomain, clientDomain)
+    }
+
+    /// Lets the signing service of the client domain sign the challenge transaction.
+    ///
+    /// Source of the service: https://github.com/Soneso/go-server-signer
+    private func signedByClientDomain(_ transaction: String) async throws -> String {
+        let bearerToken = "7b23fe8428e7fb9b3335ed36c39fb5649d3cd7361af8bf88c2554d62e8ca3017"
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "https://testsigner.stellargate.com/sign-sep-10")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode([
+            "transaction": transaction,
+            "network_passphrase": Network.testnet.passphrase
+        ])
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode
+        guard status == 200 else {
+            throw AnchorTestError(description: "The signing service answered with status \(status.map(String.init) ?? "none")")
         }
+        let answer = try JSONDecoder().decode([String: String].self, from: data)
+        return try XCTUnwrap(answer["transaction"])
     }
 }

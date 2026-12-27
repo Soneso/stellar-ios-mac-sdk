@@ -2,354 +2,118 @@
 //  SorobanAuthTest.swift
 //  stellarsdk
 //
-//  Created by Christian Rogobete on 28.02.23.
+//  Created by Christian Rogobete.
 //  Copyright © 2023 Soneso. All rights reserved.
 //
 
-import Foundation
 import XCTest
 import stellarsdk
 
+private let server = SorobanServer(endpoint: testnetRpcUrl)
+
+/// Signs authorization entries by hand between the simulation and the sending of a transaction.
+///
+/// See: https://developers.stellar.org/docs/learn/fundamentals/contract-development/authorization
 class SorobanAuthTest: XCTestCase {
 
-    static let testOn = "testnet" // "futurenet"
-    let sorobanServer = testOn == "testnet" ? SorobanServer(endpoint: "https://soroban-testnet.stellar.org"): SorobanServer(endpoint: "https://rpc-futurenet.stellar.org")
-    let network = testOn == "testnet" ? Network.testnet : Network.futurenet
-    
-    var invokerKeyPair = try! KeyPair.generateRandomKeyPair()
-    var senderKeyPair = try! KeyPair.generateRandomKeyPair()
-    var senderAccount:Account?
-    
-    var wasmId:String?
-    var contractId:String?
-    var invokerAccount:Account?
-    
-    override func setUp() async throws {
-        try await super.setUp()
-        
-        sorobanServer.enableLogging = true
-         
-        let invokerId = invokerKeyPair.accountId
-        let senderId = senderKeyPair.accountId
-        
-        try await fundTestAccountAndAwaitVisibility(accountId: invokerId,
-                                                    rpc: sorobanServer,
-                                                    useFuturenet: network.passphrase != Network.testnet.passphrase)
+    private static let authContract = server.sharedContract("soroban_auth_contract")
 
-        try await fundTestAccountAndAwaitVisibility(accountId: senderId,
-                                                    rpc: sorobanServer,
-                                                    useFuturenet: network.passphrase != Network.testnet.passphrase)
-    }
-    
-    func testAll() async {
+    /// The contract returns the sum per user, so a new user gets this value back.
+    private let incrementValue: UInt32 = 4
 
-        await uploadContractWasm()
-        await createContract()
-        await invokeContractAuthAccount() // sender != invoker
-        await invokeContractAuthInvoker() // sender == invoker
-    }
-    
-    
-    func refreshSenderAccount() async {
-        let accountId = senderKeyPair.accountId
-        let response = await sorobanServer.getAccount(accountId: accountId)
-        switch response {
-        case .success(let account):
-            XCTAssertEqual(accountId, account.accountId)
-            self.senderAccount = account
-        case .failure(_):
-            XCTFail()
-        }
-    }
-    
-    func uploadContractWasm() async {
-        guard let path = Bundle.module.path(forResource: "soroban_auth_contract", ofType: "wasm") else {
-            // File not found
-            XCTFail()
-            return
-        }
-        let contractCode = FileManager.default.contents(atPath: path)
-        let installOperation = try! InvokeHostFunctionOperation.forUploadingContractWasm(contractCode: contractCode!)
-        
-        await refreshSenderAccount()
-        
-        let transaction = try! Transaction(sourceAccount: senderAccount!,
-                                           operations: [installOperation], memo: Memo.none)
-        
-        let simulateTxRequest = SimulateTransactionRequest(transaction: transaction)
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        let simulateTxResponseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResponseEnum {
-        case .success(let response):
-            simulateTxResponse = response
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        let simulateResponse = simulateTxResponse!
-        XCTAssertNotNil(simulateResponse.footprint)
-        XCTAssertNotNil(simulateResponse.transactionData)
-        XCTAssertNotNil(simulateResponse.minResourceFee)
-        
-        transaction.setSorobanTransactionData(data: simulateResponse.transactionData!)
-        transaction.addResourceFee(resourceFee: simulateResponse.minResourceFee!)
-        try! transaction.sign(keyPair: self.senderKeyPair, network: self.network)
-        
-        var txId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssert(SendTransactionResponse.STATUS_ERROR != response.status)
-            txId = response.transactionId
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(10 * Double(NSEC_PER_SEC)))
-        let txResultEnum = await sorobanServer.getTransaction(transactionHash: txId!)
-        switch txResultEnum {
-        case .success(let statusResponse):
-            XCTAssertEqual(GetTransactionResponse.STATUS_SUCCESS, statusResponse.status)
-            self.wasmId = statusResponse.wasmId
-            XCTAssertNotNil(self.wasmId)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func createContract() async {
-        let accountId = senderKeyPair.accountId
-        
-        //let createOperation = try! InvokeHostFunctionOperation.forCreatingContract(wasmId: self.installWasmId!, address: SCAddressXDR(accountId: accountId))
-        let createOperation = try! InvokeHostFunctionOperation.forCreatingContractWithConstructor(wasmId: self.wasmId!, address: SCAddressXDR(accountId: accountId), constructorArguments: [])
-        
-        await refreshSenderAccount()
-        
-        let transaction = try! Transaction(sourceAccount: senderAccount!,
-                                           operations: [createOperation], memo: Memo.none)
-        
-        let simulateTxRequest = SimulateTransactionRequest(transaction: transaction)
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        let simulateTxResponseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResponseEnum {
-        case .success(let simulateResponse):
-            simulateTxResponse = simulateResponse
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        XCTAssertNotNil(simulateTxResponse)
-        let simulateResponse = simulateTxResponse!
-        XCTAssertNotNil(simulateResponse.footprint)
-        XCTAssertNotNil(simulateResponse.transactionData)
-        XCTAssertNotNil(simulateResponse.minResourceFee)
-        
-        transaction.setSorobanTransactionData(data: simulateResponse.transactionData!)
-        transaction.addResourceFee(resourceFee: simulateResponse.minResourceFee!)
-        transaction.setSorobanAuth(auth: simulateResponse.sorobanAuth)
-        try! transaction.sign(keyPair: self.senderKeyPair, network: self.network)
-        
-        // check encoding and decoding
-        let enveloperXdr = try! transaction.encodedEnvelope();
-        XCTAssertEqual(enveloperXdr, try! Transaction(envelopeXdr: enveloperXdr).encodedEnvelope())
-        
-        var txId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssert(SendTransactionResponse.STATUS_ERROR != response.status)
-            txId = response.transactionId
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(10 * Double(NSEC_PER_SEC)))
-        let txResultEnum = await sorobanServer.getTransaction(transactionHash: txId!)
-        switch txResultEnum {
-        case .success(let statusResponse):
-            XCTAssertEqual(GetTransactionResponse.STATUS_SUCCESS, statusResponse.status)
-            self.contractId = statusResponse.createdContractId
-            XCTAssertNotNil(self.contractId)
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func invokeContractAuthAccount() async {
-        let invokerId = invokerKeyPair.accountId
-        let functionName = "increment"
-        let invokerAddress = try! SCAddressXDR(accountId: invokerId)
-        let args = [SCValXDR.address(invokerAddress), SCValXDR.u32(3)]
-        
-        let invokeOperation = try! InvokeHostFunctionOperation.forInvokingContract(contractId: self.contractId!, functionName: functionName, functionArguments: args)
-        
-        await refreshSenderAccount()
-        
-        let transaction = try! Transaction(sourceAccount: senderAccount!,
-                                           operations: [invokeOperation], memo: Memo.none)
-        
-        let simulateTxRequest = SimulateTransactionRequest(transaction: transaction)
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        let simulateTxResponseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResponseEnum {
-        case .success(let response):
-            simulateTxResponse = response
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        let simulateResponse = simulateTxResponse!
-        XCTAssertNotNil(simulateResponse.footprint)
-        XCTAssertNotNil(simulateResponse.transactionData)
-        XCTAssertNotNil(simulateResponse.minResourceFee)
-        
-        transaction.setSorobanTransactionData(data: simulateResponse.transactionData!)
-        transaction.addResourceFee(resourceFee: simulateResponse.minResourceFee!)
-        
-        var latestLedger:UInt32? = nil
-        let latestLedgerResponseEnum = await sorobanServer.getLatestLedger()
-        switch latestLedgerResponseEnum {
-        case .success(let latestLedgerResponse):
-            latestLedger = latestLedgerResponse.sequence
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        // sign auth and set it to the transaction
-        var sorobanAuth = simulateResponse.sorobanAuth!
-        for i in sorobanAuth.indices {
-            try! sorobanAuth[i].sign(signer: self.invokerKeyPair,
-                                     network: self.network,
-                                signatureExpirationLedger: latestLedger! + 10)
-        }
-        transaction.setSorobanAuth(auth: sorobanAuth)
-        
-        try! transaction.sign(keyPair: self.senderKeyPair, network: self.network)
-        
-        // check encoding and decoding
-        let enveloperXdr = try! transaction.encodedEnvelope();
-        XCTAssertEqual(enveloperXdr, try! Transaction(envelopeXdr: enveloperXdr).encodedEnvelope())
-        
-        var txId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssertNotEqual(SendTransactionResponse.STATUS_ERROR, response.status)
-            txId = response.transactionId
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(10 * Double(NSEC_PER_SEC)))
-        let txResultEnum = await sorobanServer.getTransaction(transactionHash: txId!)
-        switch txResultEnum {
-        case .success(let statusResponse):
-            XCTAssertEqual(GetTransactionResponse.STATUS_SUCCESS, statusResponse.status)
-            guard let val = statusResponse.resultValue?.u32,val > 0 else {
-                XCTFail()
-                return
-            }
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-    }
-    
-    func refreshInvokerAccount() async {
-        let accountId = invokerKeyPair.accountId
-        let response = await sorobanServer.getAccount(accountId: accountId)
-        switch response {
-        case .success(let account):
-            XCTAssertEqual(accountId, account.accountId)
-            self.invokerAccount = account
-        case .failure(_):
-            XCTFail()
-        }
+    /// Ledgers from the simulation until a signature expires.
+    private let signatureLifetime: UInt32 = 100
+
+    func testSignAddressV2Entry() async throws {
+        try await assertSignedIncrement(credentialsType: .addressV2) { SimulateTransactionRequest(transaction: $0) }
     }
 
-    func invokeContractAuthInvoker() async {
-        let invokerId = invokerKeyPair.accountId
-        let functionName = "increment"
-        let invokerAddress = try! SCAddressXDR(accountId: invokerId)
-        let args = [SCValXDR.address(invokerAddress), SCValXDR.u32(3)]
-        
-        let invokeOperation = try! InvokeHostFunctionOperation.forInvokingContract(contractId: self.contractId!, functionName: functionName, functionArguments: args)
-        
-        await refreshInvokerAccount()
-        
-        let transaction = try! Transaction(sourceAccount: invokerAccount!,
-                                           operations: [invokeOperation], memo: Memo.none)
-        
-        let simulateTxRequest = SimulateTransactionRequest(transaction: transaction)
-        var simulateTxResponse:SimulateTransactionResponse? = nil
-        let simulateTxResponseEnum = await sorobanServer.simulateTransaction(simulateTxRequest: simulateTxRequest)
-        switch simulateTxResponseEnum {
-        case .success(let response):
-            simulateTxResponse = response
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        let simulateResponse = simulateTxResponse!
-        XCTAssertNotNil(simulateResponse.footprint)
-        XCTAssertNotNil(simulateResponse.transactionData)
-        XCTAssertNotNil(simulateResponse.minResourceFee)
-        
-        transaction.setSorobanTransactionData(data: simulateResponse.transactionData!)
-        transaction.addResourceFee(resourceFee: simulateResponse.minResourceFee!)
-        // no need to sign soroban auth
-        transaction.setSorobanAuth(auth: simulateResponse.sorobanAuth!)
-        
-        try! transaction.sign(keyPair: self.invokerKeyPair, network: self.network)
-        
-        // check encoding and decoding
-        let enveloperXdr = try! transaction.encodedEnvelope();
-        XCTAssertEqual(enveloperXdr, try! Transaction(envelopeXdr: enveloperXdr).encodedEnvelope())
-        
-        var txId:String? = nil
-        let sendTxResponseEnum = await sorobanServer.sendTransaction(transaction: transaction)
-        switch sendTxResponseEnum {
-        case .success(let response):
-            XCTAssertNotEqual(SendTransactionResponse.STATUS_ERROR, response.status)
-            txId = response.transactionId
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
-        
-        // wait a couple of seconds before checking the status
-        try! await Task.sleep(nanoseconds: UInt64(10 * Double(NSEC_PER_SEC)))
-        let txResultEnum = await sorobanServer.getTransaction(transactionHash: txId!)
-        switch txResultEnum {
-        case .success(let statusResponse):
-            XCTAssertEqual(GetTransactionResponse.STATUS_SUCCESS, statusResponse.status)
-            guard let val = statusResponse.resultValue?.u32,val > 0 else {
-                XCTFail()
-                return
-            }
-        case .failure(let error):
-            self.printError(error: error)
-            XCTFail()
-        }
+    func testSignAddressEntry() async throws {
+        try await assertSignedIncrement(credentialsType: .address) { SimulateTransactionRequest(transaction: $0, useUpgradedAuth: false) }
     }
-    
-    func printError(error:SorobanRpcRequestError) {
-        switch error {
-        case .requestFailed(let message):
-            print(message)
-        case .errorResponse(let err):
-            print(err)
-        case .parsingResponseFailed(let message, _):
-            print(message)
+
+    /// The `__check_auth` of the modular account verifies no signature of its own. It accepts a call
+    /// that one of the signers from its constructor authorizes as delegate.
+    func testDelegatedAuthorization() async throws {
+        let authContract = try await Self.authContract.value
+        let delegate = try await server.fundedKeyPair()
+        let signers = SCValXDR.vec([.address(try SCAddressXDR(accountId: delegate.accountId))])
+        let accountId = try await server.deployContract("soroban_modular_account_contract", source: authContract.deployer,
+                                                        constructorArgs: [signers]).contractId
+
+        let transaction = try await incrementTransaction(user: try SCAddressXDR(contractId: accountId), authContract: authContract)
+        let feeBeforeSimulation = transaction.fee
+        let simulation = try await server.simulate(SimulateTransactionRequest(transaction: transaction))
+        let auth = try XCTUnwrap(simulation.sorobanAuth)
+        XCTAssertEqual(auth.count, 1)
+        let simulatedEntry = try XCTUnwrap(auth.first)
+        let simulatedCredentials = try XCTUnwrap(simulatedEntry.credentials.addressCredentials)
+        XCTAssertEqual(try simulatedCredentials.address.toStrKey(), accountId)
+
+        let expirationLedger = UInt32(simulation.latestLedger) + signatureLifetime
+        var entry = try SorobanAuthorizationEntryXDR.withDelegates(
+            entry: simulatedEntry,
+            delegates: [SorobanDelegateDescriptor(address: delegate.accountId)],
+            expirationLedger: expirationLedger)
+        try entry.sign(signer: delegate, network: .testnet, forAddress: delegate.accountId)
+
+        guard case .addressWithDelegates(let credentials) = entry.credentials else {
+            return XCTFail("the entry holds no delegates")
         }
+        XCTAssertEqual(credentials.addressCredentials.nonce, simulatedCredentials.nonce)
+        XCTAssertEqual(credentials.addressCredentials.signatureExpirationLedger, expirationLedger)
+        XCTAssertTrue(credentials.addressCredentials.signature.isVoid)
+        XCTAssertEqual(try credentials.delegates.map { try $0.address.toStrKey() }, [delegate.accountId])
+        try assertSignature(try XCTUnwrap(credentials.delegates.first).signature, of: delegate, over: entry)
+
+        // Only the enforcing simulation runs __check_auth, so only its footprint and resources cover
+        // what the account and its delegate read.
+        transaction.setSorobanAuth(auth: [entry])
+        let enforced = try await server.simulate(SimulateTransactionRequest(transaction: transaction, authMode: "enforce"))
+        try transaction.apply(enforced, signedAuth: [entry])
+        XCTAssertEqual(transaction.fee, feeBeforeSimulation + (try XCTUnwrap(enforced.minResourceFee)))
+
+        let response = try await server.signAndSend(transaction, source: authContract.deployer)
+        XCTAssertEqual(response.resultValue?.u32, incrementValue)
+    }
+
+    /// A user signs the entry for a call that another account submits.
+    ///
+    /// - Parameters:
+    ///   - credentialsType: The type of the credentials that the simulation returns.
+    ///   - request: Builds the simulation request that asks for this type.
+    private func assertSignedIncrement(credentialsType: SorobanCredentialsType,
+                                       request: (Transaction) -> SimulateTransactionRequest) async throws {
+        let authContract = try await Self.authContract.value
+        let user = try await server.fundedKeyPair()
+        let transaction = try await incrementTransaction(user: try SCAddressXDR(accountId: user.accountId), authContract: authContract)
+        let simulation = try await server.simulate(request(transaction))
+
+        let auth = try XCTUnwrap(simulation.sorobanAuth)
+        XCTAssertEqual(auth.count, 1)
+        var entry = try XCTUnwrap(auth.first)
+        XCTAssertEqual(entry.credentials.type(), credentialsType.rawValue)
+        XCTAssertEqual(entry.credentials.addressCredentials?.address.accountId, user.accountId)
+
+        let expirationLedger = UInt32(simulation.latestLedger) + signatureLifetime
+        try entry.sign(signer: user, network: .testnet, signatureExpirationLedger: expirationLedger)
+        XCTAssertEqual(entry.credentials.type(), credentialsType.rawValue)
+        let credentials = try XCTUnwrap(entry.credentials.addressCredentials)
+        XCTAssertEqual(credentials.signatureExpirationLedger, expirationLedger)
+        try assertSignature(credentials.signature, of: user, over: entry)
+
+        try transaction.apply(simulation, signedAuth: [entry])
+        let response = try await server.signAndSend(transaction, source: authContract.deployer)
+        XCTAssertEqual(response.resultValue?.u32, incrementValue)
+    }
+
+    /// An unsigned call that adds to the counter of `user`, for which the contract requires the
+    /// authorization of `user`.
+    private func incrementTransaction(user: SCAddressXDR, authContract: SharedContract) async throws -> Transaction {
+        let operation = try InvokeHostFunctionOperation.forInvokingContract(
+            contractId: authContract.contractId,
+            functionName: "increment",
+            functionArguments: [.address(user), .u32(incrementValue)])
+        return try await server.buildTransaction(operation, source: authContract.deployer)
     }
 }

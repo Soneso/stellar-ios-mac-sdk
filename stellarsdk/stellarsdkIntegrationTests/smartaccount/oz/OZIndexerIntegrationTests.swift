@@ -21,17 +21,15 @@ final class OZIndexerIntegrationTests: XCTestCase {
     // MARK: - Tests
 
     func testDefaultIndexerIsHealthy() async throws {
-        let client = try makeClient()
+        let client = try testnetIndexer()
         defer { client.close() }
-        try await requireTestnetIndexer()
         let healthy = await client.isHealthy()
         XCTAssertTrue(healthy, "the default testnet indexer must report healthy")
     }
 
     func testStatsReturnsLiveData() async throws {
-        let client = try makeClient()
+        let client = try testnetIndexer()
         defer { client.close() }
-        try await requireTestnetIndexer()
         let stats = try await client.getStats().stats
         XCTAssertGreaterThan(
             stats.totalEvents, 0,
@@ -44,12 +42,11 @@ final class OZIndexerIntegrationTests: XCTestCase {
     }
 
     func testLookupByUnknownCredentialIdReturnsWellFormedEmptyResult() async throws {
-        let client = try makeClient()
+        let client = try testnetIndexer()
         defer { client.close() }
-        try await requireTestnetIndexer()
         // The client takes a base64url credential ID and queries the API by its hex form,
         // which the response echoes.
-        let credentialBytes = randomBytes(count: 16)
+        let credentialBytes = randomBytes32()
         let response = try await client.lookupByCredentialId(
             credentialId: credentialBytes.base64URLEncodedString()
         )
@@ -65,9 +62,8 @@ final class OZIndexerIntegrationTests: XCTestCase {
     }
 
     func testLookupByUnknownAddressReturnsWellFormedEmptyResult() async throws {
-        let client = try makeClient()
+        let client = try testnetIndexer()
         defer { client.close() }
-        try await requireTestnetIndexer()
         let address = try KeyPair.generateRandomKeyPair().accountId
         let response = try await client.lookupByAddress(address: address)
         XCTAssertEqual(
@@ -79,9 +75,8 @@ final class OZIndexerIntegrationTests: XCTestCase {
     }
 
     func testGetContractUnknownContractThrowsTyped() async throws {
-        let client = try makeClient()
+        let client = try testnetIndexer()
         defer { client.close() }
-        try await requireTestnetIndexer()
         // A fresh keypair's raw 32-byte public key encodes to a contract strkey that is
         // valid by construction and cannot collide with an indexed contract.
         let contractId = try Data(KeyPair.generateRandomKeyPair().publicKey.bytes).encodeContractId()
@@ -100,21 +95,4 @@ final class OZIndexerIntegrationTests: XCTestCase {
             "the failure must be the service not-found, not a transport error, got: \(exception.message)"
         )
     }
-
-    // MARK: - Helpers
-
-    private func makeClient() throws -> OZIndexerClient {
-        let client = OZIndexerClient.forNetwork(networkPassphrase: Network.testnet.passphrase)
-        return try XCTUnwrap(client, "testnet must have a default indexer")
-    }
-
-    /// Cryptographically random bytes for lookup identifiers.
-    private func randomBytes(count: Int) -> Data {
-        var data = Data(count: count)
-        for i in 0..<count {
-            data[i] = UInt8.random(in: .min ... .max)
-        }
-        return data
-    }
-
 }

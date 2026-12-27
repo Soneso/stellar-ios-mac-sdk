@@ -9,110 +9,61 @@
 import XCTest
 import stellarsdk
 
+private let sdk = StellarSDK.testNet()
+
 final class SubmitTransactionAsyncTestCase: XCTestCase {
 
-    static let testOn = "testnet" // "futurenet"
-    let sdk = testOn == "testnet" ? StellarSDK.testNet() : StellarSDK.futureNet()
-    let network = testOn == "testnet" ? Network.testnet : Network.futurenet
-    
-    let accountKeyPair = try! KeyPair.generateRandomKeyPair()
-    
-    override func setUp() async throws {
-        try await super.setUp()
-        
-        let testAccountId = accountKeyPair.accountId
-        try await fundTestAccountAndAwaitVisibility(accountId: testAccountId, horizon: sdk, useFuturenet: network.passphrase != Network.testnet.passphrase)
-    }
-    
-    func testAll() async {
-        await pendingAndDuplicate();
-        await statusError()
-        await malformed()
-    }
-    
-    func pendingAndDuplicate() async {
-        let testAccountId = accountKeyPair.accountId
-        let accDetailsResEnum = await sdk.accounts.getAccountDetails(accountId: testAccountId)
-        switch accDetailsResEnum {
-        case .success(let accountResponse):
-            let bumpSequenceOperation = BumpSequenceOperation(bumpTo: accountResponse.sequenceNumber + 10, sourceAccountId: nil)
-            let transaction = try! Transaction(sourceAccount: accountResponse,
-                                              operations: [bumpSequenceOperation],
-                                              memo: Memo.text("Enjoy this transaction!"))
+    func testAsynchronousSubmission() async throws {
+        let keyPair = try KeyPair.generateRandomKeyPair()
+        try await fundTestAccountAndAwaitVisibility(accountId: keyPair.accountId, horizon: sdk)
+        let account = try await sdk.accounts.getAccountDetails(accountId: keyPair.accountId).get()
+        let operation = BumpSequenceOperation(bumpTo: 0, sourceAccountId: nil)
 
-            
-            try! transaction.sign(keyPair: self.accountKeyPair, network: self.network)
-            
-            let submitTxResponse = await sdk.transactions.submitAsyncTransaction(transaction: transaction)
-            switch submitTxResponse {
-            case .success(let submitAsyncResponse):
-                // Accept PENDING or DUPLICATE - transaction may already exist from previous test run
-                XCTAssertTrue(submitAsyncResponse.txStatus == "PENDING" || submitAsyncResponse.txStatus == "DUPLICATE",
-                              "Expected PENDING or DUPLICATE, got \(submitAsyncResponse.txStatus)")
+        let transaction = try Transaction(sourceAccount: account, operations: [operation], memo: Memo.none)
+        try transaction.sign(keyPair: keyPair, network: .testnet)
+        let hash = try transaction.getTransactionHash(network: .testnet)
+        let submitted = try await sdk.transactions.submitAsyncTransaction(transaction: transaction).get()
+        XCTAssertEqual(submitted.txStatus, "PENDING")
+        XCTAssertEqual(submitted.txHash, hash)
+        let details = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: hash).get()
+        }
+        XCTAssertTrue(details.successful)
 
-                // Only test duplicate submission if first was PENDING
-                if submitAsyncResponse.txStatus == "PENDING" {
-                    let response = await sdk.transactions.submitAsyncTransaction(transaction: transaction)
-                    switch response {
-                    case .success(let submitAsyncResponse2):
-                        // Accept PENDING or DUPLICATE - timing can vary
-                        XCTAssertTrue(submitAsyncResponse2.txStatus == "PENDING" || submitAsyncResponse2.txStatus == "DUPLICATE",
-                                      "Expected PENDING or DUPLICATE, got \(submitAsyncResponse2.txStatus)")
-                    case .destinationRequiresMemo(let destinationAccountId):
-                        print("submitDuplicate: Destination requires memo \(destinationAccountId)")
-                        XCTFail()
-                    case .failure(let error):
-                        StellarSDKLog.printHorizonRequestErrorMessage(tag:"submitSuccess", horizonRequestError:error)
-                        XCTFail()
-                    }
-                }
-            case .destinationRequiresMemo(let destinationAccountId):
-                print("submitPending: Destination requires memo \(destinationAccountId)")
-                XCTFail()
-            case .failure(let error):
-                StellarSDKLog.printHorizonRequestErrorMessage(tag:"submitSuccess", horizonRequestError:error)
-                XCTFail()
-            }
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"setUp()", horizonRequestError: error)
-            XCTFail("could not load account details")
+        let inner = try Transaction(sourceAccount: account, operations: [operation], memo: Memo.none)
+        try inner.sign(keyPair: keyPair, network: .testnet)
+        // A fee bump does not use the sequence number of the account that pays.
+        let feeBump = try FeeBumpTransaction(sourceAccount: MuxedAccount(keyPair: keyPair, sequenceNumber: 0), fee: 400, innerTransaction: inner)
+        try feeBump.sign(keyPair: keyPair, network: .testnet)
+        let feeBumpHash = try feeBump.getTransactionHash(network: .testnet)
+        let submittedFeeBump = try await sdk.transactions.submitFeeBumpAsyncTransaction(transaction: feeBump).get()
+        XCTAssertEqual(submittedFeeBump.txStatus, "PENDING")
+        XCTAssertEqual(submittedFeeBump.txHash, feeBumpHash)
+        let feeBumpDetails = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: feeBumpHash).get()
+        }
+        XCTAssertTrue(feeBumpDetails.successful)
+    }
+
+    func testRefusals() async throws {
+        let keyPair = try KeyPair.generateRandomKeyPair()
+        try await fundTestAccountAndAwaitVisibility(accountId: keyPair.accountId, horizon: sdk)
+
+        // The sequence number of an account starts with its creation ledger times 2^32.
+        let wrongSequence = Account(keyPair: keyPair, sequenceNumber: 1)
+        let transaction = try Transaction(sourceAccount: wrongSequence, operations: [BumpSequenceOperation(bumpTo: 0, sourceAccountId: nil)], memo: Memo.none)
+        try transaction.sign(keyPair: keyPair, network: .testnet)
+        let refused = try await sdk.transactions.submitAsyncTransaction(transaction: transaction).get()
+        XCTAssertEqual(refused.txStatus, "ERROR")
+        let resultData = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(refused.errorResultXdr)))
+        let result = try XDRDecoder.decode(TransactionResultXDR.self, data: resultData).result
+        guard case .badSeq = result else {
+            return XCTFail("the result is not a bad sequence number: \(result)")
+        }
+
+        let malformed = await sdk.transactions.postTransactionAsync(transactionEnvelope: "Hello my friend!")
+        guard case .failure(.badRequest) = malformed else {
+            return XCTFail("the envelope was not refused as a bad request: \(malformed)")
         }
     }
-    
-    func statusError() async {
-        let account = try! Account(accountId: accountKeyPair.accountId, sequenceNumber: 10000000)
-        let bumpSequenceOperation = BumpSequenceOperation(bumpTo: account.sequenceNumber + 10, sourceAccountId: nil)
-        let transaction = try! Transaction(sourceAccount: account,
-                                          operations: [bumpSequenceOperation],
-                                          memo: Memo.text("Enjoy this transaction!"))
-
-        
-        try! transaction.sign(keyPair: self.accountKeyPair, network: self.network)
-        let submitTxResponse = await sdk.transactions.submitAsyncTransaction(transaction: transaction)
-        switch submitTxResponse {
-        case .success(let submitAsyncResponse):
-            XCTAssertEqual("ERROR", submitAsyncResponse.txStatus)
-        case .destinationRequiresMemo(let destinationAccountId):
-            print("submitPending: Destination requires memo \(destinationAccountId)")
-            XCTFail()
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"failed", horizonRequestError:error)
-            XCTFail()
-        }
-    }
-    
-    func malformed() async {
-        
-        let submitTxResponse = await self.sdk.transactions.postTransactionAsync(transactionEnvelope: "Hello my friend!", skipMemoRequiredCheck: true)
-        switch submitTxResponse {
-        case .success(_):
-            XCTFail()
-        case .destinationRequiresMemo(let destinationAccountId):
-            print("checkTransactionEnvelopePost: Destination requires memo \(destinationAccountId)")
-            XCTFail()
-        case .failure(let error):
-            StellarSDKLog.printHorizonRequestErrorMessage(tag:"malformed", horizonRequestError:error)
-        }
-    }
-
 }

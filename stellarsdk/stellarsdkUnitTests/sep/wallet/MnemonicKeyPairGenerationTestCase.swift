@@ -97,6 +97,12 @@ class MnemonicKeyPairGenerationTestCase: XCTestCase {
         XCTAssertEqual(keyPair8.secretSeed, "SAIZA26BUP55TDCJ4U7I2MSQEAJDPDSZSBKBPWQTD5OQZQSJAGNN2IQB")
     }
 
+    func testEmptyPassphraseEqualsNoPassphrase() throws {
+        let mnemonic = "illness spike retreat truth genius clock brain pass fit cave bargain toe"
+        let keyPair = try WalletUtils.createKeyPair(mnemonic: mnemonic, passphrase: "", index: 0)
+        XCTAssertEqual(keyPair.accountId, "GDRXE2BQUC3AZNPVFSCEZ76NJ3WWL25FYFK6RGZGIEKWE4SOOHSUJUJ6")
+    }
+
     func testCreateKeyPairAcceptsLargestHardenedIndex() throws {
         let mnemonic = "illness spike retreat truth genius clock brain pass fit cave bargain toe"
         let keyPair = try WalletUtils.createKeyPair(mnemonic: mnemonic, passphrase: nil, index: 2147483647)

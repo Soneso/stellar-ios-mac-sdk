@@ -46,6 +46,6 @@ The tests run offline on temporary directories. They also check that the committ
 
 1. Set `commit` in `pin.json` to the new upstream commit and `sha256` to the sha256 of the spec file at that commit.
 2. Run the generator.
-3. Run `swift test --filter stellarsdkUnitTests`.
+3. Run `make unit-test`.
 
 `stellarsdk/stellarsdkUnitTests/soroban/SACSpecUnitTests.swift` asserts the pinned commit, the sha256, the size, and the names of the contract's functions and events. A new pin, or a changed function or event set, fails it until the same commit updates its expected values.

@@ -415,20 +415,9 @@ class OperationsServiceUnitTests: XCTestCase {
         }
     }
 
-    func testGetOperationsForLiquidityPoolLPrefix() async {
-        let lAddress = "L67260c4c1807b262ff851b0a3fe141194936bb0215b2f77447f1df11998eabb9"
-        let responseEnum = await sdk.operations.getOperations(forLiquidityPool: lAddress)
-        switch responseEnum {
-        case .success(let page):
-            XCTAssertNotNil(page.records)
-        case .failure(let error):
-            XCTFail("Failed with error: \(error)")
-        }
-    }
-
-    func testGetOperationsForLiquidityPoolWithParameters() async {
+    func testGetOperationsForLiquidityPoolWithParameters() async throws {
         let responseEnum = await sdk.operations.getOperations(
-            forLiquidityPool: testLiquidityPoolIdHex,
+            forLiquidityPool: try testLiquidityPoolIdHex.encodeLiquidityPoolIdHex(),
             from: "123456789",
             order: .descending,
             limit: 40,
@@ -442,6 +431,18 @@ class OperationsServiceUnitTests: XCTestCase {
         case .failure(let error):
             XCTFail("Failed with error: \(error)")
         }
+
+        let requestedUrls = operationsServiceResponseMock.requestedUrls
+        XCTAssertEqual(requestedUrls.count, 1, "requests: \(requestedUrls)")
+        let url = try XCTUnwrap(requestedUrls.first)
+        XCTAssertEqual(url.path, "/liquidity_pools/\(testLiquidityPoolIdHex)/operations")
+        XCTAssertEqual(Set(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []), [
+            URLQueryItem(name: "cursor", value: "123456789"),
+            URLQueryItem(name: "order", value: "desc"),
+            URLQueryItem(name: "limit", value: "40"),
+            URLQueryItem(name: "include_failed", value: "true"),
+            URLQueryItem(name: "join", value: "transactions")
+        ])
     }
 
     func testGetOperationsForInvalidLiquidityPool() async {
