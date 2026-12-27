@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `KYCNaturalPersonFieldsEnum.birthDate` sends the date only, such as `1990-05-15`, as SEP-9 defines it. It is the day of the value in UTC. In 3.19.0, the SDK sent the time too, such as `1990-05-15T00:00:00Z`.
 - `getNextPage()` loads further pages of claimable balances, liquidity pools and trade aggregations, and `getPreviousPage()` loads the previous page of claimable balances and liquidity pools. In 3.19.0, both methods failed for these lists with `.notImplemented`. Trade aggregations in ascending order need an `endTime`: without it, Horizon's link to the next page goes back to the first record of the market.
 - `getLiquidityPoolTrades` takes the address of a pool (`L...`) as well as its hex ID. In 3.19.0, Horizon refused the request with the address.
+- `StellarToml` reads files with emojis, empty lists, a comma after the last entry of a list, or Windows line endings in a list or text of several lines. In 3.19.0, one such place could be enough to refuse the whole file with `.invalidToml`. A SEP-10 login that starts from such a file failed too.
+- `StellarToml` reads an inline table inside another one, returns `.invalidToml` for a whole number outside the 64-bit range, and can read several files at the same time. In 3.19.0, each of these could end the app.
+- `StellarToml.from(domain:)`, `StellarToml.currencyFrom(url:)` and the services that load a `stellar.toml` always ask the server for it. In 3.19.0, the cache of the device could answer, for a month if the file was ten months old. The app went on with an old signing key or service address in that time.
 
 ## [3.19.0] - 2026-12-23
 

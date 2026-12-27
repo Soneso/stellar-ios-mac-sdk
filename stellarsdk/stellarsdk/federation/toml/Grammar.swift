@@ -29,6 +29,7 @@ class Grammar {
         grammar["tableArray"] = tableArrayEvaluators()
         grammar["value"] = valueEvaluators()
         grammar["array"] = arrayEvaluators()
+        grammar["arrayAfterEntry"] = arrayAfterEntryEvaluators()
         grammar["inlineTable"] = inlineTableEvaluators()
         grammar["root"] = rootEvaluators()
     }
@@ -45,7 +46,7 @@ class Grammar {
     private func stringEvaluators() -> [Evaluator] {
         return [
             Evaluator(regex: "\"", generator: { _ in nil }, pop: true),
-            Evaluator(regex: "([\\u0020-\\u0021\\u0023-\\u005B\\u005D-\\uFFFF]|\\\\\"|\\\\)+",
+            Evaluator(regex: "([\\u0020-\\u0021\\u0023-\\u005B\\u005D-\\U0010FFFF]|\\\\\"|\\\\)+",
                 generator: { (r: String) in .Identifier(try r.replaceEscapeSequences()) })
         ]
     }
@@ -53,18 +54,19 @@ class Grammar {
     private func literalStringEvaluators() -> [Evaluator] {
         return [
             Evaluator(regex: "'", generator: { _ in nil }, pop: true),
-            Evaluator(regex: "([\\u0020-\\u0026\\u0028-\\uFFFF])+",
+            Evaluator(regex: "([\\u0020-\\u0026\\u0028-\\U0010FFFF])+",
                 generator: { (r: String) in .Identifier(r) })
         ]
     }
 
     private func multiLineStringEvaluators() -> [Evaluator] {
-        let validUnicodeChars = "\\u0020-\\u0021\\u0023-\\uFFFF"
+        let validUnicodeChars = "\\u0020-\\u0021\\u0023-\\U0010FFFF"
         return [
             Evaluator(regex: "\"\"\"", generator: { _ in nil }, pop: true),
             // Note: Does not allow multi-line strings that end with double qoutes.
             // This is a common limitation of a variety of parsers I have tested
-            Evaluator(regex: "([\n" + validUnicodeChars + "]\"?\"?)*[\n" + validUnicodeChars + "]+",
+            // A carriage return is valid only before a line feed.
+            Evaluator(regex: "(?:[\n" + validUnicodeChars + "]\"?\"?|\r(?=\n))*[\n" + validUnicodeChars + "]+",
                 generator: {
                     (r: String) in
                         .Identifier(try r.trim().stripLineContinuation().replaceEscapeSequences())
@@ -73,10 +75,11 @@ class Grammar {
     }
 
     private func multiLineStringLiteralEvaluators() -> [Evaluator] {
-        let validUnicodeChars = "\n\\u0020-\\u0026\\u0028-\\uFFFF"
+        let validUnicodeChars = "\n\\u0020-\\u0026\\u0028-\\U0010FFFF"
         return [
             Evaluator(regex: "'''", generator: { _ in nil }, pop: true),
-            Evaluator(regex: "([" + validUnicodeChars + "]'?'?)*[" + validUnicodeChars + "]+",
+            // A carriage return is valid only before a line feed.
+            Evaluator(regex: "(?:[" + validUnicodeChars + "]'?'?|\r(?=\n))*[" + validUnicodeChars + "]+",
                 generator: { (r: String) in .Identifier(r.trim()) }, multiline: true)
         ]
     }
@@ -92,7 +95,6 @@ class Grammar {
             // hashes are prohibited directly within a table declaration
             Evaluator(regex: "#", generator: { _ in throw TomlError.SyntaxError(tableErrorStr) }),
             Evaluator(regex: "[A-Za-z0-9_-]+", generator: { (r: String) in .Identifier(r) }),
-            Evaluator(regex: "\\]\\]", generator: { _ in .TableArrayEnd }, pop: true),
             Evaluator(regex: "\\]", generator: { _ in .TableEnd }, pop: true),
         ]
     }
@@ -198,7 +200,12 @@ class Grammar {
         return [
             // Integer values
             Evaluator(regex: "[-\\+]?[0-9]+",
-                generator: { (r: String) in .IntegerNumber(Int(r)!) }, pop: true),
+                generator: { (r: String) in
+                    guard let number = Int(r) else {
+                        throw TomlError.SyntaxError("Integer outside of the 64-bit range: \(r)")
+                    }
+                    return .IntegerNumber(number)
+                }, pop: true),
         ]
     }
 
@@ -222,7 +229,7 @@ class Grammar {
             // Arrays
             Evaluator(regex: "\\[", generator: {
                 _ in .ArrayBegin
-            }, push: ["array", "array"], pop: true),
+            }, push: ["array"], pop: true),
         ]
     }
 
@@ -235,31 +242,46 @@ class Grammar {
         ]
     }
 
-    private func valueEvaluators() -> [Evaluator] {
-        let typeEvaluators = stringValueEvaluators() + dateValueEvaluators() +
+    private func typeEvaluators() -> [Evaluator] {
+        return arrayValueEvaluators() + inlineTableValueEvaluators() +
+            stringValueEvaluators() + dateValueEvaluators() +
             doubleValueEvaluators() + intValueEvaluators() + booleanValueEvaluators()
-
-        return whitespaceValueEvaluators() + arrayValueEvaluators() +
-            inlineTableValueEvaluators() + typeEvaluators
     }
 
-    private func arrayEvaluators() -> [Evaluator] {
+    private func valueEvaluators() -> [Evaluator] {
+        return whitespaceValueEvaluators() + typeEvaluators()
+    }
+
+    /// What may stand anywhere between the brackets of an array, and the closing bracket.
+    private func arrayCommonEvaluators() -> [Evaluator] {
         return [
             // Ignore white-space
-            Evaluator(regex: "[ \n\t]", generator: { _ in nil }),
+            Evaluator(regex: "([ \n\t]|\r\n)", generator: { _ in nil }),
 
             // Comments
             Evaluator(regex: "#", generator: { _ in nil }, push: ["comment"]),
 
-            // Arrays
-            Evaluator(regex: "\\[", generator: { _ in .ArrayBegin }, push: ["array"]),
             Evaluator(regex: "\\]", generator: { _ in .ArrayEnd }, pop: true),
-            Evaluator(regex: ",", generator: { _ in nil }, push: ["array"]),
-        ] + valueEvaluators()
+        ]
+    }
+
+    /// State after the opening bracket or a comma: an entry may follow.
+    private func arrayEvaluators() -> [Evaluator] {
+        return arrayCommonEvaluators() + typeEvaluators().map { entry in
+            Evaluator(regex: entry.regex, generator: entry.generator,
+                push: ["arrayAfterEntry"] + (entry.push ?? []), pop: true)
+        }
+    }
+
+    /// State after an entry: a comma has to come before the next one.
+    private func arrayAfterEntryEvaluators() -> [Evaluator] {
+        return arrayCommonEvaluators() + [
+            Evaluator(regex: ",", generator: { _ in nil }, push: ["array"], pop: true),
+        ]
     }
 
     private func stringKeyEvaluator() -> [Evaluator] {
-        let validUnicodeChars = "\\u0020-\\u0021\\u0023-\\u005B\\u005D-\\uFFFF"
+        let validUnicodeChars = "\\u0020-\\u0021\\u0023-\\u005B\\u005D-\\U0010FFFF"
         return [
             // bare key
             Evaluator(regex: "[a-zA-Z0-9_-]+[ \t]*=",
@@ -276,7 +298,7 @@ class Grammar {
                 },
                 push: ["value"]),
             // literal string key
-            Evaluator(regex: "'([\\u0020-\\u0026\\u0028-\\uFFFF])+'[ \t]*=",
+            Evaluator(regex: "'([\\u0020-\\u0026\\u0028-\\U0010FFFF])+'[ \t]*=",
                 generator: { (r: String) in .Key(trimStringIdentifier(r, "'")) },
                 push: ["value"]),
         ]

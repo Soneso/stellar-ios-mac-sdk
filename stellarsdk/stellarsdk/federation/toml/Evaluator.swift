@@ -48,7 +48,8 @@ class Evaluator {
 
         if let m = content.match(self.regex, options: options) {
             token = try self.generator(m)
-            index = content.index(content.startIndex, offsetBy: m.count)
+            // The match may end inside a character, for example between a quote and a combining mark.
+            index = content.utf16.index(content.startIndex, offsetBy: m.utf16.count)
             return (token, index)
         }
 

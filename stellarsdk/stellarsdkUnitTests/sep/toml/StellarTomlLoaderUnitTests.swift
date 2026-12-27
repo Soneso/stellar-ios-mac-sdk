@@ -116,6 +116,19 @@ final class StellarTomlLoaderUnitTests: XCTestCase {
         XCTAssertEqual(mock.counts.stops, 1)
     }
 
+    func testLoadsIgnoreTheLocalCache() async {
+        var policies: [URLRequest.CachePolicy] = []
+        for path in ["/.well-known/stellar.toml", "/usd.toml"] {
+            serve(Data(validToml.utf8), path: path).mockHandler = { _, request in
+                policies.append(request.cachePolicy)
+                return nil
+            }
+        }
+        _ = await StellarToml.from(domain: host)
+        _ = await StellarToml.currencyFrom(url: "https://\(host)/usd.toml")
+        XCTAssertEqual(policies, [.reloadIgnoringLocalCacheData, .reloadIgnoringLocalCacheData])
+    }
+
     func testCurrencyFromUrlChecksStatus() async {
         serve(Data("code=\"USD\"\n".utf8), status: 404, path: "/usd.toml")
         guard case .failure(.invalidToml) = await StellarToml.currencyFrom(url: "https://\(host)/usd.toml") else {

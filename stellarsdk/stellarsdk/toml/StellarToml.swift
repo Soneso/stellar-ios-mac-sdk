@@ -50,13 +50,16 @@ enum StellarTomlLoader {
     /// The load fails after `timeout` seconds, for an HTTP status outside 200 to 299, for a body
     /// larger than `DiscoveryLimits.stellarTomlMaxBytes`, and for a body that is not UTF-8.
     ///
+    /// The request ignores the local cache, because `URLCache` answers from its store for a tenth of the
+    /// file's age when the server sends `Last-Modified` without `Cache-Control`.
+    ///
     /// - Parameter url: The URL of the TOML document
     /// - Parameter timeout: Seconds the whole load may take
     /// - Returns: The document text
     /// - Throws: HorizonRequestError.requestFailed naming the URL and the failed check, or the
     ///   session's error when the transfer fails
     static func load(url: URL, timeout: TimeInterval = DiscoveryLimits.stellarTomlTimeout) async throws -> String {
-        let request = URLRequest(url: url)
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         // The first child to finish wins: the load, or the timer with nil.
         let loaded = try await withThrowingTaskGroup(of: (Data, URLResponse)?.self) { group in
             group.addTask {
@@ -197,9 +200,9 @@ public final class StellarToml: Sendable {
     /// Loads and parses stellar.toml file from a domain per SEP-0001.
     ///
     /// Fetches the stellar.toml file from `https://{domain}/.well-known/stellar.toml`
-    /// (or `http://` if secure is false) and parses its contents. The load returns `.invalidToml`
-    /// after 30 seconds, for an HTTP status outside 200 to 299, for a file larger than 100 KB (the
-    /// SEP-1 limit) and for a file that is not UTF-8.
+    /// (or `http://` if secure is false) and parses its contents. The load ignores the local
+    /// cache and returns `.invalidToml` after 30 seconds, for an HTTP status outside 200 to 299, for a
+    /// file larger than 100 KB (the SEP-1 limit) and for a file that is not UTF-8.
     ///
     /// - Parameter domain: The domain without scheme (e.g., "example.com")
     /// - Parameter secure: If true, uses HTTPS to fetch stellar.toml (default: true)
