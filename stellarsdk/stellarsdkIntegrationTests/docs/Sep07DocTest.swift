@@ -561,16 +561,16 @@ class Sep07DocTest: XCTestCase {
 
         let uriScheme = URIScheme()
 
-        // Message of exactly 300 chars is dropped (must be < 300)
-        let longMessage = String(repeating: "a", count: 300)
+        // Message of 301 characters is left out
+        let longMessage = String(repeating: "a", count: 301)
         let uriLong = uriScheme.getSignTransactionURI(
             transactionXDR: transaction,
             message: longMessage
         )
         XCTAssertFalse(uriLong.contains("msg="))
 
-        // Message of 299 chars is included
-        let shortMessage = String(repeating: "a", count: 299)
+        // Message of 300 characters is included
+        let shortMessage = String(repeating: "a", count: 300)
         let uriShort = uriScheme.getSignTransactionURI(
             transactionXDR: transaction,
             message: shortMessage
@@ -583,16 +583,16 @@ class Sep07DocTest: XCTestCase {
     func testPayUriMessageLengthLimit() {
         let uriScheme = URIScheme()
 
-        // Message of exactly 300 chars is dropped
-        let longMessage = String(repeating: "b", count: 300)
+        // Message of 301 characters is left out
+        let longMessage = String(repeating: "b", count: 301)
         let uriLong = uriScheme.getPayOperationURI(
             destination: accountId,
             message: longMessage
         )
         XCTAssertFalse(uriLong.contains("msg="))
 
-        // Message of 299 chars is included
-        let shortMessage = String(repeating: "b", count: 299)
+        // Message of 300 characters is included
+        let shortMessage = String(repeating: "b", count: 300)
         let uriShort = uriScheme.getPayOperationURI(
             destination: accountId,
             message: shortMessage

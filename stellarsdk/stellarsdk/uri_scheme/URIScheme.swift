@@ -75,14 +75,14 @@ public final class URIScheme: Sendable {
 
     /// Generates a SEP-0007 compliant URI to request transaction signing.
     ///
-    /// All parameter values are URL-encoded automatically.
+    /// The values are URL-encoded where they need it. Pass `signature` already URL-encoded.
     ///
     /// - Parameter transactionXDR: A TransactionXDR object representing a transaction on the Stellar network
     /// - Parameter replace: Optional value identifying fields to be replaced in the XDR using Txrep (SEP-0011) representation
     /// - Parameter callBack: Optional URL callback where the signed transactionXDR will be sent (must be prefixed with "url:")
     /// - Parameter publicKey: Optional public key that will be used to sign the transaction
     /// - Parameter chain: Optional SEP-0007 request that spawned or triggered the creation of this request
-    /// - Parameter message: Optional message to display to the user in their wallet (max 300 characters)
+    /// - Parameter message: Optional message to display to the user in their wallet. A message of more than 300 characters is left out of the URI.
     /// - Parameter networkPassphrase: Optional network passphrase, only needed for non-public networks
     /// - Parameter originDomain: Optional fully qualified domain name specifying the originating domain of the URI request
     /// - Parameter signature: Optional signature of the hash of the URI request (excluding the signature field itself)
@@ -123,7 +123,7 @@ public final class URIScheme: Sendable {
                 params.append("\(SignTransactionParams.chain)=\(urlEncodedChain)")
             }
             
-            if let message = message, message.count < MessageMaximumLength, let urlEncodedMessage = message.urlEncoded {
+            if let message = message, message.count <= MessageMaximumLength, let urlEncodedMessage = message.urlEncoded {
                 params.append("\(SignTransactionParams.msg)=\(urlEncodedMessage)")
             }
             
@@ -151,17 +151,20 @@ public final class URIScheme: Sendable {
     
     /// Generates a SEP-0007 compliant URI to request a payment to a specific address.
     ///
-    /// All parameter values are URL-encoded automatically. For MEMO_HASH or MEMO_RETURN memo types,
-    /// the memo is base64-encoded before URL encoding.
+    /// The values are URL-encoded where they need it. Pass `signature` already URL-encoded.
+    ///
+    /// For the memo types `MemoTypeAsString.HASH` and `MemoTypeAsString.RETURN`, pass the hash as the
+    /// base64 text of its 32 bytes, for example `hash.base64EncodedString()`. The URI carries this text
+    /// as given. Any other text is base64-encoded from its UTF-8 bytes.
     ///
     /// - Parameter destination: A valid account ID or payment address for the payment destination
     /// - Parameter amount: Optional amount that the destination will receive
     /// - Parameter assetCode: Optional asset code the destination will receive (defaults to XLM if not present)
     /// - Parameter assetIssuer: Optional account ID of the asset issuer (required for non-native assets)
     /// - Parameter memo: Optional memo to include in the payment
-    /// - Parameter memoType: Optional memo type: MEMO_TEXT, MEMO_ID, MEMO_HASH, or MEMO_RETURN (defaults to TEXT)
+    /// - Parameter memoType: Optional memo type: `MemoTypeAsString.TEXT`, `MemoTypeAsString.ID`, `MemoTypeAsString.HASH` or `MemoTypeAsString.RETURN`, or its SEP-0007 name `MEMO_TEXT`, `MEMO_ID`, `MEMO_HASH` or `MEMO_RETURN`. Text is the default, also for nil.
     /// - Parameter callBack: Optional URL callback where the signed transactionXDR will be sent (must be prefixed with "url:")
-    /// - Parameter message: Optional message to display to the user in their wallet (max 300 characters)
+    /// - Parameter message: Optional message to display to the user in their wallet. A message of more than 300 characters is left out of the URI.
     /// - Parameter networkPassphrase: Optional network passphrase, only needed for non-public networks
     /// - Parameter originDomain: Optional fully qualified domain name specifying the originating domain of the URI request
     /// - Parameter signature: Optional signature of the hash of the URI request (excluding the signature field itself)
@@ -198,7 +201,8 @@ public final class URIScheme: Sendable {
         }
         
         if let memo = memo {
-            switch memoType {
+            let resolvedMemoType = memoTypeConstant(for: memoType ?? MemoTypeAsString.TEXT)
+            switch resolvedMemoType {
             case MemoTypeAsString.TEXT:
                 if let urlEncodedMemo = memo.urlEncoded {
                     params.append("\(PayOperationParams.memo)=\(urlEncodedMemo)")
@@ -206,26 +210,20 @@ public final class URIScheme: Sendable {
             case MemoTypeAsString.ID:
                 params.append("\(PayOperationParams.memo)=\(memo)")
             case MemoTypeAsString.RETURN, MemoTypeAsString.HASH:
-                if let base64Memo = memo.base64Encoded(), let urlEncodedMemo = base64Memo.urlEncoded {
+                if let base64Memo = base64HashMemo(memo), let urlEncodedMemo = base64Memo.urlEncoded {
                     params.append("\(PayOperationParams.memo)=\(urlEncodedMemo)")
                 }
             default:
                 break
             }
-        }
-
-        if let _ = memo, let memoType = memoType {
-            // Convert memo type to SEP-0007 format: "MEMO_" + uppercase type
-            // Only add memo_type when memo is actually provided per SEP-0007
-            let sepMemoType = "MEMO_\(memoType.uppercased())"
-            params.append("\(PayOperationParams.memo_type)=\(sepMemoType)")
+            params.append("\(PayOperationParams.memo_type)=\(sepMemoType(for: resolvedMemoType))")
         }
         
         if let callBack = callBack, let urlEncodedCallBack = callBack.urlEncoded {
             params.append("\(PayOperationParams.callback)=\(urlEncodedCallBack)")
         }
         
-        if let message = message, message.count < MessageMaximumLength, let urlEncodedMessage = message.urlEncoded {
+        if let message = message, message.count <= MessageMaximumLength, let urlEncodedMessage = message.urlEncoded {
             params.append("\(PayOperationParams.msg)=\(urlEncodedMessage)")
         }
         
@@ -249,6 +247,25 @@ public final class URIScheme: Sendable {
         return uriScheme
     }
     
+    /// Returns the `MemoTypeAsString` constant for the SEP-0007 name of a memo type, for example `MemoTypeAsString.ID`
+    /// for `MEMO_ID`, and any other value unchanged.
+    private func memoTypeConstant(for memoType: String) -> String {
+        let constants = [MemoTypeAsString.TEXT, MemoTypeAsString.ID, MemoTypeAsString.HASH, MemoTypeAsString.RETURN]
+        return constants.first { sepMemoType(for: $0) == memoType } ?? memoType
+    }
+
+    /// Returns the SEP-0007 name of a memo type: `MEMO_` and the type in upper case.
+    private func sepMemoType(for memoType: String) -> String {
+        "MEMO_\(memoType.uppercased())"
+    }
+
+    /// Returns `memo` if it is the base64 text of a 32-byte hash, otherwise the base64 text of its UTF-8 bytes.
+    private func base64HashMemo(_ memo: String) -> String? {
+        if Data(base64Encoded: memo)?.count == StellarProtocolConstants.MEMO_HASH_SIZE {
+            return memo
+        }
+        return memo.base64Encoded()
+    }
     
     /// Signs and submits a transaction from a SEP-0007 `tx` URI.
     ///
