@@ -16,6 +16,7 @@ enum HorizonTestError: LocalizedError, CustomStringConvertible {
     case destinationRequiresMemo(accountId: String)
     case notIngested(lastAnswer: String)
     case stream(message: String)
+    case timeout(message: String)
 
     var description: String {
         switch self {
@@ -25,7 +26,7 @@ enum HorizonTestError: LocalizedError, CustomStringConvertible {
             return "The destination account \(accountId) requires a memo"
         case .notIngested(let lastAnswer):
             return "Horizon did not serve the written state in time, last answer: \(lastAnswer)"
-        case .stream(let message):
+        case .stream(let message), .timeout(let message):
             return message
         }
     }

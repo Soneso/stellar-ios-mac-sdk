@@ -93,6 +93,23 @@ private extension TradeFacts {
     }
 }
 
+/// What Horizon tells about the trades of one period, apart from their prices.
+private struct AggregationFacts: Equatable {
+    let timestamp: String
+    let tradeCount: String
+    let baseVolume: String
+    let counterVolume: String
+}
+
+private extension AggregationFacts {
+    init(_ aggregation: TradeAggregationResponse) {
+        self.init(timestamp: aggregation.timestamp,
+                  tradeCount: aggregation.tradeCount,
+                  baseVolume: aggregation.baseVolume,
+                  counterVolume: aggregation.counterVolume)
+    }
+}
+
 /// A path with its amounts, as the path search finds it or as a payment took it.
 private struct PathFacts: Hashable {
     let source: String
@@ -134,6 +151,11 @@ class TradingRemoteTestCase: XCTestCase {
         /// An offer of the seller for 100 IOM.
         func sellOffer(at price: Price) -> ManageSellOfferOperation {
             return ManageSellOfferOperation(sourceAccountId: seller.accountId, selling: iom, buying: native, amount: 100, price: price, offerId: 0)
+        }
+
+        /// An offer of the buyer that takes every offer of the seller up to a price of 1/2.
+        func buyOffer(amount: Decimal) -> ManageBuyOfferOperation {
+            return ManageBuyOfferOperation(sourceAccountId: buyer.accountId, selling: native, buying: iom, amount: amount, price: Price(numerator: 1, denominator: 2), offerId: 0)
         }
 
         /// What Horizon tells about an offer of the seller for 100 IOM.
@@ -299,7 +321,6 @@ class TradingRemoteTestCase: XCTestCase {
         let cheapOfferId = try XCTUnwrap(offers.first).id
         let expensiveOfferId = try XCTUnwrap(offers.last).id
 
-        let purchase = ManageBuyOfferOperation(sourceAccountId: buyerId, selling: market.native, buying: market.iom, amount: 150, price: Price(numerator: 1, denominator: 2), offerId: 0)
         let accountStream = sdk.trades.stream(for: .tradesForAccount(account: sellerId, cursor: "now"))
         let offerStream = sdk.offers.streamTrades(forOffer: cheapOfferId, cursor: "now")
         var streamedIds: [String] = []
@@ -308,7 +329,7 @@ class TradingRemoteTestCase: XCTestCase {
             try await accountTrades.waitForOpen()
             try await withStream(offerStream.onReceive, close: offerStream.closeStream) { offerTrades in
                 try await offerTrades.waitForOpen()
-                submitted = try await sdk.submit([purchase], source: market.sellerAccount, signers: [market.seller, market.buyer])
+                submitted = try await sdk.submit([market.buyOffer(amount: 150)], source: market.sellerAccount, signers: [market.seller, market.buyer])
                 streamedIds = [try await accountTrades.next().id, try await offerTrades.next().id]
             }
         }
@@ -372,6 +393,65 @@ class TradingRemoteTestCase: XCTestCase {
             XCTAssertEqual(price, "0.4000000")
             XCTAssertEqual("\(fraction.n)/\(fraction.d)", "2/5")
         }
+    }
+
+    /// The start of the minute a date falls in, in milliseconds since 1970.
+    private func minuteStart(of date: Date) -> Int64 {
+        let seconds = Int64(date.timeIntervalSince1970)
+        return (seconds - seconds % 60) * 1000
+    }
+
+    /// Waits until the newest ledger closed in a later minute than `date`. What is submitted then
+    /// closes in a later minute too.
+    private func awaitLedger(inLaterMinuteThan date: Date) async throws {
+        let deadline = Date().addingTimeInterval(90)
+        while true {
+            let newest = try await sdk.ledgers.getLedgers(order: .descending, limit: 1).get()
+            let closedAt = try XCTUnwrap(newest.records.first).closedAt
+            if minuteStart(of: closedAt) > minuteStart(of: date) {
+                return
+            }
+            guard Date() < deadline else {
+                throw HorizonTestError.timeout(message: "No ledger closed in a later minute than \(date) in time, the newest one closed at \(closedAt)")
+            }
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+    }
+
+    func testPagesOfTradeAggregations() async throws {
+        let market = try await makeMarket()
+        let firstPurchase = try await sdk.submit([
+            market.sellOffer(at: Price(numerator: 1, denominator: 4)),
+            market.sellOffer(at: Price(numerator: 2, denominator: 5)),
+            market.buyOffer(amount: 150)
+        ], source: market.sellerAccount, signers: [market.seller, market.buyer])
+        try await awaitLedger(inLaterMinuteThan: firstPurchase.createdAt)
+        let secondPurchase = try await sdk.submit([market.buyOffer(amount: 50)], source: market.sellerAccount, signers: [market.seller, market.buyer])
+        _ = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: secondPurchase.transactionHash).get()
+        }
+
+        let secondMinute = minuteStart(of: secondPurchase.createdAt)
+        let millisecondsPerMinute: Int64 = 60_000
+        // Without an end time, Horizon's link to the next page starts at the first record again.
+        let first = try await sdk.tradeAggregations.getTradeAggregations(endTime: secondMinute + 60 * millisecondsPerMinute,
+                                                                         resolution: millisecondsPerMinute,
+                                                                         baseAssetType: AssetTypeAsString.CREDIT_ALPHANUM4,
+                                                                         baseAssetCode: "IOM",
+                                                                         baseAssetIssuer: market.issuer.accountId,
+                                                                         counterAssetType: AssetTypeAsString.NATIVE,
+                                                                         order: .ascending,
+                                                                         limit: 1).get()
+        // 100 IOM at 1/4 and 50 IOM at 2/5, then the remaining 50 IOM at 2/5.
+        XCTAssertEqual(first.records.map { AggregationFacts($0) }, [
+            AggregationFacts(timestamp: String(minuteStart(of: firstPurchase.createdAt)), tradeCount: "2", baseVolume: "150.0000000", counterVolume: "45.0000000")
+        ])
+        let second = try await first.getNextPage().get()
+        XCTAssertEqual(second.records.map { AggregationFacts($0) }, [
+            AggregationFacts(timestamp: String(secondMinute), tradeCount: "1", baseVolume: "50.0000000", counterVolume: "20.0000000")
+        ])
+        let third = try await second.getNextPage().get()
+        XCTAssertTrue(third.records.isEmpty)
     }
 
     func testPathPayments() async throws {

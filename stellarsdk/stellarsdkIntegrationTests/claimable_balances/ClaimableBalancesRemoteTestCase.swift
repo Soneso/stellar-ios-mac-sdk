@@ -95,4 +95,30 @@ class ClaimableBalancesRemoteTestCase: XCTestCase {
             return XCTFail("the claimed balance still exists: \(claimedBalance)")
         }
     }
+
+    func testPagesOfClaimableBalances() async throws {
+        let creator = try KeyPair.generateRandomKeyPair()
+        try await fundTestAccountAndAwaitVisibility(accountId: creator.accountId, horizon: sdk)
+        let creatorAccount = try await sdk.accounts.getAccountDetails(accountId: creator.accountId).get()
+        let native = try XCTUnwrap(Asset(type: AssetType.ASSET_TYPE_NATIVE))
+        let claimantId = try KeyPair.generateRandomKeyPair().accountId
+        let operation = CreateClaimableBalanceOperation(asset: native, amount: 1, claimants: [Claimant(destination: claimantId)])
+        let creation = try await sdk.submit([operation, operation, operation], source: creatorAccount, signers: [creator])
+        _ = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: creation.transactionHash).get()
+        }
+
+        // Horizon orders the balances of one ledger by their ID.
+        let balanceIds = try (0..<3).map { index in
+            try XCTUnwrap(creation.getCreatedClaimableBalanceId(operationIndex: index)).horizonClaimableBalanceId()
+        }.sorted()
+        let first = try await sdk.claimableBalances.getClaimableBalances(claimantAccountId: claimantId, limit: 1).get()
+        XCTAssertEqual(first.records.map(\.balanceId), [balanceIds[0]])
+        let second = try await first.getNextPage().get()
+        XCTAssertEqual(second.records.map(\.balanceId), [balanceIds[1]])
+        let third = try await second.getNextPage().get()
+        XCTAssertEqual(third.records.map(\.balanceId), [balanceIds[2]])
+        let previous = try await third.getPreviousPage().get()
+        XCTAssertEqual(previous.records.map(\.balanceId), [balanceIds[1]])
+    }
 }

@@ -62,6 +62,17 @@ class AmmTestCase: XCTestCase {
         return EmptyPool(owner: owner, ownerAccount: ownerAccount, id: id, strKey: try id.encodeLiquidityPoolIdHex(), creation: creation)
     }
 
+    /// Deposits 1000 of both assets and waits until Horizon serves the reserves.
+    private func fill(_ pool: EmptyPool) async throws {
+        let price = Price(numerator: 1, denominator: 1)
+        let deposit = try await sdk.submit([
+            LiquidityPoolDepositOperation(sourceAccountId: pool.owner.accountId, liquidityPoolId: pool.strKey, maxAmountA: 1000, maxAmountB: 1000, minPrice: price, maxPrice: price)
+        ], source: pool.ownerAccount, signers: [pool.owner])
+        _ = try await readIngested(marker: (\.lastModifiedLedger, atLeast: deposit.ledger)) {
+            try await sdk.liquidityPools.getLiquidityPool(poolId: pool.id).get()
+        }
+    }
+
     /// Each reserve as its asset and its amount.
     private func text(_ reserves: [ReserveResponse]) throws -> [String] {
         return try reserves.map { "\(try XCTUnwrap($0.asset).toCanonicalForm()) \($0.amount)" }
@@ -183,15 +194,9 @@ class AmmTestCase: XCTestCase {
         let native = try XCTUnwrap(ChangeTrustAsset(type: AssetType.ASSET_TYPE_NATIVE))
         let cool = try XCTUnwrap(ChangeTrustAsset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "COOL", issuer: try KeyPair.generateRandomKeyPair()))
         let pool = try await makeEmptyPool(assetA: native, assetB: cool)
-        let ownerId = pool.owner.accountId
-        let price = Price(numerator: 1, denominator: 1)
-        let deposit = try await sdk.submit([
-            LiquidityPoolDepositOperation(sourceAccountId: ownerId, liquidityPoolId: pool.strKey, maxAmountA: 1000, maxAmountB: 1000, minPrice: price, maxPrice: price)
-        ], source: pool.ownerAccount, signers: [pool.owner])
-        _ = try await readIngested(marker: (\.lastModifiedLedger, atLeast: deposit.ledger)) {
-            try await sdk.liquidityPools.getLiquidityPool(poolId: pool.id).get()
-        }
+        try await fill(pool)
 
+        let ownerId = pool.owner.accountId
         let payment = try PathPaymentStrictSendOperation(sourceAccountId: ownerId, sendAsset: native, sendMax: 10, destinationAccountId: ownerId, destAsset: cool, destAmount: 9, path: [])
         let stream = sdk.liquidityPools.streamTrades(forPoolId: pool.strKey)
         var streamed: [TradeResponse] = []
@@ -255,5 +260,61 @@ class AmmTestCase: XCTestCase {
         XCTAssertEqual(tradeEffect.liquidityPool.poolId, pool.id)
         XCTAssertEqual(try text([tradeEffect.sold]), ["\(cool.toCanonicalForm()) \(paidByPool)"])
         XCTAssertEqual(try text([tradeEffect.bought]), ["native \(paidByOwner)"])
+    }
+
+    func testPagesOfPools() async throws {
+        let (owner, issuer) = try await sdk.twoFundedKeyPairs()
+        let native = try XCTUnwrap(ChangeTrustAsset(type: AssetType.ASSET_TYPE_NATIVE))
+        let cool = try XCTUnwrap(ChangeTrustAsset(canonicalForm: "COOL:" + issuer.accountId))
+        let soneso = try XCTUnwrap(ChangeTrustAsset(canonicalForm: "SONESO:" + issuer.accountId))
+        let poolShares = try [(native, cool), (native, soneso), (cool, soneso)].map { assetA, assetB in
+            try XCTUnwrap(ChangeTrustAsset(assetA: assetA, assetB: assetB))
+        }
+        let ownerAccount = try await sdk.accounts.getAccountDetails(accountId: owner.accountId).get()
+        let creation = try await sdk.submit(([cool, soneso] + poolShares).map {
+            ChangeTrustOperation(sourceAccountId: owner.accountId, asset: $0)
+        }, source: ownerAccount, signers: [owner])
+        _ = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: creation.transactionHash).get()
+        }
+
+        // Horizon orders pools by their ID.
+        let poolIds = poolShares.map { String($0.toCanonicalForm().dropLast(":lp".count)) }.sorted()
+        let first = try await sdk.liquidityPools.getLiquidityPools(account: owner.accountId, limit: 1).get()
+        XCTAssertEqual(first.records.map(\.poolId), [poolIds[0]])
+        let second = try await first.getNextPage().get()
+        XCTAssertEqual(second.records.map(\.poolId), [poolIds[1]])
+        let third = try await second.getNextPage().get()
+        XCTAssertEqual(third.records.map(\.poolId), [poolIds[2]])
+        let previous = try await third.getPreviousPage().get()
+        XCTAssertEqual(previous.records.map(\.poolId), [poolIds[1]])
+    }
+
+    func testPagesOfPoolTrades() async throws {
+        let native = try XCTUnwrap(ChangeTrustAsset(type: AssetType.ASSET_TYPE_NATIVE))
+        let cool = try XCTUnwrap(ChangeTrustAsset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "COOL", issuer: try KeyPair.generateRandomKeyPair()))
+        let pool = try await makeEmptyPool(assetA: native, assetB: cool)
+        try await fill(pool)
+
+        let ownerId = pool.owner.accountId
+        let payment = try PathPaymentStrictSendOperation(sourceAccountId: ownerId, sendAsset: native, sendMax: 10, destinationAccountId: ownerId, destAsset: cool, destAmount: 9, path: [])
+        let transaction = try await sdk.submit([payment, payment, payment], source: pool.ownerAccount, signers: [pool.owner])
+        _ = try await readIngested {
+            try await sdk.transactions.getTransactionDetails(transactionHash: transaction.transactionHash).get()
+        }
+
+        // The operations of a transaction have consecutive IDs, and each payment makes one trade.
+        let firstOperationId = try XCTUnwrap(Int64(try transaction.firstOperationId()))
+        let tradeIds = (firstOperationId..<firstOperationId + 3).map { "\($0)-0" }
+        let first = try await sdk.liquidityPools.getLiquidityPoolTrades(poolId: pool.strKey, limit: 1).get()
+        XCTAssertEqual(first.records.map(\.id), [tradeIds[0]])
+        let second = try await first.getNextPage().get()
+        XCTAssertEqual(second.records.map(\.id), [tradeIds[1]])
+        let third = try await second.getNextPage().get()
+        XCTAssertEqual(third.records.map(\.id), [tradeIds[2]])
+        let previous = try await third.getPreviousPage().get()
+        XCTAssertEqual(previous.records.map(\.id), [tradeIds[1]])
+        let firstByHexId = try await sdk.liquidityPools.getLiquidityPoolTrades(poolId: pool.id, limit: 1).get()
+        XCTAssertEqual(firstByHexId.records.map(\.id), [tradeIds[0]])
     }
 }

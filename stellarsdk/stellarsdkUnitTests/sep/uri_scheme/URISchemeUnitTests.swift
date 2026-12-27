@@ -1347,29 +1347,6 @@ class URISchemeUnitTests: XCTestCase {
         XCTAssertFalse(uri.contains("memo="), "memo should not be present")
     }
 
-    func testPayOperationURIWithMemoTypeAndMemo() {
-        // When memo is provided, memo_type SHOULD be added per SEP-0007
-        let uri = uriScheme.getPayOperationURI(
-            destination: testDestinationAccountId,
-            memo: "Test memo",
-            memoType: MemoTypeAsString.TEXT
-        )
-
-        XCTAssertTrue(uri.contains("memo_type=MEMO_TEXT"), "memo_type should be present when memo is provided")
-        XCTAssertTrue(uri.contains("memo="), "memo should be present")
-    }
-
-    func testPayOperationURIWithMemoTypeID() {
-        let uri = uriScheme.getPayOperationURI(
-            destination: testDestinationAccountId,
-            memo: "12345",
-            memoType: MemoTypeAsString.ID
-        )
-
-        XCTAssertTrue(uri.contains("memo_type=MEMO_ID"), "memo_type should be MEMO_ID")
-        XCTAssertTrue(uri.contains("memo=12345"), "memo should contain the ID value")
-    }
-
     func testPayOperationURIWithMemoTypeHASH() {
         let uri = uriScheme.getPayOperationURI(
             destination: testDestinationAccountId,

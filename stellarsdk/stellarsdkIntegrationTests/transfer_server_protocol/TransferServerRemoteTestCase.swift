@@ -30,7 +30,7 @@ final class TransferServerRemoteTestCase: XCTestCase {
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(asset.maxAmount), amount)
 
         var depositRequest = DepositRequest(assetCode: assetCode, account: accountId, jwt: token)
-        depositRequest.type = try XCTUnwrap(asset.fields?["type"]?.choices?.first)
+        depositRequest.fundingMethod = try XCTUnwrap(asset.fundingMethods?.first)
         depositRequest.amount = String(amount)
         let deposit = try await transferService.deposit(request: depositRequest).get()
         let transactionId = try XCTUnwrap(deposit.id)
