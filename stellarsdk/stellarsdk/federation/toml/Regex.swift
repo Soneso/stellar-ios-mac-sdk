@@ -16,21 +16,27 @@
 
 import Foundation
 
-nonisolated(unsafe) var expressions = [String: NSRegularExpression]()
+private let expressionsLock = NSLock()
+nonisolated(unsafe) private var expressions = [String: NSRegularExpression]()
+
+/// Thread-safe access to the compiled expressions, which all documents share.
+private func cachedExpression(_ regex: String, options: NSRegularExpression.Options) -> NSRegularExpression {
+    expressionsLock.lock()
+    defer { expressionsLock.unlock() }
+
+    if let expression = expressions[regex] {
+        return expression
+    }
+
+    let expression = try! NSRegularExpression(pattern: "^\(regex)", options: options)
+    expressions[regex] = expression
+    return expression
+}
 
 extension String {
     func match(_ regex: String, options: NSRegularExpression.Options = []) -> String? {
-        let expression: NSRegularExpression
-        
-        if let cachedRegexp = expressions[regex] {
-            expression = cachedRegexp
-        } else {
-            expression = try! NSRegularExpression(pattern: "^\(regex)", options: options)
-            expressions[regex] = expression
-        }
-        
-        let range = expression.rangeOfFirstMatch(in: self, options: [],
-            range: NSMakeRange(0, self.count))
+        let range = cachedExpression(regex, options: options).rangeOfFirstMatch(in: self, options: [],
+            range: NSMakeRange(0, self.utf16.count))
         if range.location != NSNotFound {
             return NSString(string: self).substring(with: range)
         }

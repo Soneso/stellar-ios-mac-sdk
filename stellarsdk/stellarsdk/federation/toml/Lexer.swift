@@ -16,6 +16,60 @@
 
 import Foundation
 
+/// The most lists and inline tables that may be open at once, and the most parts of a table header.
+///
+/// The parser calls itself once per level, and the stack of a thread that runs a `Task` has only
+/// 512 KB.
+private let maxNestingDepth = 64
+
+/// Follows the tokens of a document and refuses it when it nests deeper than `maxNestingDepth`, or
+/// when a table header has an empty part.
+///
+/// The parser takes one name and one separator off a header per level, so an empty part would let a
+/// header go deeper than the number of its names.
+private struct StructureCheck {
+    private var openValues = 0
+    /// The parts of the table header that is being read, nil outside of a header.
+    private var headerParts: Int?
+    private var headerNeedsName = false
+
+    mutating func check(_ token: Token) throws {
+        switch token {
+            case .ArrayBegin, .InlineTableBegin:
+                openValues += 1
+                if openValues > maxNestingDepth {
+                    throw TomlError.SyntaxError("More than \(maxNestingDepth) nested arrays and inline tables")
+                }
+            case .ArrayEnd, .InlineTableEnd:
+                openValues -= 1
+            case .TableBegin, .TableArrayBegin:
+                headerParts = 0
+                headerNeedsName = true
+            case .TableSep:
+                try checkPartHasName()
+                headerNeedsName = true
+            case .TableEnd, .TableArrayEnd:
+                try checkPartHasName()
+                headerParts = nil
+            case .Identifier:
+                guard let parts = headerParts else { return }
+                if parts == maxNestingDepth {
+                    throw TomlError.SyntaxError("More than \(maxNestingDepth) parts in a table name")
+                }
+                headerParts = parts + 1
+                headerNeedsName = false
+            default:
+                break
+        }
+    }
+
+    private func checkPartHasName() throws {
+        if headerNeedsName {
+            throw TomlError.SyntaxError("A table name must not have an empty part")
+        }
+    }
+}
+
 /**
     Convert an input string of TOML to a stream of tokens
 */
@@ -32,6 +86,7 @@ class Lexer {
         var tokens = [Token]()
         var content = input
         var stack = [String]()
+        var structureCheck = StructureCheck()
 
         stack.append("root")
 
@@ -42,6 +97,7 @@ class Lexer {
             for evaluator in grammar[stack.last!]! {
                 if let e = try evaluator.evaluate(content) {
                     if let t = e.token {
+                        try structureCheck.check(t)
                         tokens.append(t)
                     }
 
