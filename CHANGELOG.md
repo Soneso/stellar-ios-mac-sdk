@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `PutCustomerInfoRequest.organizationFinancialAccountFields`, and `kycOrganizationFinancialAccountFields` of `Sep24DepositRequest` and `Sep24WithdrawRequest`, send the bank account of an organization under the names of SEP-9, such as `organization.bank_name`.
 - The page of trades from `getLiquidityPoolTrades` has `getNextPage()`, `getPreviousPage()`, `hasNextPage()` and `hasPreviousPage()`, like the other lists of Horizon.
+- `Sep24Transaction` has `feeDetails` with the total fee, its asset and the single fees, for anchors that send `fee_details`. SEP-24 deprecates `amount_fee` in favor of this field. `amountFee` and `amountFeeAsset` stay as they are.
 
 ### Changed
 - Breaking: `AnchorTransactionStatus` (SEP-6) has the new case `onHold` for a transaction that the anchor holds for additional checks. A `switch` over the status without `default` must handle it. In 3.19.0, `getTransaction` and `getTransactions` failed with `.parsingResponseFailed` when the anchor sent this status.
