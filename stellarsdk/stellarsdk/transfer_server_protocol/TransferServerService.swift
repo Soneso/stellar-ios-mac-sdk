@@ -86,11 +86,12 @@ public enum AnchorFeeResponseEnum: Sendable {
 /// let info = await service.info()
 ///
 /// // Deposit flow
-/// let depositRequest = DepositRequest(
+/// var depositRequest = DepositRequest(
 ///     assetCode: "USDC",
 ///     account: accountId,
 ///     jwt: jwtToken
 /// )
+/// depositRequest.fundingMethod = "SEPA" // one of the asset's fundingMethods in info
 /// let depositResult = await service.deposit(request: depositRequest)
 ///
 /// // Withdraw flow
@@ -194,6 +195,9 @@ public final class TransferServerService: @unchecked Sendable {
         if let type = request.type {
             requestPath += "&type=\(type.urlQueryValueEncoded)"
         }
+        if let fundingMethod = request.fundingMethod {
+            requestPath += "&funding_method=\(fundingMethod.urlQueryValueEncoded)"
+        }
         if let walletName = request.walletName {
             requestPath += "&wallet_name=\(walletName.urlQueryValueEncoded)"
         }
@@ -263,6 +267,9 @@ public final class TransferServerService: @unchecked Sendable {
         if let type = request.type {
             requestPath += "&type=\(type.urlQueryValueEncoded)"
         }
+        if let fundingMethod = request.fundingMethod {
+            requestPath += "&funding_method=\(fundingMethod.urlQueryValueEncoded)"
+        }
         if let walletName = request.walletName {
             requestPath += "&wallet_name=\(walletName.urlQueryValueEncoded)"
         }
@@ -314,6 +321,9 @@ public final class TransferServerService: @unchecked Sendable {
     /// - Returns: WithdrawResponseEnum with instructions for receiving off-chain assets, or an error
     public func withdraw(request: WithdrawRequest) async -> WithdrawResponseEnum {
         var requestPath = "/withdraw?type=\(request.type.urlQueryValueEncoded)&asset_code=\(request.assetCode.urlQueryValueEncoded)"
+        if let fundingMethod = request.fundingMethod {
+            requestPath += "&funding_method=\(fundingMethod.urlQueryValueEncoded)"
+        }
         if let dest = request.dest {
             requestPath += "&dest=\(dest.urlQueryValueEncoded)"
         }
@@ -386,6 +396,9 @@ public final class TransferServerService: @unchecked Sendable {
     /// - Returns: WithdrawResponseEnum with conversion details and instructions, or an error
     public func withdrawExchange(request: WithdrawExchangeRequest) async -> WithdrawResponseEnum {
         var requestPath = "/withdraw-exchange?type=\(request.type.urlQueryValueEncoded)&source_asset=\(request.sourceAsset.urlQueryValueEncoded)&destination_asset=\(request.destinationAsset.urlQueryValueEncoded)&amount=\(request.amount.urlQueryValueEncoded)"
+        if let fundingMethod = request.fundingMethod {
+            requestPath += "&funding_method=\(fundingMethod.urlQueryValueEncoded)"
+        }
         if let quoteId = request.quoteId {
             requestPath += "&quote_id=\(quoteId.urlQueryValueEncoded)"
         }

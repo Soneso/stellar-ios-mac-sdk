@@ -654,6 +654,69 @@ final class TransferServerProtocolUnitTests: XCTestCase {
         XCTAssertFalse(response.transaction!.authenticationRequired!)
     }
 
+    func testAnchorInfoResponseDecodingWithFundingMethods() throws {
+        let json = """
+        {
+            "deposit": {"USD": {"enabled": true, "funding_methods": ["SEPA", "SWIFT"]}},
+            "deposit-exchange": {"USD": {"enabled": true, "funding_methods": ["WIRE"]}},
+            "withdraw": {"USD": {"enabled": true, "funding_methods": ["bank_account", "cash"]}},
+            "withdraw-exchange": {"USD": {"enabled": true, "funding_methods": []}}
+        }
+        """
+
+        let response = try JSONDecoder().decode(AnchorInfoResponse.self, from: Data(json.utf8))
+
+        XCTAssertEqual(response.deposit?["USD"]?.fundingMethods, ["SEPA", "SWIFT"])
+        XCTAssertEqual(response.depositExchange?["USD"]?.fundingMethods, ["WIRE"])
+        XCTAssertEqual(response.withdraw?["USD"]?.fundingMethods, ["bank_account", "cash"])
+        XCTAssertEqual(response.withdrawExchange?["USD"]?.fundingMethods, [])
+    }
+
+    func testAnchorInfoResponseDecodingWithMalformedFundingMethods() throws {
+        let json = """
+        {
+            "deposit": {
+                "USD": {"enabled": true, "funding_methods": "SEPA"},
+                "EUR": {"enabled": true, "funding_methods": ["SEPA"]}
+            },
+            "deposit-exchange": {
+                "USD": {"enabled": true, "funding_methods": ["SEPA", 1]},
+                "EUR": {"enabled": true, "funding_methods": ["SWIFT"]}
+            },
+            "withdraw": {
+                "USD": {"enabled": true, "funding_methods": {"cash": {}}},
+                "EUR": {"enabled": true, "funding_methods": ["cash"]}
+            },
+            "withdraw-exchange": {
+                "USD": {"enabled": true, "funding_methods": [null]},
+                "EUR": {"enabled": true, "funding_methods": ["bank_account"]}
+            }
+        }
+        """
+
+        let response = try JSONDecoder().decode(AnchorInfoResponse.self, from: Data(json.utf8))
+
+        let depositUsd = try XCTUnwrap(response.deposit?["USD"])
+        XCTAssertTrue(depositUsd.enabled)
+        XCTAssertNil(depositUsd.fundingMethods)
+        XCTAssertEqual(response.deposit?["EUR"]?.fundingMethods, ["SEPA"])
+
+        let depositExchangeUsd = try XCTUnwrap(response.depositExchange?["USD"])
+        XCTAssertTrue(depositExchangeUsd.enabled)
+        XCTAssertNil(depositExchangeUsd.fundingMethods)
+        XCTAssertEqual(response.depositExchange?["EUR"]?.fundingMethods, ["SWIFT"])
+
+        let withdrawUsd = try XCTUnwrap(response.withdraw?["USD"])
+        XCTAssertTrue(withdrawUsd.enabled)
+        XCTAssertNil(withdrawUsd.fundingMethods)
+        XCTAssertEqual(response.withdraw?["EUR"]?.fundingMethods, ["cash"])
+
+        let withdrawExchangeUsd = try XCTUnwrap(response.withdrawExchange?["USD"])
+        XCTAssertTrue(withdrawExchangeUsd.enabled)
+        XCTAssertNil(withdrawExchangeUsd.fundingMethods)
+        XCTAssertEqual(response.withdrawExchange?["EUR"]?.fundingMethods, ["bank_account"])
+    }
+
     // MARK: - AnchorFeeInfo Tests
 
     func testAnchorFeeInfoDecodingWithDescription() throws {

@@ -33,7 +33,14 @@ public struct WithdrawExchangeRequest: Sendable {
     /// Type of withdrawal.
     /// Can be: crypto, bank_account, cash, mobile, bill_payment or other custom values.
     /// This field may be necessary for the anchor to determine what KYC information is necessary to collect.
+    /// SEP-6 deprecates this field in favor of `funding_method`. Every request still sends it, because
+    /// an older anchor may read only `type`.
     public var type:String
+
+    /// Method of transferring or settling the asset for the withdrawal, for example bank_account or cash.
+    /// SEP-6 requires it, because the anchor derives from it which KYC information to collect.
+    /// Must be one of the `fundingMethods` of the asset in the /info response.
+    public var fundingMethod:String?
 
     /// JWT previously received from the anchor via the SEP-10 authentication flow.
     public var jwt:String?
@@ -41,8 +48,9 @@ public struct WithdrawExchangeRequest: Sendable {
     /// The id returned from a SEP-38 POST /quote response.
     /// If this parameter is provided and the Stellar transaction used to send the asset to the anchor
     /// has a created_at timestamp earlier than the quote's expires_at attribute, the anchor should
-    /// respect the conversion rate agreed in that quote. If the values of destination_asset, source_asset
-    /// and amount conflict with the ones used to create the SEP-38 quote, this request should be rejected with a 400.
+    /// respect the conversion rate agreed in that quote. If the values of destination_asset, source_asset,
+    /// amount and funding_method conflict with the ones used to create the SEP-38 quote, this request should be
+    /// rejected with a 400.
     public var quoteId:String?
     
     /// The account that the user wants to withdraw their funds to.

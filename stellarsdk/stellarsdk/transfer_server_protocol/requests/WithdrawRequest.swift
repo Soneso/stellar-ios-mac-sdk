@@ -20,7 +20,14 @@ public struct WithdrawRequest: Sendable {
     /// Type of withdrawal.
     /// Can be: crypto, bank_account, cash, mobile, bill_payment or other custom values.
     /// This field may be necessary for the anchor to determine what KYC information is necessary to collect.
+    /// SEP-6 deprecates this field in favor of `funding_method`. Every request still sends it, because
+    /// an older anchor may read only `type`.
     public var type:String
+
+    /// Method of transferring or settling the asset for the withdrawal, for example bank_account or cash.
+    /// SEP-6 requires it, because the anchor derives from it which KYC information to collect.
+    /// Must be one of the `fundingMethods` of the asset in the /info response.
+    public var fundingMethod:String?
 
     /// Code of the on-chain asset the user wants to withdraw.
     /// The value passed must match one of the codes listed in the /info response's withdraw object.
