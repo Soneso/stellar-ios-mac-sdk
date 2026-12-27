@@ -301,7 +301,7 @@ let server = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
 
 // Build a ledger key for a contract data entry
 let contractId = "CB3FU6M3TOAGRBLN5WDLXL6A7VR5SSRGULMXQQOABNMPS25YRJ4CN5VV"
-let key = SCValXDR.symbol("counter")
+let key = SCValXDR.symbol("counter") // a key your contract stores
 let ledgerKey = LedgerKeyXDR.contractData(
     LedgerKeyContractDataXDR(
         contract: try SCAddressXDR(contractId: contractId),
@@ -425,20 +425,8 @@ if let simError = simulation.error {
     throw StellarSDKError.invalidArgument(message: "Transaction simulation failed: \(simError)")
 }
 
-// 5. Check if state restoration is needed
-if let restorePreamble = simulation.restorePreamble {
-    let restoreOp = RestoreFootprintOperation()
-    let restoreTx = try Transaction(
-        sourceAccount: account,
-        operations: [restoreOp],
-        memo: Memo.none
-    )
-    restoreTx.setSorobanTransactionData(data: restorePreamble.transactionData)
-    restoreTx.addResourceFee(resourceFee: restorePreamble.minResourceFee)
-    try restoreTx.sign(keyPair: sourceKeyPair, network: network)
-    let restoreResult = await server.sendTransaction(transaction: restoreTx)
-    // Poll for restore completion before continuing...
-}
+// 5. simulation.restorePreamble is set when the call needs archived entries. A SorobanClient
+//    with the source account's secret key restores them before the call: MethodOptions(restore: true)
 
 // 6. Apply simulation data to the transaction
 transaction.setSorobanTransactionData(data: simulation.transactionData!)
@@ -480,7 +468,7 @@ All RPC methods return `SorobanRpcRequestError` on failure:
 
 ```swift
 public enum SorobanRpcRequestError: Error, Sendable {
-    case requestFailed(message: String)          // network/connection error
+    case requestFailed(message: String)          // request failed, such as no connection or an HTTP error status
     case errorResponse(error: SorobanRpcError)   // JSON-RPC error from server
     case parsingResponseFailed(message: String, responseData: Data)  // response decode error
 }
@@ -506,7 +494,7 @@ case .success(let health):
 case .failure(let error):
     switch error {
     case .requestFailed(let message):
-        print("Network error: \(message)")
+        print("Request failed: \(message)")
     case .errorResponse(let rpcError):
         print("RPC error \(rpcError.code): \(rpcError.message ?? "")")
     case .parsingResponseFailed(let message, _):

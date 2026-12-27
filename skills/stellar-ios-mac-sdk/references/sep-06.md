@@ -106,24 +106,14 @@ case .success(let info):
             print("  fee percent: \(asset.feePercent.map { "\($0)" } ?? "none")")
             print("  min: \(asset.minAmount.map { "\($0)" } ?? "none")")
             print("  max: \(asset.maxAmount.map { "\($0)" } ?? "none")")
+            print("  methods: \(asset.fundingMethods?.joined(separator: ", ") ?? "none")")
         }
     }
     if let withdrawAssets = info.withdraw {
         for (code, asset) in withdrawAssets {
             // asset is WithdrawAsset
             print("\(code) withdraw enabled: \(asset.enabled)")
-            if let types = asset.types {
-                for (typeName, withdrawType) in types {
-                    // withdrawType is WithdrawType
-                    print("  type: \(typeName)")
-                    if let fields = withdrawType.fields {
-                        for (fieldName, field) in fields {
-                            // field is AnchorField
-                            print("    \(fieldName): \(field.description ?? "")")
-                        }
-                    }
-                }
-            }
+            print("  methods: \(asset.fundingMethods?.joined(separator: ", ") ?? "none")")
         }
     }
     if let features = info.features {
@@ -167,19 +157,21 @@ Result enum: `AnchorInfoResponseEnum`
 | `feePercent` | `Double?` | Percentage fee in percentage points |
 | `minAmount` | `Double?` | Minimum deposit amount |
 | `maxAmount` | `Double?` | Maximum deposit amount |
+| `fundingMethods` | `[String]?` | Deposit methods; a request names one of them in `fundingMethod` |
 | `fields` | `[String: AnchorField]?` | Deprecated: required field descriptors |
 
-**DepositExchangeAsset** fields: `enabled`, `authenticationRequired`, `fields` (same as DepositAsset but no fee/limit fields).
+**DepositExchangeAsset** fields: `enabled`, `authenticationRequired`, `fundingMethods`, `fields` (same as DepositAsset but no fee/limit fields).
 
 **WithdrawAsset** fields: `enabled`, `authenticationRequired`, `feeFixed`, `feePercent`, `minAmount`, `maxAmount`, plus:
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `types` | `[String: WithdrawType]?` | Withdrawal methods keyed by type name |
+| `fundingMethods` | `[String]?` | Withdrawal methods; a request names one of them in `fundingMethod` |
+| `types` | `[String: WithdrawType]?` | Deprecated: withdrawal methods keyed by type name |
 
 **WithdrawType** has a single property: `fields: [String: AnchorField]?`
 
-**WithdrawExchangeAsset** fields: `enabled`, `authenticationRequired`, `types`.
+**WithdrawExchangeAsset** fields: `enabled`, `authenticationRequired`, `fundingMethods`, `types` (deprecated).
 
 **AnchorField** (individual field descriptor):
 
@@ -201,11 +193,11 @@ Result enum: `AnchorInfoResponseEnum`
 
 ## Deposit Flow
 
-A deposit is where the user sends an external asset (cash, BTC, bank transfer) to the anchor, and the anchor sends equivalent Stellar tokens to the user's account. Call `info()` first to check the asset's `minAmount`/`maxAmount` and whether `type` is required by the anchor.
+A deposit is where the user sends an external asset (cash, BTC, bank transfer) to the anchor, and the anchor sends equivalent Stellar tokens to the user's account. Call `info()` first to check the asset's `minAmount`/`maxAmount` and its `fundingMethods`.
 
 ### DepositRequest init
 
-Required parameters: `assetCode`, `account`. All others are optional.
+Required parameters: `assetCode`, `account`. SEP-6 also requires `fundingMethod`. All others are optional.
 
 ```swift
 // Minimal required init
@@ -215,7 +207,7 @@ var request = DepositRequest(assetCode: "USD", account: accountId, jwt: jwtToken
 request.memoType = "id"                                   // text, id, or hash
 request.memo = "12345"
 request.emailAddress = "user@example.com"
-request.type = "SEPA"                                     // deposit method — often required by anchors
+request.fundingMethod = "SEPA"                            // deposit method: one of the asset's fundingMethods in info()
 request.lang = "en"                                       // RFC 4646 language code
 request.onChangeCallback = "https://wallet.example.com/callback"
 request.amount = "500.00"                                 // helps anchor determine KYC needs
@@ -239,16 +231,14 @@ init(assetCode: String, account: String, jwt: String? = nil)
 import stellarsdk
 
 var request = DepositRequest(assetCode: "USD", account: accountId, jwt: jwtToken)
+request.fundingMethod = "SEPA"
 
 let responseEnum = await service.deposit(request: request)
 switch responseEnum {
 case .success(let response):
     // response is DepositResponse
 
-    // how: deprecated terse instructions string (always present)
-    print("How: \(response.how)")
-
-    // instructions: structured key-value deposit instructions (preferred over 'how')
+    // instructions: structured key-value deposit instructions
     // keys are SEP-9 field names; values are DepositInstruction objects
     if let instructions = response.instructions {
         for (key, instruction) in instructions {
@@ -314,8 +304,8 @@ Result enum: `DepositResponseEnum`
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `how` | `String` | Deprecated terse deposit instructions (always present) |
-| `instructions` | `[String: DepositInstruction]?` | Structured deposit instructions (preferred) |
+| `instructions` | `[String: DepositInstruction]?` | Structured deposit instructions |
+| `how` | `String` | Deprecated: deposit instructions as text; empty if the anchor does not send it |
 | `id` | `String?` | Anchor transaction ID |
 | `eta` | `Int?` | Estimated seconds to credit |
 | `minAmount` | `Double?` | Minimum deposit amount |
@@ -336,7 +326,7 @@ For currency-converting deposits (e.g., deposit BRL cash, receive USDC on Stella
 
 ### DepositExchangeRequest init
 
-Required parameters: `destinationAsset`, `sourceAsset`, `amount`, `account`. All others optional.
+Required parameters: `destinationAsset`, `sourceAsset`, `amount`, `account`. SEP-6 also requires `fundingMethod`. All others optional.
 
 ```swift
 // Minimal required init
@@ -350,7 +340,7 @@ var request = DepositExchangeRequest(
 
 // Optional fields
 request.quoteId = "282837"             // SEP-38 quote ID (locks exchange rate)
-request.type = "bank_account"
+request.fundingMethod = "WIRE"
 request.memoType = "id"
 request.memo = "12345"
 request.emailAddress = "user@example.com"
@@ -398,13 +388,14 @@ A withdrawal is where the user sends Stellar tokens to the anchor's account, and
 
 ### WithdrawRequest init
 
-Required parameters: `type`, `assetCode`. All others are optional.
+Required parameters: `type`, `assetCode`. SEP-6 also requires `fundingMethod`, which replaces `type`: set both. All others are optional.
 
 ```swift
 // Minimal required init
 var request = WithdrawRequest(type: "bank_account", assetCode: "USDC", jwt: jwtToken)
 
 // Then set optional fields
+request.fundingMethod = "bank_account"                    // one of the asset's fundingMethods in info()
 request.dest = "123456789"                                // deprecated: bank account number
 request.destExtra = "021000021"                           // deprecated: routing number, BIC
 request.account = accountId                               // source Stellar account
@@ -434,6 +425,7 @@ init(type: String, assetCode: String, jwt: String? = nil)
 import stellarsdk
 
 var request = WithdrawRequest(type: "bank_account", assetCode: "USDC", jwt: jwtToken)
+request.fundingMethod = "bank_account"
 request.account = accountId
 request.amount = "500.00"
 
@@ -508,7 +500,7 @@ For currency-converting withdrawals (e.g., send USDC on Stellar, receive NGN to 
 
 ### WithdrawExchangeRequest init
 
-Required parameters: `sourceAsset`, `destinationAsset`, `amount`, `type`. All others optional.
+Required parameters: `sourceAsset`, `destinationAsset`, `amount`, `type`. SEP-6 also requires `fundingMethod`, which replaces `type`: set both. All others optional.
 
 ```swift
 // Minimal required init
@@ -521,6 +513,7 @@ var request = WithdrawExchangeRequest(
 )
 
 // Optional fields
+request.fundingMethod = "bank_account"
 request.quoteId = "282838"             // SEP-38 quote ID (locks exchange rate)
 request.dest = "NGN_ACCOUNT"           // deprecated
 request.destExtra = "ROUTING_NUM"      // deprecated
@@ -767,9 +760,9 @@ let tx = response.transaction  // AnchorTransaction
 tx.id                       // String — anchor-generated unique ID
 tx.kind                     // AnchorTransactionKind — .deposit, .depositExchange, .withdrawal, .withdrawalExchange
 tx.status                   // AnchorTransactionStatus — see Transaction Statuses section
-tx.startedAt                // Date? — when the transaction was created
 
 // Optional status / timing
+tx.startedAt                // Date? — when the transaction was created
 tx.statusEta                // Int? — estimated seconds until status change
 tx.moreInfoUrl              // String? — URL for more account/status info
 tx.updatedAt                // Date? — when status last changed
@@ -845,7 +838,9 @@ tx.claimableBalanceId       // String? — Claimable Balance ID for deposit (if 
 
 ## Patch Transaction
 
-When a transaction reaches `pending_transaction_info_update` status, use PATCH to supply the requested fields.
+When the status is `pending_customer_info_update`, the anchor needs other customer information. Read the required fields with SEP-12 `GET /customer` and send them with `PUT /customer`, both with the transaction ID, until the status of the customer is `ACCEPTED`. Set `transactionId`, and `type` to `"sep6"`, in `GetCustomerInfoRequest` and `PutCustomerInfoRequest` (see [sep-12.md](sep-12.md)).
+
+When the status is `pending_transaction_info_update`, send the missing values with `patchTransaction`. This status comes from anchors that still use the deprecated `fields` of `/info`.
 
 ```swift
 import stellarsdk
@@ -871,12 +866,12 @@ if tx.status == .pendingTransactionInfoUpdate {
         }
     }
 
-    // 2. Build the JSON body with required fields
-    let updateFields: [String: String] = [
+    // 2. Build the JSON body with the required fields inside "transaction"
+    let update = ["transaction": [
         "dest": "12345678901234",    // bank account number
         "dest_extra": "021000021",   // routing number
-    ]
-    guard let body = try? JSONSerialization.data(withJSONObject: updateFields) else {
+    ]]
+    guard let body = try? JSONSerialization.data(withJSONObject: update) else {
         throw StellarSDKError.invalidArgument(message: "Could not encode the transaction update")
     }
 
@@ -1013,8 +1008,9 @@ case .failure(let error):
 | `.pendingStellar` | `"pending_stellar"` | Stellar transaction submitted, not confirmed |
 | `.pendingTrust` | `"pending_trust"` | User must add trustline for the asset |
 | `.pendingUser` | `"pending_user"` | Waiting for user action (e.g., accept claimable balance) |
-| `.pendingCustomerInfoUpdate` | `"pending_customer_info_update"` | Anchor needs more KYC via SEP-12 |
-| `.pendingTransactionInfoUpdate` | `"pending_transaction_info_update"` | Anchor needs more transaction info — check `requiredInfoUpdates`, then PATCH |
+| `.pendingCustomerInfoUpdate` | `"pending_customer_info_update"` | Anchor needs more KYC info. Use SEP-12 `GET /customer` to find required fields, then `PUT /customer` |
+| `.pendingTransactionInfoUpdate` | `"pending_transaction_info_update"` | Anchor needs more transaction info (deprecated `fields` of `/info`). Query `/transaction` for `requiredInfoUpdates`, then use PATCH |
+| `.onHold` | `"on_hold"` | Transaction is on hold (e.g., compliance review) |
 | `.completed` | `"completed"` | Successfully completed |
 | `.refunded` | `"refunded"` | Fully refunded to user |
 | `.expired` | `"expired"` | Timed out without completion |
@@ -1061,13 +1057,14 @@ let request = WithdrawExchangeRequest(
 )
 
 // CORRECT: sourceAsset is the on-chain Stellar asset
-let request = WithdrawExchangeRequest(
+var request = WithdrawExchangeRequest(
     sourceAsset: "USDC",              // on-chain asset to send
     destinationAsset: "iso4217:NGN",  // off-chain asset to receive
     amount: "100.00",
     type: "bank_account",
     jwt: jwtToken
 )
+request.fundingMethod = "bank_account"
 ```
 
 **WRONG: using amount as Double in DepositRequest/WithdrawRequest**
@@ -1093,6 +1090,7 @@ Both fields must be set together. Setting one without the other may be rejected 
 ```swift
 // WRONG: only one set
 var request = WithdrawRequest(type: "bank_account", assetCode: "USDC")
+request.fundingMethod = "bank_account"
 request.refundMemo = "ref-123"
 // missing: request.refundMemoType = "text"
 
@@ -1103,7 +1101,7 @@ request.refundMemoType = "text"   // id, text, or hash
 
 **WRONG: iterating WithdrawAsset.types as AnchorField directly**
 
-`WithdrawAsset.types` is `[String: WithdrawType]?` — each value is a `WithdrawType` with a `fields` property, not an `AnchorField` directly.
+`WithdrawAsset.types` (deprecated) is `[String: WithdrawType]?` — each value is a `WithdrawType` with a `fields` property, not an `AnchorField` directly.
 
 ```swift
 // WRONG: WithdrawType is not AnchorField
@@ -1152,8 +1150,8 @@ await service.patchTransaction(id: txId, jwt: jwt, contentType: "application/jso
     body: ["dest": "123"])  // compile error: not Data
 
 // CORRECT: encode first
-let fields = ["dest": "123456789", "dest_extra": "021000021"]
-guard let body = try? JSONSerialization.data(withJSONObject: fields) else { return }
+let update = ["transaction": ["dest": "123456789", "dest_extra": "021000021"]]
+guard let body = try? JSONSerialization.data(withJSONObject: update) else { return }
 await service.patchTransaction(id: txId, jwt: jwt, contentType: "application/json", body: body)
 ```
 

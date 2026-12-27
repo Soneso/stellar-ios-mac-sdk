@@ -50,10 +50,12 @@ case .success(let response):
 case .revised(let response):
     // Issuer revised the transaction (e.g., added compliance fee)
     let revisedTx = try Transaction(envelopeXdr: response.tx)
+    // Review it and re-sign with your key, then submit
+    try revisedTx.sign(keyPair: senderKeyPair, network: Network.testnet)
     let submitResult = await sdk.transactions.submitTransaction(transaction: revisedTx)
 case .pending(let response):
-    // Retry after response.timeout seconds
-    print("Pending, retry after \(response.timeout)s: \(response.message ?? "")")
+    // Retry after response.timeout milliseconds
+    print("Pending, retry after \(response.timeout)ms: \(response.message ?? "")")
 case .actionRequired(let response):
     // User must complete action (e.g., KYC) before approval
     print("Action required: \(response.message)")
@@ -267,8 +269,8 @@ case .revised(let response):
 
 case .pending(let response):
     // Server is processing — wait and retry
-    print("Pending (retry in \(response.timeout)s): \(response.message ?? "")")
-    try await Task.sleep(nanoseconds: UInt64(response.timeout) * 1_000_000_000)
+    print("Pending (retry in \(response.timeout)ms): \(response.message ?? "")")
+    try await Task.sleep(nanoseconds: UInt64(response.timeout) * 1_000_000)
     // Retry postTransaction with the same txXdr
 
 case .actionRequired(let response):
@@ -419,9 +421,9 @@ func sendRegulatedPayment(
             return
 
         case .pending(let response):
-            let waitSeconds = max(response.timeout, 5)
-            print("Pending, waiting \(waitSeconds)s...")
-            try await Task.sleep(nanoseconds: UInt64(waitSeconds) * 1_000_000_000)
+            let waitMs = max(response.timeout, 5000)
+            print("Pending, waiting \(waitMs)ms...")
+            try await Task.sleep(nanoseconds: UInt64(waitMs) * 1_000_000)
             // loop again
 
         case .actionRequired(let response):
@@ -515,7 +517,7 @@ Approval is processing, retry later:
 
 ```swift
 public struct Sep08PostTransactionPending {
-    public var timeout: Int    // seconds to wait before retrying (defaults to 0 if missing)
+    public var timeout: Int    // milliseconds to wait before retrying (defaults to 0 if missing)
     public var message: String? // optional explanation
 }
 ```
@@ -608,7 +610,7 @@ if case .failure(let error) = result {
         // Approval server returned an unrecognized status value
         print("Unknown server response: \(message)")
     case .requestFailed(let message, _):
-        print("Network error: \(message)")
+        print("Request failed: \(message)")
     default:
         print("Error: \(error)")
     }

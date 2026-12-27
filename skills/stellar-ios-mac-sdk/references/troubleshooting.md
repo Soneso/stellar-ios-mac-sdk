@@ -52,15 +52,13 @@ case .failure(let error):
     case .unauthorized(let message):
         print("Unauthorized: \(message)")
     case .requestFailed(let message, _):
-        print("Network failure: \(message)")
+        print("Request failed: \(message)")
     case .timeout(let message, _):
         print("Request timed out: \(message)")
     case .emptyResponse:
         print("Empty response from Horizon")
     case .parsingResponseFailed(let message):
         print("Failed to parse response: \(message)")
-    case .errorOnStreamReceive(let message):
-        print("Stream error: \(message)")
     default:
         print("Horizon error: \(error)")
     }
@@ -71,7 +69,7 @@ case .failure(let error):
 
 | Case | HTTP Code | Associated Values |
 |------|-----------|-------------------|
-| `.requestFailed` | Network error | `message: String, horizonErrorResponse: ErrorResponse?` |
+| `.requestFailed` | Other or none | `message: String, horizonErrorResponse: ErrorResponse?` |
 | `.badRequest` | 400 | `message: String, horizonErrorResponse: BadRequestErrorResponse?` |
 | `.unauthorized` | 401 | `message: String` |
 | `.forbidden` | 403 | `message: String, horizonErrorResponse: ForbiddenErrorResponse?` |
@@ -231,7 +229,7 @@ case .success(let health):
 case .failure(let error):
     switch error {
     case .requestFailed(let message):
-        // Network-level failure (no connection, DNS, etc.)
+        // The request failed, such as no connection or an HTTP error status
         print("RPC request failed: \(message)")
     case .errorResponse(let rpcError):
         // JSON-RPC error from server

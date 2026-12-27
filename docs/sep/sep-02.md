@@ -21,12 +21,12 @@ When you resolve a Stellar address like `bob*example.com`, this happens:
 1. **Parse the address** - Split on `*` to get username (`bob`) and domain (`example.com`)
 2. **Fetch stellar.toml** - Download `https://example.com/.well-known/stellar.toml`
 3. **Find federation server** - Extract the `FEDERATION_SERVER` URL from the TOML
-4. **Query federation server** - Make GET request: `FEDERATION_SERVER/federation?q=bob*example.com&type=name`
+4. **Query federation server** - Make GET request: `FEDERATION_SERVER?q=bob*example.com&type=name`
 5. **Get account details** - Server returns account ID and optional memo
 
 The SDK handles this entire flow automatically with `Federation.resolve(stellarAddress:)`.
 
-**Note:** Federation servers may rate-limit requests. If you're making many lookups, consider caching responses appropriately (but remember that some services use ephemeral account IDs, so cache duration should be short).
+**Note:** Federation servers may rate-limit requests.
 
 ## Quick example
 
@@ -211,16 +211,18 @@ if let memoType = fedResponse.memoType, let memoValue = fedResponse.memo {
     case "text":
         memo = Memo.text(memoValue)
     case "id":
-        if let memoId = UInt64(memoValue) {
-            memo = Memo.id(memoId)
+        guard let memoId = UInt64(memoValue) else {
+            throw StellarSDKError.invalidArgument(message: "Invalid id memo")
         }
+        memo = Memo.id(memoId)
     case "hash":
         // Hash memo values are base64-encoded in federation responses
-        if let memoData = Data(base64Encoded: memoValue) {
-            memo = try Memo.hash(memoData)
+        guard let memoData = Data(base64Encoded: memoValue), memoData.count == 32 else {
+            throw StellarSDKError.invalidArgument(message: "Invalid hash memo")
         }
+        memo = Memo.hash(memoData)
     default:
-        break
+        throw StellarSDKError.invalidArgument(message: "Unknown memo type")
     }
 }
 

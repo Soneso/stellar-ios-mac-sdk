@@ -34,7 +34,7 @@ Welcome to the documentation for the Stellar SDK for iOS and macOS. Whether you'
 
 ## Tested Examples
 
-All code examples in this documentation are tested. Runnable test files can be found in [`stellarsdk/stellarsdkIntegrationTests/docs/`](../stellarsdk/stellarsdkIntegrationTests/docs/).
+Tests that run examples from this documentation are in [`stellarsdk/stellarsdkIntegrationTests/docs/`](../stellarsdk/stellarsdkIntegrationTests/docs/).
 
 ## Getting Help
 

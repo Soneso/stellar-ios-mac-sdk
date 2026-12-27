@@ -347,8 +347,8 @@ case .success(let signatureResponse):
     let submitResult = await sdk.transactions.submitTransaction(transaction: transaction)
     switch submitResult {
     case .success(_):
-        print("Account recovered! New key: \(newKeyPair.secretSeed)")
-        print("Store this seed securely!")
+        print("Account recovered! New key: \(newKeyPair.accountId)")
+        print("Store its secret seed securely!")
     case .destinationRequiresMemo(let destinationAccountId):
         print("Destination requires memo: \(destinationAccountId)")
     case .failure(let error):
@@ -646,7 +646,7 @@ case .failure(let error):
 
     case .horizonError(let horizonError):
         // Low-level network or HTTP errors
-        print("Network error: \(horizonError)")
+        print("Request failed: \(horizonError)")
     }
 }
 ```

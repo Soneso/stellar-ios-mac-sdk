@@ -241,12 +241,12 @@ let jwtResult = await webAuth.jwtToken(
 
 ### Multiple home domains
 
-When an anchor serves multiple domains from the same authentication server, specify which domain the challenge should be issued for.
+When an anchor serves multiple domains from the same authentication server, pass the domain to log in at to `from(domain:network:)`. The SDK requests the challenge for this domain.
 
 ```swift
 import stellarsdk
 
-let authResult = await WebAuthenticator.from(domain: "testanchor.stellar.org", network: Network.testnet)
+let authResult = await WebAuthenticator.from(domain: "other-domain.com", network: Network.testnet)
 guard case .success(let webAuth) = authResult else {
     throw StellarSDKError.invalidArgument(message: "Could not initialize SEP-10 authentication")
 }
@@ -254,8 +254,7 @@ let userKeyPair = try KeyPair.generateRandomKeyPair()
 
 let jwtResult = await webAuth.jwtToken(
     forUserAccount: userKeyPair.accountId,
-    signers: [userKeyPair],
-    homeDomain: "other-domain.com" // Request challenge for specific domain
+    signers: [userKeyPair]
 )
 ```
 
@@ -275,7 +274,7 @@ case .failure(let error):
     case .invalidDomain:
         print("The domain string is not a valid URL or domain format")
     case .invalidToml:
-        print("stellar.toml could not be parsed or is malformed")
+        print("stellar.toml could not be loaded or parsed")
     case .noAuthEndpoint:
         print("stellar.toml missing WEB_AUTH_ENDPOINT or SIGNING_KEY")
     }
@@ -362,7 +361,7 @@ case .success(let webAuth):
 | Error | Cause | Solution |
 |-------|-------|----------|
 | `.invalidDomain` | Domain string is not a valid URL or domain format | Check domain format |
-| `.invalidToml` | stellar.toml could not be parsed or is malformed | Check domain supports SEP-10 |
+| `.invalidToml` | stellar.toml could not be loaded or parsed | Check domain supports SEP-10 |
 | `.noAuthEndpoint` | stellar.toml missing WEB_AUTH_ENDPOINT or SIGNING_KEY | Check domain supports SEP-10 |
 | `.requestError` | Network or server error during GET or POST | Check account ID format, server status |
 | `.parsingError` | Failed to parse challenge XDR or server response | Check server response format |

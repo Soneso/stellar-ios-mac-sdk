@@ -153,8 +153,6 @@ print("Account: \(keyPair.accountId)")
 // BIP-39 uses the actual words (not entropy) to derive the seed
 ```
 
-> **Note:** When restoring from non-English mnemonics, the words must match the exact encoding used by the SDK's BIP-39 wordlists. Some languages like Korean and Japanese may use different Unicode normalization forms (NFD vs NFC), which can cause validation failures with copy-pasted text.
-
 ### Multiple account derivation
 
 A single mnemonic can derive an unlimited number of accounts. Index 0 is the primary account; subsequent indices are independent accounts under the same seed.

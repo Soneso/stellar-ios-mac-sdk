@@ -152,7 +152,7 @@ let server = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
 
 let contractDataResponse = await server.getContractData(
     contractId: "CB3FU6M3TOAGRBLN5WDLXL6A7VR5SSRGULMXQQOABNMPS25YRJ4CN5VV", // example contract id — use your deployed contract's id
-    key: SCValXDR.symbol("counter"),
+    key: SCValXDR.symbol("counter"), // a key your contract stores
     durability: ContractDataDurability.persistent
 )
 
@@ -201,7 +201,7 @@ let server = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
 // Build ledger key for contract data
 let contractDataKey = LedgerKeyContractDataXDR(
     contract: try SCAddressXDR(contractId: "CB3FU6M3TOAGRBLN5WDLXL6A7VR5SSRGULMXQQOABNMPS25YRJ4CN5VV"), // example contract id — use your deployed contract's id
-    key: SCValXDR.symbol("counter"),
+    key: SCValXDR.symbol("counter"), // a key your contract stores
     durability: ContractDataDurability.persistent
 )
 let ledgerKey = LedgerKeyXDR.contractData(contractDataKey)
@@ -589,7 +589,7 @@ A contract (`C...`) sender, such as a smart wallet, authorizes through its own `
 
 1. Set `signatureExpirationLedger` before computing the payload: set the field of the entry's `SorobanAddressCredentialsXDR` in its arm (`.address`, `.addressV2`, or `.addressWithDelegates`) and assign the arm back to `entry.credentials`. Signatures commit to it.
 2. Produce the value the wallet's `__check_auth` verifies. `entry.buildPreimage(network:)` returns a `HashIDPreimageXDR`; the wallet's signers sign `Data(try XDREncoder.encode(preimage)).sha256Hash`, the hash of its XDR bytes. `entry.sign(signer:network:signatureExpirationLedger:forAddress:)` writes the account format, a vector of public key and signature maps; other formats go into the credentials' `signature`.
-3. Attach the entries with `tx.tx!.setSorobanAuth(auth: entries)` on the returned `AssembledTransaction`. Do not call `simulate()` on it again: it replaces the entries with the simulation's and adds a second resource fee.
+3. Attach the entries with `tx.tx!.setSorobanAuth(auth: entries)` on the returned `AssembledTransaction`. Do not call `simulate()` on it again: it replaces the entries with the simulation's.
 4. Re-simulate with `SorobanServer(endpoint:).simulateTransaction(simulateTxRequest: SimulateTransactionRequest(transaction: tx.tx!, authMode: "enforce"))`. It returns `SimulateTransactionResponseEnum`: switch on it, throw the `.failure` error, throw on the `.success` response's `error`, and require its `transactionData` and `minResourceFee`.
 5. Assign that `transactionData` with `tx.tx!.setSorobanTransactionData(data:)`, and set `tx.tx!.setFee(fee:)` to the inclusion fee (`MethodOptions.fee`, 100 by default) plus that `minResourceFee`. `addResourceFee` adds to a fee that already holds the first simulation's resource fee. The signed entries stay.
 6. Sign and submit with `tx.signAndSend()`; `sign()` clones the current transaction and blocks only on unsigned account nodes. For entries that delegate signers co-sign, see [Delegated Authorization](#delegated-authorization).
@@ -829,8 +829,12 @@ let tx = try await client.buildInvokeMethodTx(
     args: [
         SCValXDR.address(try SCAddressXDR(accountId: alice.accountId)),
         SCValXDR.address(try SCAddressXDR(accountId: bob.accountId)),
-        SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 1000)),
-        SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 500)),
+        SCValXDR.address(try SCAddressXDR(contractId: "CAQFZ2FHCOA3QLPDVU3XO44TM5TSTLRA7Q47FQADE53UUCJDODNTQIWP")), // token A contract
+        SCValXDR.address(try SCAddressXDR(contractId: "CBUXFDH3BH5VJKHZMBAR7LEILDY37SKZ7OCAQ7OIWBQANQUBQNPZ6PKG")), // token B contract
+        SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 1000)), // amountA
+        SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 4500)), // minBForA
+        SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 5000)), // amountB
+        SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 950)),  // minAForB
     ]
 )
 
@@ -1132,9 +1136,9 @@ let args = try spec.funcArgsToXdrSCValues(name: "swap", args: [
     "token_a": "CAQFZ2FHCOA3QLPDVU3XO44TM5TSTLRA7Q47FQADE53UUCJDODNTQIWP", // Contract address
     "token_b": "CBUXFDH3BH5VJKHZMBAR7LEILDY37SKZ7OCAQ7OIWBQANQUBQNPZ6PKG",
     "amount_a": 1000,         // Auto-converts to i128
-    "min_b_for_a": 950,
+    "min_b_for_a": 450,
     "amount_b": 500,
-    "min_a_for_b": 450,
+    "min_a_for_b": 950,
 ])
 
 // Explore contract functions

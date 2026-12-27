@@ -486,7 +486,7 @@ let aggregations = await sdk.tradeAggregations.getTradeAggregations(
 
 ```swift
 let assets = await sdk.assets.getAssets(
-    assetCode: "USD",
+    for: "USD",
     assetIssuer: nil,
     cursor: nil,
     order: nil,
@@ -533,8 +533,7 @@ let balance = await sdk.claimableBalances.getClaimableBalance(
 ```swift
 // List pools with filters
 let pools = await sdk.liquidityPools.getLiquidityPools(
-    reserves: "native",       // filter by reserve asset
-    account: nil,
+    account: nil,             // String? - only pools the account has shares in
     cursor: nil,
     order: nil,
     limit: nil
@@ -648,7 +647,7 @@ case .failure(let error):
     case .rateLimitExceeded(let message, _):
         print("Rate limited: \(message)")
     case .requestFailed(let message, _):
-        print("Network error: \(message)")
+        print("Request failed: \(message)")
     case .parsingResponseFailed(let message):
         print("Parse error: \(message)")
     default:

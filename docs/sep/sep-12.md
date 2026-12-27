@@ -384,7 +384,7 @@ request.organizationFields = [
 ]
 
 // Organization's bank account can also be set separately
-request.financialAccountFields = [
+request.organizationFinancialAccountFields = [
     .bankName("Business Bank"),
     .bankAccountNumber("9876543210"),
     .bankNumber("021000021"),
@@ -784,7 +784,7 @@ case .failure(let error):
     case .parsingResponseFailed(let message):
         print("Parse error: \(message)")
     case .horizonError(let horizonError):
-        print("Network error: \(horizonError)")
+        print("Request failed: \(horizonError)")
     default:
         print("Unexpected error: \(error)")
     }

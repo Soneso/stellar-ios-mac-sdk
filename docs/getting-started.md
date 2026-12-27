@@ -55,7 +55,7 @@ Every Stellar account has:
 - **Account ID** (public key): Starts with `G`. Safe to share.
 - **Secret Seed** (private key): Starts with `S`. Keep secret!
 
-An account must hold at least 1 XLM to exist (the base reserve).
+An account must hold at least 1 XLM to exist (two base reserves of 0.5 XLM).
 
 ### Assets
 
@@ -264,7 +264,7 @@ case .success(let account):
         case AssetTypeAsString.NATIVE:
             print("XLM: \(balance.balance)")
         default:
-            print("\(balance.assetCode!): \(balance.balance)")
+            print("\(balance.assetCode ?? "pool shares"): \(balance.balance)")
         }
     }
 
@@ -445,8 +445,8 @@ import stellarsdk
 // Testnet
 let server = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
 
-// Mainnet
-let mainnetServer = SorobanServer(endpoint: "https://soroban.stellar.org")
+// Mainnet: use the URL of an RPC provider
+let mainnetServer = SorobanServer(endpoint: "https://rpc.your-provider.com")
 ```
 
 ### Health Check

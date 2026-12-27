@@ -339,7 +339,7 @@ See [SEP-51](sep-51.md) for the mapping rules, the error cases and the types tha
 
 ```swift
 case sourceAccount
-case address(SorobanAddressCredentialsXDR)                            // legacy, default
+case address(SorobanAddressCredentialsXDR)                            // legacy
 case addressV2(SorobanAddressCredentialsXDR)                          // protocol 27
 case addressWithDelegates(SorobanAddressCredentialsWithDelegatesXDR)  // protocol 27
 ```
