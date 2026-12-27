@@ -39,7 +39,7 @@ import Foundation
 /// // Invoke a read-only method
 /// let balance = try await client.invokeMethod(
 ///     name: "balance",
-///     args: [try SCValXDR.address(userAddress)]
+///     args: [SCValXDR.address(userAddress)]
 /// )
 ///
 /// // Invoke a write method
@@ -179,20 +179,22 @@ public final class SorobanClient: Sendable {
     /// ```swift
     /// // First install the contract
     /// let installRequest = InstallRequest(
+    ///     rpcUrl: "https://soroban-testnet.stellar.org",
+    ///     network: Network.testnet,
     ///     sourceAccountKeyPair: keyPair,
     ///     wasmBytes: contractWasmBytes,
-    ///     network: Network.testnet,
-    ///     rpcUrl: "https://soroban-testnet.stellar.org"
+    ///     enableServerLogging: false
     /// )
     /// let wasmHash = try await SorobanClient.install(installRequest: installRequest)
     ///
     /// // Then deploy it
     /// let deployRequest = DeployRequest(
+    ///     rpcUrl: "https://soroban-testnet.stellar.org",
+    ///     network: Network.testnet,
     ///     sourceAccountKeyPair: keyPair,
     ///     wasmHash: wasmHash,
-    ///     network: Network.testnet,
-    ///     rpcUrl: "https://soroban-testnet.stellar.org",
-    ///     constructorArgs: [arg1, arg2]  // Constructor arguments if needed
+    ///     constructorArgs: [arg1, arg2],  // Constructor arguments if needed
+    ///     enableServerLogging: false
     /// )
     /// let client = try await SorobanClient.deploy(deployRequest: deployRequest)
     /// print("Contract deployed at: \(client.contractId)")
@@ -385,10 +387,11 @@ public final class SorobanClient: Sendable {
     ///
     /// // Install the contract
     /// let installRequest = InstallRequest(
+    ///     rpcUrl: "https://soroban-testnet.stellar.org",
+    ///     network: Network.testnet,
     ///     sourceAccountKeyPair: keyPair,
     ///     wasmBytes: wasmBytes,
-    ///     network: Network.testnet,
-    ///     rpcUrl: "https://soroban-testnet.stellar.org"
+    ///     enableServerLogging: false
     /// )
     /// let wasmHash = try await SorobanClient.install(installRequest: installRequest)
     /// print("Contract code installed with hash: \(wasmHash)")

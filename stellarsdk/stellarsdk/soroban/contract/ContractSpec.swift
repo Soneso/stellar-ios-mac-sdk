@@ -36,9 +36,9 @@ import Foundation
 ///
 /// // List all available functions
 /// let functions = spec.funcs()
-/// for func in functions {
-///     print("Function: \(func.name)")
-///     print("Parameters: \(func.inputs.count)")
+/// for function in functions {
+///     print("Function: \(function.name)")
+///     print("Parameters: \(function.inputs.count)")
 /// }
 ///
 /// // Get specific function details

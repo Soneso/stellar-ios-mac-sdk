@@ -25,7 +25,9 @@ import Foundation
 /// let response = await sdk.transactions.submitTransaction(transaction: tx)
 /// switch response {
 /// case .success(let result):
-///     print("Success: \(result.hash)")
+///     print("Success: \(result.transactionHash)")
+/// case .destinationRequiresMemo(let accountId):
+///     print("Destination \(accountId) requires a memo (SEP-29)")
 /// case .failure(let error):
 ///     if case .badRequest(_, let horizonError) = error,
 ///        let errorResponse = horizonError {

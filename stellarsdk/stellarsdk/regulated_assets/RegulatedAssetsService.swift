@@ -96,10 +96,16 @@ public enum PostSep08ActionEnum: Sendable {
 ///     let revisedTx = try Transaction(envelopeXdr: response.tx)
 /// case .pending(let response):
 ///     // Approval pending, retry later
+///     break
 /// case .actionRequired(let response):
 ///     // User action needed (e.g., complete KYC)
+///     break
 /// case .rejected(let response):
 ///     // Transaction rejected
+///     break
+/// case .failure(let error):
+///     // Request failed
+///     break
 /// }
 /// ```
 ///
@@ -426,7 +432,7 @@ public struct Sep08PostTransactionRevised: Decodable , Sendable {
 /// The approval server is processing the transaction but has not yet made a decision.
 /// The client should wait and retry after the specified timeout.
 public struct Sep08PostTransactionPending: Decodable , Sendable {
-    /// Number of seconds the client should wait before retrying.
+    /// Number of milliseconds the client should wait before retrying, 0 if the server cannot determine it.
     public var timeout: Int = 0
 
     /// Optional human-readable explanation of why approval is pending.

@@ -53,8 +53,8 @@ import Foundation
 ///     }
 ///
 ///     // For write calls, use simulation data
-///     transaction.setSorobanTransactionData(simulation.transactionData!)
-///     transaction.addResourceFee(simulation.minResourceFee!)
+///     transaction.setSorobanTransactionData(data: simulation.transactionData!)
+///     transaction.addResourceFee(resourceFee: simulation.minResourceFee!)
 /// case .failure(let error):
 ///     print("RPC error: \(error)")
 /// }

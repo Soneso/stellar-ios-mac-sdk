@@ -79,7 +79,7 @@ public enum AnchorFeeResponseEnum: Sendable {
 ///
 /// ```swift
 /// // Initialize service
-/// let result = await TransferServerService.forDomain(domain: "testanchor.stellar.org")
+/// let result = await TransferServerService.forDomain(domain: "https://testanchor.stellar.org")
 /// guard case .success(let service) = result else { return }
 ///
 /// // Get info about supported assets
@@ -95,13 +95,14 @@ public enum AnchorFeeResponseEnum: Sendable {
 /// let depositResult = await service.deposit(request: depositRequest)
 ///
 /// // Withdraw flow
-/// let withdrawRequest = WithdrawRequest(
+/// var withdrawRequest = WithdrawRequest(
 ///     type: "bank_account",
 ///     assetCode: "USDC",
-///     account: accountId,
-///     dest: "123456789", // Bank account number
 ///     jwt: jwtToken
 /// )
+/// withdrawRequest.fundingMethod = "bank_account"
+/// withdrawRequest.account = accountId
+/// withdrawRequest.dest = "123456789" // Bank account number
 /// let withdrawResult = await service.withdraw(request: withdrawRequest)
 /// ```
 ///
@@ -112,7 +113,7 @@ public enum AnchorFeeResponseEnum: Sendable {
 /// ```swift
 /// // Deposit with exchange (e.g., receive BRL, send USDC to Stellar)
 /// let exchangeRequest = DepositExchangeRequest(
-///     destinationAsset: "stellar:USDC:G...",
+///     destinationAsset: "USDC",
 ///     sourceAsset: "iso4217:BRL",
 ///     amount: "1000",
 ///     account: accountId,

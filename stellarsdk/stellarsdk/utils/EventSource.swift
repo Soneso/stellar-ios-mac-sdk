@@ -62,8 +62,8 @@ public enum EventSourceState: Sendable {
 ///     print("Connection error: \(error?.localizedDescription ?? "unknown")")
 /// }
 ///
-/// // Close when done
-/// eventSource.close()
+/// // Keep eventSource in a property: releasing it does not end the connection.
+/// // Call eventSource.close() when your app no longer needs the updates.
 /// ```
 ///
 /// ## Event Handlers
@@ -335,11 +335,13 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     ///
     /// ```swift
     /// eventSource.onMessage { id, event, data in
+    ///     let decoder = JSONDecoder()
+    ///     decoder.dateDecodingStrategy = .formatted(DateFormatter.iso8601)
     ///     guard let jsonData = data?.data(using: .utf8),
-    ///           let ledger = try? JSONDecoder().decode(LedgerResponse.self, from: jsonData) else {
+    ///           let ledger = try? decoder.decode(LedgerResponse.self, from: jsonData) else {
     ///         return
     ///     }
-    ///     print("Received ledger: \(ledger.sequence)")
+    ///     print("Received ledger: \(ledger.sequenceNumber)")
     /// }
     /// ```
     open func onMessage(_ onMessageCallback: @escaping @Sendable (_ id: String?, _ event: String?, _ data: String?) -> Void) {

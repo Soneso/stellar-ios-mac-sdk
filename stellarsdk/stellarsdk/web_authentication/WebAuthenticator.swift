@@ -166,10 +166,9 @@ public enum ChallengeValidationResponseEnum: Sendable {
 ///
 /// **Muxed Accounts:**
 /// ```swift
-/// // For muxed accounts starting with M, provide memo
+/// // A muxed account starting with M carries its id, pass no memo with it
 /// let result = await webAuth.jwtToken(
 ///     forUserAccount: "M...",
-///     memo: 12345,
 ///     signers: [keyPair]
 /// )
 /// ```
@@ -210,16 +209,21 @@ public enum ChallengeValidationResponseEnum: Sendable {
 /// switch result {
 /// case .success(let token):
 ///     // Use token
+///     break
 /// case .failure(let error):
 ///     switch error {
 ///     case .requestError(let horizonError):
 ///         // Network or server error
+///         break
 ///     case .validationErrorError(let validationError):
 ///         // Challenge validation failed
+///         break
 ///     case .signingError:
 ///         // Transaction signing failed
+///         break
 ///     case .parsingError(let parseError):
 ///         // Response parsing failed
+///         break
 ///     }
 /// }
 /// ```

@@ -43,8 +43,7 @@ import Foundation
 ///     let transaction = try Transaction(
 ///         sourceAccount: account,
 ///         operations: [/* ... */],
-///         memo: Memo.none,
-///         timeBounds: nil
+///         memo: Memo.none
 ///     )
 /// case .failure(let error):
 ///     print("Error: \(error)")

@@ -26,10 +26,10 @@ public enum HealthCheckResponseEnum: Sendable {
 /// ```swift
 /// let sdk = StellarSDK()
 ///
-/// let response = await sdk.health.getHealthCheck()
+/// let response = await sdk.health.getHealth()
 /// switch response {
 /// case .success(let health):
-///     print("Status: \(health.status)")
+///     print("Healthy: \(health.isHealthy)")
 /// case .failure(let error):
 ///     print("Health check failed: \(error)")
 /// }

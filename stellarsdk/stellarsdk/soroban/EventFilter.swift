@@ -25,27 +25,25 @@ import Foundation
 ///
 /// Example:
 /// ```swift
-/// // Filter events from specific contracts
-/// let contractFilter = EventFilter(
-///     type: "contract",
-///     contractIds: ["CCONTRACT123...", "CCONTRACT456..."]
-/// )
-///
-/// // Filter by event topics
+/// // Match transfer events of asset contracts to a specific recipient
+/// let recipient = SCValXDR.address(try SCAddressXDR(accountId: "GADDR..."))
 /// let topicFilter = TopicFilter(segmentMatchers: [
-///     "transfer",  // Topic 0: event name
-///     "*",         // Topic 1: any value
-///     "GADDR..."   // Topic 2: specific address
+///     SCValXDR.symbol("transfer").xdrEncoded!,  // Topic 0: event name
+///     "*",                                      // Topic 1: any sender
+///     recipient.xdrEncoded!,                    // Topic 2: specific recipient
+///     "*"                                       // Topic 3: any asset
 /// ])
 /// let filter = EventFilter(
 ///     type: "contract",
+///     contractIds: ["CCONTRACT123...", "CCONTRACT456..."],
 ///     topics: [topicFilter]
 /// )
 ///
-/// // Query events with filter
+/// // Query events of the last 1,000 ledgers with filter
+/// guard case .success(let latest) = await server.getLatestLedger() else { return }
 /// let response = await server.getEvents(
-///     startLedger: 1000000,
-///     eventFilters: [contractFilter]
+///     startLedger: Int(latest.sequence) - 1000,
+///     eventFilters: [filter]
 /// )
 /// ```
 ///

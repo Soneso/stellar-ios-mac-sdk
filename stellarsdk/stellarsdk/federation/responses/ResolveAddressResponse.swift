@@ -18,7 +18,7 @@ import Foundation
 ///
 /// ## Example Response
 ///
-/// ```swift
+/// ```json
 /// {
 ///     "stellar_address": "alice*testanchor.stellar.org",
 ///     "account_id": "GACCOUNT...",

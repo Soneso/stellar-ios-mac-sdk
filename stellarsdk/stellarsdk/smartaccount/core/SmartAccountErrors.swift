@@ -120,10 +120,11 @@ public enum SmartAccountErrorCode: Int, Sendable, CaseIterable {
 /// Example:
 /// ```swift
 /// do {
-///     try await kit.createWallet(name: "My Wallet")
+///     let wallet = try await kit.walletOperations.createWallet(userName: "My Wallet", autoSubmit: true)
+///     print("Wallet created: \(wallet.contractId)")
 /// } catch let error as WebAuthnException.Cancelled {
 ///     print("User cancelled authentication")
-/// } catch let error as SmartAccountCredentialException.DeploymentFailed {
+/// } catch let error as SmartAccountTransactionException.SubmissionFailed {
 ///     print("Deployment failed: \(error.message)")
 /// } catch let error as SmartAccountException {
 ///     print("Smart account error \(error.code.code): \(error.message)")

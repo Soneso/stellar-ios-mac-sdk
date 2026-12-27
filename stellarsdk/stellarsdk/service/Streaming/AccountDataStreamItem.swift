@@ -40,8 +40,8 @@ import Foundation
 ///     }
 /// }
 ///
-/// // Close stream when done
-/// dataStream.closeStream()
+/// // Keep dataStream in a property: events arrive only as long as your app holds it.
+/// // Call dataStream.closeStream() when your app no longer needs the updates.
 /// ```
 ///
 /// See also:

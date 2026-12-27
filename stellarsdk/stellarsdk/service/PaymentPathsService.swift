@@ -35,7 +35,7 @@ public enum PaymentPathsResponseEnum: Sendable {
 /// )
 /// switch response {
 /// case .success(let paths):
-///     for path in paths.paths {
+///     for path in paths.records {
 ///         print("Source amount: \(path.sourceAmount)")
 ///         print("Path length: \(path.path.count)")
 ///     }
