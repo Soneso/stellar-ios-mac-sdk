@@ -73,8 +73,13 @@ public struct Sep24WithdrawRequest: Sendable {
     /// One or more of the KYC fields for organizations as listed in SEP-9.
     public var kycOrganizationFields:[KYCOrganizationFieldsEnum]?
 
-    /// One or more of the KYC fields for financial accounts as listed in SEP-9.
+    /// One or more of the KYC fields for financial accounts as listed in SEP-9, for an account that
+    /// belongs to a natural person.
     public var kycFinancialAccountFields:[KYCFinancialAccountFieldsEnum]?
+
+    /// One or more of the KYC fields for financial accounts as listed in SEP-9, for an account that
+    /// belongs to an organization. They are sent with the prefix `organization.`.
+    public var kycOrganizationFinancialAccountFields:[KYCFinancialAccountFieldsEnum]?
 
     /// Additional custom fields to be added to the request.
     public var customFields:[String:String]?
@@ -170,6 +175,12 @@ public struct Sep24WithdrawRequest: Sendable {
             }
         }
         
+        if let fields = kycOrganizationFinancialAccountFields {
+            for field in fields {
+                parameters[field.organizationParameter.0] = field.organizationParameter.1
+            }
+        }
+
         if let files = customFiles {
             for file in files {
                 parameters[file.key] = file.value

@@ -576,7 +576,7 @@ class Sep12DocTest: XCTestCase {
             .email("contact@acme-corp.example.com"),
             .phone("+12125551234"),
         ]
-        request.financialAccountFields = [
+        request.organizationFinancialAccountFields = [
             .bankName("Business Bank"),
             .bankAccountNumber("9876543210"),
             .bankNumber("021000021"),

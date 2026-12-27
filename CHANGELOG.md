@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `PutCustomerInfoRequest.organizationFinancialAccountFields`, and `kycOrganizationFinancialAccountFields` of `Sep24DepositRequest` and `Sep24WithdrawRequest`, send the bank account of an organization under the names of SEP-9, such as `organization.bank_name`.
+
 ### Changed
 - Breaking: `AnchorTransactionStatus` (SEP-6) has the new case `onHold` for a transaction that the anchor holds for additional checks. A `switch` over the status without `default` must handle it. In 3.19.0, `getTransaction` and `getTransactions` failed with `.parsingResponseFailed` when the anchor sent this status.
 
@@ -29,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Horizon streams report each failed connection with one `.error` and then reconnect. An error status gives its `HorizonRequestError` case, such as `.rateLimitExceeded` or `.notFound`. A server that cannot be reached, a broken connection, and an error with which Horizon stops an open stream give `.errorOnStreamReceive` with the reason. In 3.19.0, a status such as 429 or 503 arrived as `.open`, 404 as `.errorOnStreamReceive`, and the other failures were not reported.
 - `EventSource` calls `onError` for each failed connection and `onOpen` only for an accepted one, and `eventStream()` ends whenever the `EventSource` is closed. In 3.19.0, an error status called `onOpen`, a broken connection called nothing, and `eventStream()` did not end when `close()` was called between two connections.
 - A Horizon stream closes its connection when your app releases the stream item without `closeStream()`, and `closeStream()` closes every connection when `onReceive` was called more than once. In 3.19.0, these connections stayed open until the app ended.
+- `KYCNaturalPersonFieldsEnum.birthDate` sends the date only, such as `1990-05-15`, as SEP-9 defines it. It is the day of the value in UTC. In 3.19.0, the SDK sent the time too, such as `1990-05-15T00:00:00Z`.
 
 ## [3.19.0] - 2026-12-23
 

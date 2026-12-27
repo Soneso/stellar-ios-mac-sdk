@@ -163,18 +163,15 @@ class Sep09DocTest: XCTestCase {
     }
 
     func testNaturalPersonBirthDateParameter() {
-        // birthDate takes a Date and formats it via DateFormatter.iso8601
-        let dateComponents = DateComponents(year: 1990, month: 5, day: 15)
-        let calendar = Calendar(identifier: .gregorian)
-        let birthDate = calendar.date(from: dateComponents)!
+        // birthDate takes a Date and sends its day in UTC
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let birthDate = calendar.date(from: DateComponents(year: 1990, month: 5, day: 15))!
 
         let field = KYCNaturalPersonFieldsEnum.birthDate(birthDate)
         let (key, data) = field.parameter
         XCTAssertEqual(key, "birth_date")
-
-        let dateString = String(data: data, encoding: .utf8)!
-        // The formatted date should contain "1990"
-        XCTAssertTrue(dateString.contains("1990"), "Birth date string should contain year 1990, got: \(dateString)")
+        XCTAssertEqual(String(data: data, encoding: .utf8), "1990-05-15")
     }
 
     func testNaturalPersonOccupationParameter() {
@@ -457,13 +454,13 @@ class Sep09DocTest: XCTestCase {
     }
 
     func testPutCustomerInfoRequestCombinedOrgAndFinancialFields() {
-        // Test combining organization fields with financial account fields
+        // The financial account belongs to the organization
         var request = PutCustomerInfoRequest(jwt: "test-jwt-token")
         request.organizationFields = [
             .name("Acme Corp"),
             .VATNumber("US12-3456789"),
         ]
-        request.financialAccountFields = [
+        request.organizationFinancialAccountFields = [
             .bankName("Business Bank"),
             .bankAccountNumber("9876543210"),
         ]
@@ -473,8 +470,8 @@ class Sep09DocTest: XCTestCase {
         // Both organization and financial account fields should be present
         XCTAssertEqual(String(data: params["organization.name"]!, encoding: .utf8), "Acme Corp")
         XCTAssertEqual(String(data: params["organization.VAT_number"]!, encoding: .utf8), "US12-3456789")
-        XCTAssertEqual(String(data: params["bank_name"]!, encoding: .utf8), "Business Bank")
-        XCTAssertEqual(String(data: params["bank_account_number"]!, encoding: .utf8), "9876543210")
+        XCTAssertEqual(String(data: params["organization.bank_name"]!, encoding: .utf8), "Business Bank")
+        XCTAssertEqual(String(data: params["organization.bank_account_number"]!, encoding: .utf8), "9876543210")
     }
 
     func testPutCustomerInfoRequestMetadataFields() {
