@@ -43,13 +43,13 @@ import Foundation
 ///
 /// The `responseClosure` receives three types of responses:
 ///
-/// - `.open`: Connection established successfully
+/// - `.open`: Horizon answered a connection with a 2xx status
 /// - `.response(id, data)`: Message received with event ID and JSON data
-/// - `.error(error)`: Error occurred during streaming
+/// - `.error(error)`: A connection failed, or Horizon stopped the stream with an error
 ///
 /// ## Thread Safety
 ///
-/// This class is thread-safe. The EventSource callbacks may arrive on background threads
+/// This class is thread-safe. The EventSource callbacks arrive on the main queue
 /// while `close()` may be called from any thread. All access to mutable state is
 /// protected by an internal lock.
 ///
@@ -58,35 +58,18 @@ import Foundation
 /// - [Stellar developer docs](https://developers.stellar.org)
 public class StreamingHelper: @unchecked Sendable {
     private let lock = NSLock()
-    private var _eventSource: EventSource?
+    private var eventSources = [EventSource]()
     private var _closed = false
 
     /// Thread-safe access to the closed flag.
     private var closed: Bool {
-        get {
-            lock.lock()
-            defer { lock.unlock() }
-            return _closed
-        }
-        set {
-            lock.lock()
-            defer { lock.unlock() }
-            _closed = newValue
-        }
+        lock.lock()
+        defer { lock.unlock() }
+        return _closed
     }
 
-    /// Thread-safe access to the event source.
-    private var eventSource: EventSource? {
-        get {
-            lock.lock()
-            defer { lock.unlock() }
-            return _eventSource
-        }
-        set {
-            lock.lock()
-            defer { lock.unlock() }
-            _eventSource = newValue
-        }
+    deinit {
+        close()
     }
 
     /// Initiates streaming from a Horizon endpoint URL.
@@ -94,6 +77,7 @@ public class StreamingHelper: @unchecked Sendable {
     /// This method creates an EventSource connection to the specified Horizon streaming
     /// endpoint and routes all events through the provided response closure. The closure
     /// will be called on the main thread for connection open, message receipt, and errors.
+    /// Each call opens a connection of its own; after `close()` a call opens none.
     ///
     /// - Parameters:
     ///   - requestUrl: The full URL of the Horizon streaming endpoint. Should include
@@ -101,14 +85,16 @@ public class StreamingHelper: @unchecked Sendable {
     ///                for real-time streaming or `cursor=12345` to resume from a specific point).
     ///   - responseClosure: Closure called for all streaming events. Receives a
     ///                     `StreamResponseEnum<String>` which can be:
-    ///     - `.open`: Called when the connection is established. Check for HTTP 404
-    ///               errors which indicate the resource was not found.
+    ///     - `.open`: Called each time Horizon answers a connection with a 2xx status, after a
+    ///               reconnect too.
     ///     - `.response(id, data)`: Called for each message received. The `id` parameter
     ///                             contains the event ID for tracking, and `data` contains
     ///                             the JSON response string from Horizon.
-    ///     - `.error(error)`: Called when connection or network errors occur. The error
-    ///                       may be an `NSError` for system-level issues or a
-    ///                       `HorizonRequestError` for Horizon-specific errors.
+    ///     - `.error(error)`: Called once for each failed connection, with the
+    ///                       `HorizonRequestError` for an error status and the `NSError` of the
+    ///                       system for a connection that was not established or broke. Also
+    ///                       called when Horizon stops an open stream with an error, with
+    ///                       `HorizonRequestError.errorOnStreamReceive` and Horizon's text.
     ///
     /// ## Example
     ///
@@ -132,48 +118,80 @@ public class StreamingHelper: @unchecked Sendable {
     /// }
     /// ```
     ///
-    /// - Note: The streaming connection remains active until `close()` is called or an
-    ///         unrecoverable error occurs. The EventSource will automatically attempt to
-    ///         reconnect on transient network failures.
+    /// - Note: The stream goes on until `close()` is called or Horizon answers with status 204:
+    ///         the EventSource reconnects after every error.
     func streamFrom(requestUrl:String, responseClosure:@escaping StreamResponseEnum<String>.ResponseClosure) {
-        let source = EventSource(url: requestUrl, headers: ["Accept" : "text/event-stream"])
-        eventSource = source
-
-        source.onOpen { [weak self] httpResponse in
-            if httpResponse?.statusCode == 404 {
-                let error = HorizonRequestError.notFound(message: "Horizon object missing", horizonErrorResponse: nil)
-                responseClosure(.error(error: error))
-            } else if let self = self, !self.closed {
-                responseClosure(.open)
-            }
+        lock.lock()
+        guard !_closed else {
+            lock.unlock()
+            return
         }
+        // Stored under the lock that guards the check, so close() on another thread finds every source.
+        let source = newEventSource(requestUrl: requestUrl)
+        eventSources.append(source)
+        lock.unlock()
 
-        source.onError { [weak self] error in
+        let deliver: @Sendable (StreamResponseEnum<String>) -> Void = { [weak self] response in
             if let self = self, !self.closed {
-                responseClosure(.error(error: error))
+                responseClosure(response)
             }
         }
 
-        source.onMessage { [weak self] (id, event, data) in
-            if let self = self, !self.closed {
-                responseClosure(.response(id: id ?? "", data: data ?? ""))
-            }
+        source.onOpen { _ in
+            deliver(.open)
         }
+
+        source.onError { error in
+            let requestError = error?.userInfo[NSUnderlyingErrorKey] as? HorizonRequestError
+            deliver(.error(error: requestError ?? error))
+        }
+
+        // Horizon sends this event when it stops a stream that it has already answered with status 200.
+        source.addEventListener("error") { (_, _, data) in
+            deliver(.error(error: HorizonRequestError.errorOnStreamReceive(message: data ?? "")))
+        }
+
+        source.onMessage { (id, event, data) in
+            deliver(.response(id: id ?? "", data: data ?? ""))
+        }
+
+        // Does nothing if close() was called since the source was stored.
+        source.connect()
     }
 
-    /// Closes the streaming connection and releases resources.
+    /// Creates the EventSource for `requestUrl`, not connected yet.
+    func newEventSource(requestUrl: String) -> EventSource {
+        return EventSource(unconnected: requestUrl, headers: ["Accept" : "text/event-stream"])
+    }
+
+    /// Closes every connection of this helper for good, as releasing the helper does.
     ///
-    /// This method terminates the EventSource connection and marks the helper as closed.
-    /// After calling this method, no further events will be dispatched to the response
-    /// closure, even if messages are still being received.
+    /// Called on the main queue, no call of the response closure follows, also not for a message
+    /// or an error that already waits there. Called on another thread, one more call of the closure
+    /// can still come after this method returns.
     ///
-    /// - Note: This method is safe to call multiple times. Once closed, a StreamingHelper
-    ///         instance should not be reused. Create a new instance to start streaming again.
+    /// - Note: This method is safe to call multiple times. Create a new instance to start
+    ///         streaming again.
     func close() {
-        closed = true
-        if let eventSource = eventSource {
-            eventSource.close()
-            self.eventSource = nil
+        lock.lock()
+        _closed = true
+        let sources = eventSources
+        eventSources = []
+        lock.unlock()
+
+        for source in sources {
+            source.close()
         }
+    }
+}
+
+extension HorizonRequestError {
+    /// The error a stream item hands to the app for `error` of its StreamingHelper: a
+    /// HorizonRequestError unchanged, an error of the system with the URL of the stream.
+    static func onStream(url: String, error: Error?) -> HorizonRequestError {
+        if let requestError = error as? HorizonRequestError {
+            return requestError
+        }
+        return .errorOnStreamReceive(message: "Error from Horizon on stream with url \(url): \(error?.localizedDescription ?? "nil")")
     }
 }

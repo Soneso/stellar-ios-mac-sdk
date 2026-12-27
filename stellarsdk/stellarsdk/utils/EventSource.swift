@@ -70,9 +70,9 @@ public enum EventSourceState: Sendable {
 ///
 /// The EventSource supports three types of callbacks:
 ///
-/// - `onOpen`: Called when connection is established
+/// - `onOpen`: Called when the server answers a connection with a 2xx status
 /// - `onMessage`: Called for each message received
-/// - `onError`: Called when errors occur
+/// - `onError`: Called once for each connection that fails
 ///
 /// Additionally, named event listeners can be registered for specific event types:
 ///
@@ -84,10 +84,13 @@ public enum EventSourceState: Sendable {
 ///
 /// ## Automatic Reconnection
 ///
-/// Until `close()` is called, the EventSource reconnects whenever a connection ends.
+/// Until `close()` is called or the server answers with status 204, the EventSource reconnects
+/// whenever a connection ends.
 /// Before each reconnect it waits the delay that the server sent with its last `retry:`
 /// field, or 3,000 milliseconds when the server has sent none. After a failed connection,
-/// one that ended with an error or without a 2xx response, it waits at least 1 second.
+/// one that ended with an error or without a 2xx response, it waits at least 1 second. The
+/// orderly end of a connection after a 2xx response is the normal course of a stream and is
+/// not reported.
 ///
 /// ## Last Event ID
 ///
@@ -103,33 +106,42 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     static let DefaultsKey = "com.soneso.eventSource.lastEventId"
     
     let url: URL
-    fileprivate let lastEventIDKey: String
-    fileprivate let receivedString: String?
+    fileprivate var lastEventIDKey: String {
+        let port = String(url.port ?? 80)
+        return "\(EventSource.DefaultsKey).\(url.scheme ?? "").\(url.host ?? "").\(port).\(url.relativePath)"
+    }
     fileprivate var onOpenCallback: ((HTTPURLResponse?) -> Void)?
     fileprivate var onErrorCallback: ((NSError?) -> Void)?
     fileprivate var onMessageCallback: (@Sendable (_ id: String?, _ event: String?, _ data: String?) -> Void)?
 
     /// Current connection state (connecting, open, or closed) of the Server-Sent Events stream.
-    open internal(set) var readyState: EventSourceState
+    open internal(set) var readyState = EventSourceState.closed
     /// The reconnect delay in milliseconds that the server sent with its last `retry` field, 3000 before it sent one.
     /// After a failed connection the wait is at least 1 second (`minimumRetryTimeAfterFailure`).
     open fileprivate(set) var retryTime = 3000
     /// Shortest wait in milliseconds before the reconnect after a failed connection.
     fileprivate static let minimumRetryTimeAfterFailure = 1000
-    // Whether the current connection received a 2xx response; connect() clears it.
-    fileprivate var connectionReceivedSuccessResponse = false
+    // Whether the server refused the current connection with its status, which is reported when it
+    // arrives; connect() clears it.
+    fileprivate var connectionRefused = false
     /// The delay in milliseconds scheduled for the last reconnect, nil before the first.
     internal private(set) var lastScheduledReconnectDelay: Int?
     fileprivate var eventListeners = Dictionary<String, @Sendable (_ id: String?, _ event: String?, _ data: String?) -> Void>()
     fileprivate var headers: Dictionary<String, String>
     internal var urlSession: Foundation.URLSession?
     internal var task: URLSessionDataTask?
-    fileprivate var operationQueue: OperationQueue
+    fileprivate let operationQueue: OperationQueue = {
+        let queue = OperationQueue()
+        // A serial delegate queue keeps the parser's delegate calls in order.
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
     fileprivate var errorBeforeSetErrorCallBack: NSError?
-    internal var receivedDataBuffer: Data
-    fileprivate let uniqueIdentifier: String
+    internal var receivedDataBuffer = Data()
     fileprivate let stateLock = NSLock()
     fileprivate var closedByCaller = false
+    // The streams of eventStream() that close() has to end.
+    fileprivate var eventStreamContinuations = [AsyncStream<(id: String?, event: String?, data: String?)>.Continuation]()
     // Parser state of the record being read. The last event ID buffer lives as long as the
     // EventSource, so a record without an id after a reconnect keeps the resume position.
     fileprivate var pendingEventType = ""
@@ -155,26 +167,18 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// - Note: The connection starts automatically after initialization. Use `onOpen`,
     ///         `onMessage`, and `onError` callbacks to handle connection lifecycle events.
     public init(url: String, headers: [String : String] = [:]) {
-        
         self.url = URL(string: url)!
         self.headers = headers
-        self.readyState = EventSourceState.closed
-        self.operationQueue = OperationQueue()
-        // A serial delegate queue keeps the parser's delegate calls in order.
-        self.operationQueue.maxConcurrentOperationCount = 1
-        self.receivedString = nil
-        self.receivedDataBuffer = Data()
-        
-        let port = String(self.url.port ?? 80)
-        let relativePath = self.url.relativePath
-        let host = self.url.host ?? ""
-        let scheme = self.url.scheme ?? ""
-        
-        self.uniqueIdentifier = "\(scheme).\(host).\(port).\(relativePath)"
-        self.lastEventIDKey = "\(EventSource.DefaultsKey).\(self.uniqueIdentifier)"
-        
         super.init()
         self.connect()
+    }
+
+    /// Creates an EventSource that opens no connection before `connect()` is called, so that no
+    /// answer can arrive before the callbacks are set.
+    init(unconnected url: String, headers: [String : String]) {
+        self.url = URL(string: url)!
+        self.headers = headers
+        super.init()
     }
     
     /// Establishes connection to the Server-Sent Events endpoint, replacing the session of a
@@ -201,7 +205,7 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         configuration.httpAdditionalHeaders = additionalHeaders
         
         self.readyState = EventSourceState.connecting
-        self.connectionReceivedSuccessResponse = false
+        self.connectionRefused = false
         self.urlSession = newSession(configuration)
         self.task = urlSession?.dataTask(with: self.url)
 
@@ -220,31 +224,29 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     
     /// Closes the Server-Sent Events connection and prevents automatic reconnection. A closed
     /// EventSource stays closed: a reconnect scheduled before the call does not open it again.
+    /// The streams of `eventStream()` end. When the call cancels a connection, `onError` gets the
+    /// cancellation, an error with the code `NSURLErrorCancelled`.
     open func close() {
         stateLock.lock()
-        defer { stateLock.unlock() }
         closedByCaller = true
         self.readyState = EventSourceState.closed
         self.urlSession?.invalidateAndCancel()
         self.urlSession = nil
+        let continuations = eventStreamContinuations
+        eventStreamContinuations = []
+        stateLock.unlock()
+
+        for continuation in continuations {
+            continuation.finish()
+        }
     }
 
-    fileprivate func receivedMessageToClose(_ httpResponse: HTTPURLResponse?) -> Bool {
-        guard let response = httpResponse  else {
-            return false
-        }
-        
-        if response.statusCode == 204 {
-            self.close()
-            return true
-        }
-        return false
-    }
-    
     /// Registers a callback to be invoked when the connection opens.
     ///
-    /// The callback is called on the main thread when the Server-Sent Events connection
-    /// is successfully established and transitions to the `open` state.
+    /// The callback is called on the main thread each time the server answers a connection with a
+    /// 2xx status other than 204, after a reconnect too. 204 closes the EventSource without a
+    /// callback. URLSession follows redirects, so the callback gets the response they lead to. Any
+    /// other status goes to `onError`.
     ///
     /// - Parameter onOpenCallback: Closure called when connection opens.
     ///   - Parameter response: The HTTP response received from the server, or nil if unavailable.
@@ -260,39 +262,59 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// }
     /// ```
     open func onOpen(_ onOpenCallback: @escaping (HTTPURLResponse?) -> Void) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         self.onOpenCallback = onOpenCallback
     }
 
     /// Registers a callback to be invoked when an error occurs.
     ///
-    /// The callback is called on the main thread when connection errors occur, including
-    /// network failures, timeouts, or server errors. If an error occurred before this
-    /// callback was registered, it will be immediately invoked with that error.
+    /// The callback is called on the main thread once for each connection that fails: the server
+    /// is not reachable, the connection breaks, or the server answers with a status that is not
+    /// 2xx. If connections failed before a callback was registered, the callback gets the error of
+    /// the last one.
     ///
-    /// - Parameter onErrorCallback: Closure called when errors occur.
-    ///   - Parameter error: The NSError describing the failure, or nil if unavailable.
-    ///                     Common error codes include network connectivity issues,
-    ///                     timeouts, and HTTP errors.
+    /// - Parameter onErrorCallback: Closure called when a connection fails.
+    ///   - Parameter error: The error of the system for a connection that could not be established
+    ///                     or broke. For an error status, an error of the domain `NSURLErrorDomain`
+    ///                     with the code `NSURLErrorBadServerResponse`: its description names the
+    ///                     status, and `userInfo[NSUnderlyingErrorKey]` holds the
+    ///                     `HorizonRequestError` for the status. `NSURLErrorCancelled` after
+    ///                     `close()` cancelled a connection.
     ///
     /// ## Example
     ///
     /// ```swift
     /// eventSource.onError { error in
-    ///     print("Connection error: \(error?.localizedDescription ?? "unknown")")
-    ///     // Handle reconnection or cleanup
+    ///     print("Not connected: \(error?.localizedDescription ?? "unknown")")
     /// }
     /// ```
     ///
-    /// - Note: The EventSource automatically attempts to reconnect after errors
-    ///         unless explicitly closed.
+    /// - Note: The EventSource reconnects by itself after an error until it is closed.
     open func onError(_ onErrorCallback: @escaping (NSError?) -> Void) {
+        stateLock.lock()
         self.onErrorCallback = onErrorCallback
+        let errorBeforeSet = self.errorBeforeSetErrorCallBack
+        self.errorBeforeSetErrorCallBack = nil
+        stateLock.unlock()
 
-        if let errorBeforeSet = self.errorBeforeSetErrorCallBack {
-            DispatchQueue.main.async {
-                self.onErrorCallback?(errorBeforeSet)
+        if let errorBeforeSet = errorBeforeSet {
+            report(errorBeforeSet)
+        }
+    }
+
+    /// Hands `error` to the `onError` callback on the main queue, or keeps it for the callback that
+    /// is registered next.
+    fileprivate func report(_ error: NSError) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.stateLock.lock()
+            let callback = self.onErrorCallback
+            if callback == nil {
+                self.errorBeforeSetErrorCallBack = error
             }
-            self.errorBeforeSetErrorCallBack = nil
+            self.stateLock.unlock()
+            callback?(error)
         }
     }
 
@@ -321,6 +343,8 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// }
     /// ```
     open func onMessage(_ onMessageCallback: @escaping @Sendable (_ id: String?, _ event: String?, _ data: String?) -> Void) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         self.onMessageCallback = onMessageCallback
     }
 
@@ -354,6 +378,8 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// - Note: Only one handler can be registered per event type. Registering a new handler
     ///         for an event type will replace any existing handler for that type.
     open func addEventListener(_ event: String, handler: @escaping @Sendable (_ id: String?, _ event: String?, _ data: String?) -> Void) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         self.eventListeners[event] = handler
     }
 
@@ -364,6 +390,8 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     ///
     /// - Parameter event: The event type name to stop listening for.
     open func removeEventListener(_ event: String) -> Void {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         self.eventListeners.removeValue(forKey: event)
     }
 
@@ -372,16 +400,17 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// - Returns: Array of event type names that currently have registered handlers.
     ///           Does not include the default "message" event type handled by `onMessage`.
     open func events() -> Array<String> {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         return Array(self.eventListeners.keys)
     }
 
     /// URLSessionDataDelegate method called when data is received from the stream.
     open func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        if self.receivedMessageToClose(dataTask.response as? HTTPURLResponse) {
-            return
-        }
-        
-        if self.readyState != EventSourceState.open {
+        stateLock.lock()
+        let isOpen = dataTask === self.task && self.readyState == EventSourceState.open
+        stateLock.unlock()
+        guard isOpen else {
             return
         }
         
@@ -393,56 +422,90 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     /// URLSessionDataDelegate method called when the initial response is received from the server.
     open func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        self.connectionReceivedSuccessResponse = (200...299).contains((response as? HTTPURLResponse)?.statusCode ?? 0)
-        completionHandler(URLSession.ResponseDisposition.allow)
-        
-        if self.receivedMessageToClose(dataTask.response as? HTTPURLResponse) {
+        stateLock.lock()
+        guard dataTask === self.task, !closedByCaller else {
+            stateLock.unlock()
+            completionHandler(.cancel)
             return
         }
-        
-        self.readyState = EventSourceState.open
-        DispatchQueue.main.async { [weak self] in
-            self?.onOpenCallback?(response as? HTTPURLResponse)
+
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        switch status {
+        case 204:
+            // Without a current task, the end of this connection is not reported.
+            self.task = nil
+            stateLock.unlock()
+            completionHandler(.cancel)
+            self.close()
+        case 200...299:
+            self.readyState = EventSourceState.open
+            stateLock.unlock()
+            completionHandler(.allow)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.stateLock.lock()
+                let callback = self.onOpenCallback
+                self.stateLock.unlock()
+                callback?(response as? HTTPURLResponse)
+            }
+        default:
+            self.connectionRefused = true
+            stateLock.unlock()
+            report(EventSource.refusalError(status: status))
+            // The cancelled task completes, which schedules the reconnect.
+            completionHandler(.cancel)
         }
+    }
+
+    /// The error that `onError` gets for a connection the server refused with `status`.
+    fileprivate static func refusalError(status: Int) -> NSError {
+        let message = "The server answered with HTTP status \(status)"
+        let requestError = ServiceHelper.requestError(status: status, message: message, document: nil)
+        return NSError(domain: NSURLErrorDomain,
+                       code: NSURLErrorBadServerResponse,
+                       userInfo: [NSLocalizedDescriptionKey: message, NSUnderlyingErrorKey: requestError as NSError])
     }
 
     /// URLSessionDelegate method called when the connection completes or encounters an error.
     open func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let error = error as NSError?
+        stateLock.lock()
+        guard task === self.task else {
+            stateLock.unlock()
+            return
+        }
+        self.task = nil
         self.readyState = EventSourceState.closed
+        let closed = self.closedByCaller
+        let refused = self.connectionRefused
+        stateLock.unlock()
+
         // A record that the stream ended in the middle of is discarded, its id included.
         self.receivedDataBuffer.removeAll()
         self.lastEventIdBuffer = self.lastDispatchedEventId
         self.lastLineEndedWithCarriageReturn = false
         self.pendingEventType = ""
         self.pendingData = []
-        
-        if self.receivedMessageToClose(task.response as? HTTPURLResponse) {
-            return
-        }
 
-        if let nsError = error as NSError?, nsError.code == -999 {
-            // User cancelled (-999), don't reconnect
-        } else {
-            // For all other errors or nil error, attempt reconnection. A failed connection, one
-            // that ended with an error or without a 2xx response, waits at least 1 second.
-            let failed = error != nil || !self.connectionReceivedSuccessResponse
-            let delay = failed ? max(self.retryTime, EventSource.minimumRetryTimeAfterFailure) : self.retryTime
-            self.lastScheduledReconnectDelay = delay
-            let nanoseconds = Double(delay) / 1000.0 * Double(NSEC_PER_SEC)
-            let delayTime = DispatchTime.now() + Double(Int64(nanoseconds)) / Double(NSEC_PER_SEC)
-            DispatchQueue.main.asyncAfter(deadline: delayTime) { [weak self] in
-                // connect() checks whether close() was called during the delay.
-                self?.connect()
-            }
-            return
+        // Of a connection that close() ended, only the cancellation is reported.
+        let cancelled = error?.domain == NSURLErrorDomain && error?.code == NSURLErrorCancelled
+        if let error = error, !refused, !closed || cancelled {
+            report(error)
         }
-        
-        DispatchQueue.main.async { [weak self] in
-            if let errorCallback = self?.onErrorCallback {
-                errorCallback(error as NSError?)
-            } else {
-                self?.errorBeforeSetErrorCallBack = error as NSError?
-            }
+        if !closed {
+            scheduleReconnect(afterFailure: error != nil || refused)
+        }
+    }
+
+    /// Connects again after the delay the server asked for, after a failed connection at least 1 second.
+    fileprivate func scheduleReconnect(afterFailure failed: Bool) {
+        let delay = failed ? max(self.retryTime, EventSource.minimumRetryTimeAfterFailure) : self.retryTime
+        self.lastScheduledReconnectDelay = delay
+        let nanoseconds = Double(delay) / 1000.0 * Double(NSEC_PER_SEC)
+        let delayTime = DispatchTime.now() + Double(Int64(nanoseconds)) / Double(NSEC_PER_SEC)
+        DispatchQueue.main.asyncAfter(deadline: delayTime) { [weak self] in
+            // connect() checks whether close() was called during the delay.
+            self?.connect()
         }
     }
     
@@ -534,15 +597,15 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         guard hasData else {
             return
         }
-        if eventType == "message", let onMessage = self.onMessageCallback {
-            DispatchQueue.main.async {
-                onMessage(id, "message", data)
-            }
-        }
-        if let handler = self.eventListeners[eventType] {
-            DispatchQueue.main.async {
-                handler(id, eventType, data)
-            }
+        // The callbacks are read on the main queue, so one that is registered there right after the
+        // initializer gets the first record too.
+        DispatchQueue.main.async {
+            self.stateLock.lock()
+            let onMessage = eventType == "message" ? self.onMessageCallback : nil
+            let handler = self.eventListeners[eventType]
+            self.stateLock.unlock()
+            onMessage?(id, eventType, data)
+            handler?(id, eventType, data)
         }
     }
     
@@ -582,7 +645,9 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// }
     /// ```
     ///
-    /// - Note: The stream will continue until the EventSource is closed or an error occurs.
+    /// - Note: The stream ends when the EventSource is closed, by `close()` or by a 204 answer of
+    ///         the server. It goes on after a failed connection, which `onError` reports. Ending
+    ///         the iteration closes the EventSource.
     ///         Only one AsyncStream should be active per EventSource instance.
     open func eventStream() -> AsyncStream<(id: String?, event: String?, data: String?)> {
         AsyncStream { continuation in
@@ -590,14 +655,20 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                 continuation.yield((id: id, event: event, data: data))
             }
 
-            self.onError { error in
-                continuation.finish()
-            }
-
             continuation.onTermination = { @Sendable [weak self] _ in
                 DispatchQueue.main.async {
                     self?.close()
                 }
+            }
+
+            stateLock.lock()
+            let isClosed = closedByCaller
+            if !isClosed {
+                eventStreamContinuations.append(continuation)
+            }
+            stateLock.unlock()
+            if isClosed {
+                continuation.finish()
             }
         }
     }
