@@ -459,7 +459,7 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     /// The error that `onError` gets for a connection the server refused with `status`.
     fileprivate static func refusalError(status: Int) -> NSError {
-        let message = "The server answered with HTTP status \(status)"
+        let message = ServiceHelper.statusMessage(status)
         let requestError = ServiceHelper.requestError(status: status, message: message, document: nil)
         return NSError(domain: NSURLErrorDomain,
                        code: NSURLErrorBadServerResponse,

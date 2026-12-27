@@ -358,7 +358,7 @@ enum SimulationTransportFailure: CaseIterable {
             XCTAssertEqual(response.message, "Internal error", file: file, line: line)
             XCTAssertNil(response.data, file: file, line: line)
         case (.http500, .requestFailed(let message)):
-            XCTAssertEqual(message, "Internal Server Error", file: file, line: line)
+            XCTAssertEqual(message, "The server answered with HTTP status 500: Internal Server Error", file: file, line: line)
         case (.unparsable, .parsingResponseFailed(let message, let responseData)):
             XCTAssertEqual(message, "Invalid JSON", file: file, line: line)
             XCTAssertEqual(responseData, Data("<html><body>Service Unavailable</body></html>".utf8),

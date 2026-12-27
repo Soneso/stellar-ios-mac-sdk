@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Breaking: `AnchorTransactionStatus` (SEP-6) has the new case `onHold` for a transaction that the anchor holds for additional checks. A `switch` over the status without `default` must handle it. In 3.19.0, `getTransaction` and `getTransactions` failed with `.parsingResponseFailed` when the anchor sent this status.
+- The message of `HorizonRequestError.requestFailed` and `SorobanRpcRequestError.requestFailed` names the HTTP status when the answer of the server is not JSON, for example when a proxy answers with 502 and an HTML page. The text of the server follows if it sent one. In 3.19.0, the message was that text alone, and empty if the server sent none.
 
 ### Fixed
 - A SEP-45 login with `WebAuthForContracts.jwtToken` says so when it has no RPC URL to read the latest ledger from. The error is `.parsingError`, and its message names `sorobanRpcUrl` and `signatureExpirationLedger`. Only testnet has a default URL. In 3.19.0, the default for every other network was `https://soroban.stellar.org`, a website, and the login failed without naming the cause.
