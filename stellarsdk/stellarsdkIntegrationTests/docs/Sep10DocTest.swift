@@ -54,6 +54,7 @@ class Sep10DocTest: XCTestCase {
     private func buildChallenge(
         serverKeyPair: KeyPair,
         accountId: String,
+        homeDomain: String,
         memo: UInt64? = nil
     ) -> String {
         let transactionAccount = Account(keyPair: serverKeyPair, sequenceNumber: -1)
@@ -63,7 +64,7 @@ class Sep10DocTest: XCTestCase {
         )
         let operation1 = ManageDataOperation(
             sourceAccountId: accountId,
-            name: domain + " auth",
+            name: homeDomain + " auth",
             data: generateNonce(length: 48)?.data(using: .utf8)
         )
         let operation2 = ManageDataOperation(
@@ -136,9 +137,13 @@ class Sep10DocTest: XCTestCase {
                 mock.statusCode = 400
                 return "{\"error\": \"Missing account parameter\"}"
             }
+            guard let homeDomain = mock.variables["home_domain"], [self.domain, "other-domain.com"].contains(homeDomain) else {
+                mock.statusCode = 400
+                return "{\"error\": \"home_domain is missing or not served\"}"
+            }
             mock.statusCode = 200
             let memo: UInt64? = mock.variables["memo"].flatMap { UInt64($0) }
-            return self.buildChallenge(serverKeyPair: serverKeyPair, accountId: account, memo: memo)
+            return self.buildChallenge(serverKeyPair: serverKeyPair, accountId: account, homeDomain: homeDomain, memo: memo)
         }
         ServerMock.add(mock: RequestMock(
             host: "api.stellar.org",
@@ -512,29 +517,24 @@ class Sep10DocTest: XCTestCase {
         registerChallengeMock(serverKeyPair: serverKeyPair)
         registerSendChallengeMock(validClientPublicKeys: [clientPublicKey])
 
+        // The mock server serves other-domain.com besides its own domain.
         let webAuth = WebAuthenticator(
             authEndpoint: authServer,
             network: .testnet,
             serverSigningKey: serverPublicKey,
-            serverHomeDomain: domain
+            serverHomeDomain: "other-domain.com"
         )
 
-        // The homeDomain parameter is passed to the server as a query parameter.
-        // Our mock does not filter on it, so it still returns a valid challenge for domain.
         let jwtResult = await webAuth.jwtToken(
             forUserAccount: clientKeyPair.accountId,
-            signers: [clientKeyPair],
-            homeDomain: "other-domain.com"
+            signers: [clientKeyPair]
         )
 
-        // The challenge is built with our mock domain so validation of homeDomain
-        // against the challenge's first ManageData key will use "place.domain.com auth".
-        // Since the WebAuthenticator's serverHomeDomain is "place.domain.com", this passes.
         switch jwtResult {
         case .success(let jwtToken):
             XCTAssertTrue(jwtToken.hasPrefix("eyJ"))
         case .failure(let error):
-            XCTFail("Home domain override authentication failed: \(error)")
+            XCTFail("Authentication at another home domain failed: \(error)")
         }
     }
 

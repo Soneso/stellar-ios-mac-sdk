@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `URIScheme.getPayOperationURI` also takes the memo type as SEP-7 names it: `"MEMO_TEXT"`, `"MEMO_ID"`, `"MEMO_HASH"` or `"MEMO_RETURN"`. The source comment of 3.19.0 listed these names, but a link created with one of them, or with `nil`, had no memo. Links created with `MemoTypeAsString.TEXT` or `.ID`, or without `memoType`, had it.
 - `URIScheme.getPayOperationURI` takes a hash for `MemoTypeAsString.HASH` and `.RETURN` as base64 text, for example `hash.base64EncodedString()`. In 3.19.0, the SDK encoded this text a second time, and a wallet got 44 bytes instead of the 32 bytes of the hash.
 - `URIScheme.getPayOperationURI` and `getSignTransactionURI` take a `message` of up to 300 characters. In 3.19.0, a link with a message of exactly 300 characters did not carry it.
+- `WebAuthenticator.jwtToken` logs in at the domain you passed to `from(domain:network:)`, also when the server serves several domains. In 3.19.0, the request named this domain only if you passed it a second time, as `homeDomain`. Without it, such a server could answer for another domain, and the login failed with the validation error `.invalidHomeDomain`.
+- `WebAuthenticator.jwtToken` fails with `.signingError` when one of the `signers` has no private key, and `signTransaction` returns `nil` for such a key pair. In 3.19.0, both added an invalid signature for it, and the server refused the login.
+- `WebAuthenticator.from(domain:network:)` gives `.invalidDomain` for an unusable domain name and `.invalidToml` for a `stellar.toml` that it cannot load or parse, also when the domain is unreachable. In 3.19.0, the two errors were swapped.
 
 ## [3.19.0] - 2026-12-23
 
