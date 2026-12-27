@@ -623,6 +623,7 @@ class InteractiveServiceAdditionalTestCase: XCTestCase {
         XCTAssertNil(request.kycFields)
         XCTAssertNil(request.kycOrganizationFields)
         XCTAssertNil(request.kycFinancialAccountFields)
+        XCTAssertNil(request.kycOrganizationFinancialAccountFields)
         XCTAssertNil(request.customFields)
         XCTAssertNil(request.customFiles)
     }
@@ -648,6 +649,7 @@ class InteractiveServiceAdditionalTestCase: XCTestCase {
         XCTAssertNil(request.kycFields)
         XCTAssertNil(request.kycOrganizationFields)
         XCTAssertNil(request.kycFinancialAccountFields)
+        XCTAssertNil(request.kycOrganizationFinancialAccountFields)
         XCTAssertNil(request.customFields)
         XCTAssertNil(request.customFiles)
     }

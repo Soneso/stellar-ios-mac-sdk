@@ -821,7 +821,7 @@ class InteractiveServiceTestCase: XCTestCase {
 
         let params = req.toParameters()
 
-        XCTAssertNotNil(params["birth_date"])
+        XCTAssertEqual(params["birth_date"].map { String(decoding: $0, as: UTF8.self) }, "1970-01-01")
     }
 
     func testDepositRequestWithOccupationField() {
