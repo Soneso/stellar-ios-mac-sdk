@@ -95,11 +95,17 @@ public struct Sep24Transaction: Decodable , Sendable {
     public let amountOutAsset:String?
 
     /// Amount of fee charged by anchor.
+    /// SEP-24 deprecates this field in favor of `fee_details`, see `feeDetails`.
     public let amountFee:String?
 
     /// The asset in which fees are calculated in. Must be present if the deposit/withdraw was made using non-equivalent assets.
     /// The value must be in SEP-38 Asset Identification Format.
+    /// SEP-24 deprecates this field in favor of `fee_details`, see `feeDetails`.
     public let amountFeeAsset:String?
+
+    /// The fee charged by the anchor: the total, its asset and, if the anchor lists them, the single fees.
+    /// Nil if the anchor sends no `fee_details`, or one without a required part. The transaction can be read in both cases.
+    public let feeDetails:Sep24FeeDetails?
 
     /// The ID of the quote used when creating this transaction. Should be present if a quote_id
     /// was included in the POST /transactions/deposit/interactive or POST /transactions/withdraw/interactive request.
@@ -181,6 +187,7 @@ public struct Sep24Transaction: Decodable , Sendable {
         case amountOutAsset = "amount_out_asset"
         case amountFee = "amount_fee"
         case amountFeeAsset = "amount_fee_asset"
+        case feeDetails = "fee_details"
         case quoteId = "quote_id"
         case startedAt = "started_at"
         case completedAt = "completed_at"
@@ -218,6 +225,7 @@ public struct Sep24Transaction: Decodable , Sendable {
         amountOutAsset = try values.decodeIfPresent(String.self, forKey: .amountOutAsset)
         amountFee = try values.decodeIfPresent(String.self, forKey: .amountFee)
         amountFeeAsset = try values.decodeIfPresent(String.self, forKey: .amountFeeAsset)
+        feeDetails = try? values.decodeIfPresent(Sep24FeeDetails.self, forKey: .feeDetails)
         quoteId = try values.decodeIfPresent(String.self, forKey: .quoteId)
         
         let startedAtStr = try values.decode(String.self, forKey: .startedAt)
@@ -344,5 +352,84 @@ public struct Sep24RefundPayment: Decodable , Sendable {
         idType = try values.decode(String.self, forKey: .idType)
         amount = try values.decode(String.self, forKey: .amount)
         fee = try values.decode(String.self, forKey: .fee)
+    }
+}
+
+/// Detailed breakdown of fees charged for a transaction.
+///
+/// Provides the total fee amount, the asset in which fees are charged, and an optional
+/// itemized breakdown of individual fee components.
+///
+/// See also:
+/// - [Sep24Transaction] for the parent transaction
+/// - [SEP-0024](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0024.md)
+public struct Sep24FeeDetails: Decodable, Sendable {
+
+    /// The total amount of fee applied.
+    public let total:String
+
+    /// The asset in which the fee is applied, represented through the SEP-38 Asset Identification Format.
+    public let asset:String
+
+    /// An array of objects detailing the individual fee components applied to the transaction.
+    /// Read from `breakdown`, or from `details` if `breakdown` is missing or null. Nil if the anchor sends no list.
+    public let breakdown:[Sep24FeeDetailsBreakdown]?
+
+    private enum CodingKeys: String, CodingKey {
+        case total
+        case asset
+        case breakdown
+        case details
+    }
+
+    /// Creates a new instance by decoding from the given decoder.
+    ///
+    /// - Parameter decoder: The decoder containing the data
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        total = try values.decode(String.self, forKey: .total)
+        asset = try values.decode(String.self, forKey: .asset)
+        if let breakdown = try values.decodeIfPresent([Sep24FeeDetailsBreakdown].self, forKey: .breakdown) {
+            self.breakdown = breakdown
+        } else {
+            // Fall back to `details` for anchors that use the SEP-6 list key in SEP-24.
+            self.breakdown = try values.decodeIfPresent([Sep24FeeDetailsBreakdown].self, forKey: .details)
+        }
+    }
+}
+
+/// Individual fee component in a transaction fee breakdown.
+///
+/// Represents a single fee item within `Sep24FeeDetails`, allowing anchors to show
+/// itemized pricing to users.
+///
+/// See also:
+/// - [Sep24FeeDetails] for the parent fee details object
+/// - [SEP-0024](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0024.md)
+public struct Sep24FeeDetailsBreakdown: Decodable, Sendable {
+
+    /// The name of the fee, for example ACH fee, Brazilian conciliation fee, or Service fee.
+    public let name:String
+
+    /// A text describing the fee. Nil if the anchor sends none.
+    public let description:String?
+
+    /// The amount of asset applied. If `breakdown` is provided, the sum of its amounts should equal `total`.
+    public let amount:String
+
+    private enum CodingKeys: String, CodingKey {
+        case name
+        case description
+        case amount
+    }
+
+    /// Creates a new instance by decoding from the given decoder.
+    ///
+    /// - Parameter decoder: The decoder containing the data
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        name = try values.decode(String.self, forKey: .name)
+        description = try values.decodeIfPresent(String.self, forKey: .description)
+        amount = try values.decode(String.self, forKey: .amount)
     }
 }
