@@ -18,7 +18,8 @@ public enum TransferServerServiceForDomainEnum: Sendable {
 
 /// Result enum for SEP-6 deposit requests.
 public enum DepositResponseEnum: Sendable {
-    /// Successfully initiated deposit with instructions for transferring external assets to anchor.
+    /// Successfully initiated deposit, with instructions for transferring external assets to the anchor if it
+    /// has them already. Otherwise they come with `GET /transaction`.
     case success(response: DepositResponse)
     /// Failed to initiate deposit due to authentication, validation, or anchor service error.
     case failure(error: TransferServerError)
@@ -181,7 +182,8 @@ public final class TransferServerService: @unchecked Sendable {
     /// Initiates a SEP-6 deposit flow to convert external assets into Stellar tokens via an anchor.
     ///
     /// - Parameter request: Deposit request containing asset code, destination account, and optional parameters
-    /// - Returns: DepositResponseEnum with instructions for transferring external assets to the anchor, or an error
+    /// - Returns: DepositResponseEnum with instructions for transferring external assets to the anchor if it has them
+    ///   already (otherwise they come with `GET /transaction`), or an error
     public func deposit(request: DepositRequest) async -> DepositResponseEnum {
         var requestPath = "/deposit?asset_code=\(request.assetCode.urlQueryValueEncoded)&account=\(request.account.urlQueryValueEncoded)"
         if let memoType = request.memoType {
@@ -250,7 +252,8 @@ public final class TransferServerService: @unchecked Sendable {
     /// Initiates a SEP-6 deposit with asset conversion using SEP-38 quotes for non-equivalent token exchange.
     ///
     /// - Parameter request: Exchange deposit request specifying source asset, destination asset, amount, and account
-    /// - Returns: DepositResponseEnum with conversion details and instructions, or an error
+    /// - Returns: DepositResponseEnum with instructions for transferring external assets to the anchor if it has them
+    ///   already (otherwise they come with `GET /transaction`), or an error
     public func depositExchange(request: DepositExchangeRequest) async -> DepositResponseEnum {
         var requestPath = "/deposit-exchange?destination_asset=\(request.destinationAsset.urlQueryValueEncoded)&source_asset=\(request.sourceAsset.urlQueryValueEncoded)&amount=\(request.amount.urlQueryValueEncoded)&account=\(request.account.urlQueryValueEncoded)"
         if let quoteId = request.quoteId {

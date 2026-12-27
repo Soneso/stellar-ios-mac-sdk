@@ -369,6 +369,42 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         ServerMock.remove(mock: mock)
     }
 
+    func testDepositWithoutHow() async {
+        await assertDepositWithoutHow(path: "/deposit") {
+            await transferServerService.deposit(request: DepositRequest(assetCode: "USD", account: "GTEST"))
+        }
+    }
+
+    /// Answers `GET <path>` with a deposit that has an `id` and `instructions` but no `how`, and
+    /// checks that `send` returns both and an empty `how`.
+    private func assertDepositWithoutHow(path: String, file: StaticString = #filePath, line: UInt = #line,
+                                         send: () async -> DepositResponseEnum) async {
+        let mock = RequestMock(host: testHost, path: path, httpMethod: "GET") { _, _ in
+            """
+            {
+                "id": "test-deposit-id",
+                "instructions": {
+                    "organization.bank_number": {"value": "121122676", "description": "US bank routing number"}
+                }
+            }
+            """
+        }
+        ServerMock.add(mock: mock)
+
+        switch await send() {
+        case .success(let response):
+            XCTAssertEqual(response.how, "", file: file, line: line)
+            XCTAssertEqual(response.id, "test-deposit-id", file: file, line: line)
+            XCTAssertEqual(response.instructions?.count, 1, file: file, line: line)
+            XCTAssertEqual(response.instructions?["organization.bank_number"]?.value, "121122676", file: file, line: line)
+            XCTAssertEqual(response.instructions?["organization.bank_number"]?.description, "US bank routing number", file: file, line: line)
+        case .failure(let error):
+            XCTFail("Expected success, got error: \(error)", file: file, line: line)
+        }
+
+        ServerMock.remove(mock: mock)
+    }
+
     // MARK: - depositExchange Tests (Additional Coverage)
 
     func testDepositExchangeWithAllOptionalParameters() async {
@@ -513,6 +549,17 @@ final class TransferServerServiceAdditionalUnitTests: XCTestCase {
         }
 
         ServerMock.remove(mock: mock)
+    }
+
+    func testDepositExchangeWithoutHow() async {
+        await assertDepositWithoutHow(path: "/deposit-exchange") {
+            await transferServerService.depositExchange(request: DepositExchangeRequest(
+                destinationAsset: "stellar:USDC:GTEST",
+                sourceAsset: "iso4217:USD",
+                amount: "100",
+                account: "GTEST"
+            ))
+        }
     }
 
     // MARK: - withdraw Tests (Additional Coverage)

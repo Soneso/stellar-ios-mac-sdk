@@ -12,7 +12,8 @@ import Foundation
 ///
 /// This response is returned by GET /deposit and GET /deposit-exchange requests in SEP-6.
 /// It provides instructions for how to complete the deposit, including where to send the
-/// off-chain funds and any additional information needed.
+/// off-chain funds and any additional information needed, if the anchor has them already.
+/// Otherwise they come with GET /transaction.
 ///
 /// The wallet should use the transaction ID to query the GET /transaction endpoint to check
 /// the status of the deposit.
@@ -21,6 +22,7 @@ import Foundation
 public struct DepositResponse: Decodable , Sendable {
 
     /// (Deprecated, use instructions instead) Terse but complete instructions for how to deposit the asset. In the case of most cryptocurrencies it is just an address to which the deposit should be sent.
+    /// Empty if the anchor does not send it.
     public let how:String
     
     /// (optional) JSON object containing the SEP-9 financial account fields that describe how to complete the off-chain deposit.
@@ -68,7 +70,7 @@ public struct DepositResponse: Decodable , Sendable {
      */
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        how = try values.decode(String.self, forKey: .how)
+        how = try values.decodeIfPresent(String.self, forKey: .how) ?? ""
         id = try values.decodeIfPresent(String.self, forKey: .id)
         eta = try values.decodeIfPresent(Int.self, forKey: .eta)
         minAmount = try values.decodeIfPresent(Double.self, forKey: .minAmount)
