@@ -12,7 +12,8 @@ import Foundation
 public enum WebAuthenticatorError: Error, Sendable {
     /// The provided domain is not a valid URL or domain format.
     case invalidDomain
-    /// The stellar.toml file could not be parsed or is malformed.
+    /// The stellar.toml file could not be loaded, also because the domain is unreachable, or could not
+    /// be parsed.
     case invalidToml
     /// The stellar.toml file does not specify a WEB_AUTH_ENDPOINT.
     case noAuthEndpoint
@@ -60,7 +61,8 @@ public enum GetJWTTokenError: Error, Sendable {
     case parsingError(Error)
     /// Challenge transaction validation failed due to security or protocol violation.
     case validationErrorError(ChallengeValidationError)
-    /// Failed to sign the challenge transaction with the provided signing key.
+    /// Failed to sign the challenge transaction with the provided signers, for example because one of
+    /// them has no private key.
     case signingError
 }
 
@@ -125,7 +127,7 @@ public enum ChallengeValidationResponseEnum: Sendable {
 /// ```swift
 /// // Step 1: Create WebAuthenticator from anchor domain
 /// let result = await WebAuthenticator.from(
-///     domain: "https://testanchor.stellar.org",
+///     domain: "testanchor.stellar.org",
 ///     network: .testnet
 /// )
 ///
@@ -135,8 +137,7 @@ public enum ChallengeValidationResponseEnum: Sendable {
 ///     let userKeyPair = try KeyPair(secretSeed: "S...")
 ///     let jwtResult = await webAuth.jwtToken(
 ///         forUserAccount: userKeyPair.accountId,
-///         signers: [userKeyPair],
-///         homeDomain: "testanchor.stellar.org"
+///         signers: [userKeyPair]
 ///     )
 ///
 ///     switch jwtResult {
@@ -276,9 +277,9 @@ public final class WebAuthenticator: Sendable {
         case .failure(let error):
             switch error {
             case .invalidDomain:
-                return .failure(error: .invalidToml)
-            case .invalidToml:
                 return .failure(error: .invalidDomain)
+            case .invalidToml:
+                return .failure(error: .invalidToml)
             }
         }
     }
@@ -306,8 +307,8 @@ public final class WebAuthenticator: Sendable {
     ///
     /// - Parameter forUserAccount: The Stellar account ID (starting with G or M) to authenticate
     /// - Parameter memo: ID memo for the account. Required if the account is muxed (starts with M) and accountId starts with G
-    /// - Parameter signers: Array of KeyPair objects with secret keys for signing the challenge. For multi-sig accounts, include all required signers
-    /// - Parameter homeDomain: The anchor's domain hosting the stellar.toml file. Optional but recommended
+    /// - Parameter signers: Array of KeyPair objects with secret keys for signing the challenge. For multi-sig accounts, include all required signers. A signer without a private key fails the login with `.signingError`
+    /// - Parameter homeDomain: Normally left out, the SDK then sends `serverHomeDomain`. To log in at another domain, create a WebAuthenticator for that domain, because an answer for any other domain than `serverHomeDomain` fails the validation with `.invalidHomeDomain`
     /// - Parameter clientDomain: Domain of the client application for mutual authentication. Used to prove the client's identity to the server
     /// - Parameter clientDomainAccountKeyPair: KeyPair for client domain signing. If it includes a private key, it will be used directly. If only public key, use clientDomainSigningFunction
     /// - Parameter clientDomainSigningFunction: Function for remote client domain signing. Accepts base64 XDR transaction, returns signed transaction. Use when client domain signing occurs on a server
@@ -318,8 +319,7 @@ public final class WebAuthenticator: Sendable {
     /// let userKeyPair = try KeyPair(secretSeed: "S...")
     /// let result = await webAuth.jwtToken(
     ///     forUserAccount: userKeyPair.accountId,
-    ///     signers: [userKeyPair],
-    ///     homeDomain: "testanchor.stellar.org"
+    ///     signers: [userKeyPair]
     /// )
     /// ```
     public func jwtToken(forUserAccount accountId:String, memo:UInt64? = nil, signers:[KeyPair], homeDomain:String? = nil, clientDomain:String? = nil, clientDomainAccountKeyPair:KeyPair? = nil, clientDomainSigningFunction:((_:String) async throws -> String)? = nil) async -> GetJWTTokenResponseEnum {
@@ -372,12 +372,12 @@ public final class WebAuthenticator: Sendable {
     /// Requests a SEP-10 challenge transaction from the authentication server.
     /// - Parameter forAccount: The Stellar account ID to authenticate
     /// - Parameter memo: Optional ID memo. Required for muxed accounts starting with G, prohibited for accounts starting with M
-    /// - Parameter homeDomain: Optional anchor domain for verification
+    /// - Parameter homeDomain: Normally left out, the SDK then sends `serverHomeDomain`. To log in at another domain, create a WebAuthenticator for that domain, because an answer for any other domain than `serverHomeDomain` fails the validation with `.invalidHomeDomain`
     /// - Parameter clientDomain: Optional client domain for mutual authentication
     /// - Returns: ChallengeResponseEnum with base64-encoded challenge transaction or error
     public func getChallenge(forAccount accountId:String, memo:UInt64? = nil, homeDomain:String? = nil, clientDomain:String? = nil) async -> ChallengeResponseEnum {
         
-        var path = (homeDomain != nil) ? "?account=\(accountId.urlQueryValueEncoded)&home_domain=\(homeDomain!.urlQueryValueEncoded)" : "?account=\(accountId.urlQueryValueEncoded)"
+        var path = "?account=\(accountId.urlQueryValueEncoded)&home_domain=\((homeDomain ?? serverHomeDomain).urlQueryValueEncoded)"
 
         if let cd = clientDomain {
             path.append("&client_domain=\(cd.urlQueryValueEncoded)");
@@ -551,9 +551,13 @@ public final class WebAuthenticator: Sendable {
     /// Signs a challenge transaction with the provided keypairs.
     /// - Parameter transactionEnvelopeXDR: The transaction envelope to sign
     /// - Parameter keyPairs: Array of keypairs to sign the transaction with
-    /// - Returns: Base64-encoded signed transaction XDR, or nil if signing fails
+    /// - Returns: Base64-encoded signed transaction XDR, or nil if signing fails. When a keypair has no private key, the result is nil and the envelope gets no signature
     public func signTransaction(transactionEnvelopeXDR: TransactionEnvelopeXDR, keyPairs:[KeyPair]) -> String? {
         let envelopeXDR = transactionEnvelopeXDR
+        // The signatures go into the caller's envelope, so no key pair signs unless all of them can.
+        guard keyPairs.allSatisfy({ $0.privateKey != nil }) else {
+            return nil
+        }
         do {
             switch envelopeXDR {
             case .feeBump(_):

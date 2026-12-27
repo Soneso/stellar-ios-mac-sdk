@@ -11,6 +11,13 @@ import stellarsdk
 
 class WebAuthenticatorSendChallengeResponseMock: ResponsesMock {
     var address: String
+    let token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJHQTZVSVhYUEVXWUZJTE5VSVdBQzM3WTRRUEVaTVFWREpIREtWV0ZaSjJLQ1dVQklVNUlYWk5EQSIsImp0aSI6IjE0NGQzNjdiY2IwZTcyY2FiZmRiZGU2MGVhZTBhZDczM2NjNjVkMmE2NTg3MDgzZGFiM2Q2MTZmODg1MTkwMjQiLCJpc3MiOiJodHRwczovL2ZsYXBweS1iaXJkLWRhcHAuZmlyZWJhc2VhcHAuY29tLyIsImlhdCI6MTUzNDI1Nzk5NCwiZXhwIjoxNTM0MzQ0Mzk0fQ.8nbB83Z6vGBgC1X9r3N6oQCFTBzDiITAfCJasRft0z0"
+    private let recorder = WebAuthenticatorRequestRecorder()
+
+    /// The number of challenges submitted.
+    var submissionCount: Int {
+        return recorder.all.count
+    }
     
     init(address:String) {
         self.address = address
@@ -20,6 +27,7 @@ class WebAuthenticatorSendChallengeResponseMock: ResponsesMock {
     
     override func requestMock() -> RequestMock {
         let handler: MockHandler = { [weak self] mock, request in
+            self?.recorder.record(request)
             if let data = request.httpBodyStream?.readfully(), let json = try! JSONSerialization.jsonObject(with: data, options : .allowFragments) as? [String:Any] {
                 if let key = json["transaction"] as? String {
                     let transactionEnvelope = try! TransactionEnvelopeXDR(xdr: key)
@@ -69,7 +77,7 @@ class WebAuthenticatorSendChallengeResponseMock: ResponsesMock {
     func requestSuccess() -> String {
         return """
         {
-        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJHQTZVSVhYUEVXWUZJTE5VSVdBQzM3WTRRUEVaTVFWREpIREtWV0ZaSjJLQ1dVQklVNUlYWk5EQSIsImp0aSI6IjE0NGQzNjdiY2IwZTcyY2FiZmRiZGU2MGVhZTBhZDczM2NjNjVkMmE2NTg3MDgzZGFiM2Q2MTZmODg1MTkwMjQiLCJpc3MiOiJodHRwczovL2ZsYXBweS1iaXJkLWRhcHAuZmlyZWJhc2VhcHAuY29tLyIsImlhdCI6MTUzNDI1Nzk5NCwiZXhwIjoxNTM0MzQ0Mzk0fQ.8nbB83Z6vGBgC1X9r3N6oQCFTBzDiITAfCJasRft0z0"
+        "token": "\(token)"
         }
         """
     }

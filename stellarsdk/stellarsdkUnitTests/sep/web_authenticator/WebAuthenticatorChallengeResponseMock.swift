@@ -12,6 +12,17 @@ import stellarsdk
 class WebAuthenticatorChallengeResponseMock: ResponsesMock {
     var address: String
     var serverKeyPair: KeyPair
+    /// The home domain of a valid challenge for the value of `home_domain` in the request.
+    var challengeHomeDomain: (String?) -> String = { _ in "place.domain.com" }
+    private let recorder = WebAuthenticatorRequestRecorder()
+
+    /// The values of the query parameter `home_domain` in the requests received, in order.
+    var requestedHomeDomains: [String?] {
+        return recorder.all.map { request in
+            let components = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+            return components?.queryItems?.first { $0.name == "home_domain" }?.value
+        }
+    }
     
     init(address:String, serverKeyPair:KeyPair) {
         self.address = address
@@ -22,10 +33,11 @@ class WebAuthenticatorChallengeResponseMock: ResponsesMock {
     
     override func requestMock() -> RequestMock {
         let handler: MockHandler = { [weak self] mock, request in
+            self?.recorder.record(request)
             if let key = mock.variables["account"] {
                 if key == "GB4L7JUU5DENUXYH3ANTLVYQL66KQLDDJTN5SF7MWEDGWSGUA375V44V" {
                     mock.statusCode = 200
-                    return self?.requestSuccess(account: key)
+                    return self.map { $0.requestSuccess(account: key, homeDomain: $0.challengeHomeDomain(mock.variables["home_domain"])) }
                 }
                 else if key == "GDTQAJVJMEDWCSSSBZ54KFURMUJ4RKSCBBPGTNXVWOK6LZDN5TL6F3EA" {
                     mock.statusCode = 200
@@ -106,12 +118,12 @@ class WebAuthenticatorChallengeResponseMock: ResponsesMock {
         }
     }
     
-    func requestSuccess(account: String, memo:UInt64? = nil) -> String {
+    func requestSuccess(account: String, memo:UInt64? = nil, homeDomain: String = "place.domain.com") -> String {
         let transactionAccount = Account(keyPair: serverKeyPair, sequenceNumber: -1)
         
         let timeBounds = TimeBounds(minTime: UInt64(Date().timeIntervalSince1970), maxTime: UInt64(Date().timeIntervalSince1970 + 300))
         
-        let operation1 = ManageDataOperation(sourceAccountId: account, name: "place.domain.com auth", data: generateNonce(length: 48)?.data(using: .utf8))
+        let operation1 = ManageDataOperation(sourceAccountId: account, name: "\(homeDomain) auth", data: generateNonce(length: 48)?.data(using: .utf8))
         let operation2 = ManageDataOperation(sourceAccountId: serverKeyPair.accountId, name: "web_auth_domain", data: "api.stellar.org".data(using: .utf8))
         
         var txmemo = Memo.none
@@ -416,4 +428,23 @@ class WebAuthenticatorChallengeResponseMock: ResponsesMock {
     }
     """
     
+}
+
+/// The requests a mock received, in order. The handler of a `RequestMock` runs on a URL loading
+/// thread, so a lock guards them.
+final class WebAuthenticatorRequestRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requests: [URLRequest] = []
+
+    func record(_ request: URLRequest) {
+        lock.lock()
+        defer { lock.unlock() }
+        requests.append(request)
+    }
+
+    var all: [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return requests
+    }
 }
