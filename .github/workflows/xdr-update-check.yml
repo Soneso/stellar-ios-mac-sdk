@@ -181,7 +181,7 @@ jobs:
             '2. Run `make xdr-update` to re-download `.x` files and regenerate the Swift XDR types' \
             '3. Run `make xdr-generator-test`; if the snapshot diffs show only the intended upstream change, run `make xdr-generator-update-snapshots` and re-run the test' \
             '4. Build the SDK and fix any compile errors in the SDK layer (operation builders, TxRep, SEP implementations, etc.)' \
-            '5. Run `swift test --filter stellarsdkUnitTests` and fix any test failures' \
+            '5. Run `make unit-test` and fix any test failures' \
             '6. If the XDR changes introduce new types or extend existing ones (e.g. new operations, transaction fields, or protocol features), evaluate whether the SDK needs new or updated high-level APIs to support them (e.g. operation builders, TxRep, service classes)' \
             '7. Refresh the SEP-0051 (XDR-JSON) artefacts; see below' \
             '8. Update the changelog and release notes with any breaking changes or new features' >> /tmp/issue_body.md

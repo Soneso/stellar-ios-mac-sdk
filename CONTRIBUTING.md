@@ -12,7 +12,7 @@ Open a feature request issue and describe the use case and the proposed behavior
 
 ## Setting up
 
-- Xcode as `README.md` states it, with the Swift tools version in `Package.swift`. The package builds and tests from the command line; the Commands section of `AGENTS.md` has the commands, including the filter that runs the unit suite without the long integration suite. Opening `Package.swift` in Xcode works as well.
+- Xcode as `README.md` states it, with the Swift tools version in `Package.swift`. The package builds and tests from the command line; the Commands section of `AGENTS.md` has the commands, including the one that runs the unit suite without the long integration suite. Opening `Package.swift` in Xcode works as well.
 - For the XDR generator: Docker, or Ruby with Bundler for the setup without Docker; a cold run needs network for the image and the gems. For the SEP-51 tools: Ruby with the generator's gems, Python 3, and Rust's cargo for the pinned reference CLI. For the compatibility matrices: Python 3 and network; a GitHub token raises the API rate limit. Each tool's README under `tools/` names its requirements.
 
 Run the unit suite as `AGENTS.md` describes before you change anything, so you know the baseline is green on your machine.

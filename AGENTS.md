@@ -8,15 +8,15 @@ Setup is described in `CONTRIBUTING.md`. The Swift tools version and the platfor
 
 ```sh
 swift build
-swift test --filter stellarsdkUnitTests
+make unit-test
 swift test --filter 'stellarsdkUnitTests.StrKeyUnitTests/testIsValid$'
 swift test --filter stellarsdkIntegrationTests
 ```
 
-- `swift build` takes about half a minute from a clean tree. The unit suite (about 9,900 tests) takes about 80 seconds with a warm build; the first `swift test` after a build compiles both test targets and takes longer. The unit suite passes with outbound IP connections denied; some error-path tests attempt a connection and expect it to fail.
+- `swift build` takes about half a minute from a clean tree. `make unit-test` runs the unit suite (about 11,300 tests) through `xcodebuild`, in about three and a half minutes with a warm build. It builds into its own folder under `.build/`, apart from `swift build` and `swift test`. `swift test --filter stellarsdkUnitTests` can fail with "Argument list too long", because it passes the name of every selected test to one process; use `swift test --filter` for single classes and tests. The unit suite passes with outbound IP connections denied; some error-path tests attempt a connection and expect it to fail.
 - `--filter` is a regular expression. Anchor a method name with `$`, otherwise `testIsValid` also runs `testIsValidPreAuthTx` and `testIsValidSha256Hash`. The XCTest line `Executed N tests` is the result; the Swift Testing line `0 tests in 0 suites` after it is noise.
 - The integration suite runs against live testnet with Friendbot funding, is not part of CI, and runs long.
-- CI runs the unit suite on Xcode 16.0, 26.6, and 27.2; only Xcode 27.2 uses `--enable-code-coverage` and exports `coverage/lcov.info` through `xcrun llvm-cov export`.
+- CI runs the unit suite on Xcode 16.0, 26.6, and 27.2; only Xcode 27.2 runs `make unit-test COVERAGE=YES` and exports `coverage/lcov.info` through `xcrun llvm-cov export`.
 - There is no lint or format configuration in the repository. Compiler warnings do not fail CI.
 - The API documentation builds with `jazzy` into the gitignored `api-docs/` and takes about 20 minutes; it is release work.
 
