@@ -522,7 +522,7 @@ case .failure(let error):
 
 ## Reference
 
-- [SEP-38 Specification (v2.5.0)](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0038.md)
+- [SEP-38 Specification](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0038.md)
 
 ---
 

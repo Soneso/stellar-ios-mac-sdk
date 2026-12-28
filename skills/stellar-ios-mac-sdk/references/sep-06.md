@@ -1002,19 +1002,19 @@ case .failure(let error):
 |------|-----------|---------|
 | `.incomplete` | `"incomplete"` | Not yet initiated; user action needed |
 | `.pendingUserTransferStart` | `"pending_user_transfer_start"` | Waiting for user to send funds to anchor |
-| `.pendingUserTransferComplete` | `"pending_user_transfer_complete"` | User sent funds; anchor processing (withdrawal only) |
+| `.pendingUserTransferComplete` | `"pending_user_transfer_complete"` | Stellar payment received, off-chain funds ready for pickup (withdrawal only) |
 | `.pendingExternal` | `"pending_external"` | Waiting on external system (bank, crypto network) |
 | `.pendingAnchor` | `"pending_anchor"` | Anchor is processing internally |
 | `.pendingStellar` | `"pending_stellar"` | Stellar transaction submitted, not confirmed |
 | `.pendingTrust` | `"pending_trust"` | User must add trustline for the asset |
-| `.pendingUser` | `"pending_user"` | Waiting for user action (e.g., accept claimable balance) |
+| `.pendingUser` | `"pending_user"` | Waiting for user action |
 | `.pendingCustomerInfoUpdate` | `"pending_customer_info_update"` | Anchor needs more KYC info. Use SEP-12 `GET /customer` to find required fields, then `PUT /customer` |
 | `.pendingTransactionInfoUpdate` | `"pending_transaction_info_update"` | Anchor needs more transaction info (deprecated `fields` of `/info`). Query `/transaction` for `requiredInfoUpdates`, then use PATCH |
 | `.onHold` | `"on_hold"` | Transaction is on hold (e.g., compliance review) |
 | `.completed` | `"completed"` | Successfully completed |
 | `.refunded` | `"refunded"` | Fully refunded to user |
 | `.expired` | `"expired"` | Timed out without completion |
-| `.noMarket` | `"no_market"` | No market available for conversion |
+| `.noMarket` | `"no_market"` | No satisfactory asset/XLM market was available to create the account (deposits only) |
 | `.tooSmall` | `"too_small"` | Amount below minimum |
 | `.tooLarge` | `"too_large"` | Amount exceeds maximum |
 | `.error` | `"error"` | Unrecoverable error |

@@ -800,18 +800,19 @@ case .failure(let error):
 |--------|---------|
 | `incomplete` | Transaction not yet ready, more info needed (non-interactive) |
 | `pending_user_transfer_start` | Waiting for user to send funds to anchor |
-| `pending_user_transfer_complete` | User sent funds, processing |
+| `pending_user_transfer_complete` | Stellar payment received, off-chain funds ready for pickup (withdrawal only) |
 | `pending_external` | Waiting on external system (bank, crypto network) |
 | `pending_anchor` | Anchor is processing the transaction |
 | `pending_stellar` | Stellar transaction pending |
 | `pending_trust` | User must add trustline for the asset |
+| `pending_user` | User must take additional action before the deposit or withdrawal can complete |
 | `pending_customer_info_update` | Anchor needs more KYC info. Use SEP-12 `GET /customer` to find required fields, then `PUT /customer` |
 | `pending_transaction_info_update` | Anchor needs more transaction info (deprecated `fields` of `/info`). Query `/transaction` for `requiredInfoUpdates`, then use PATCH |
 | `on_hold` | Transaction is on hold (e.g., compliance review) |
 | `completed` | Transaction successfully completed |
-| `refunded` | Transaction refunded to user |
+| `refunded` | Transaction fully refunded to user |
 | `expired` | Transaction timed out without completion |
-| `no_market` | No market available for requested conversion |
+| `no_market` | No satisfactory asset/XLM market was available to create the account (deposits only) |
 | `too_small` | Transaction amount below minimum |
 | `too_large` | Transaction amount exceeds maximum |
 | `error` | Unrecoverable error occurred |

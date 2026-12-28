@@ -44,15 +44,18 @@ let approvalResult = await service.postTransaction(
 
 switch approvalResult {
 case .success(let response):
-    // Approved — submit the (possibly modified) transaction to Horizon
+    // Approved: submit the signed transaction to Horizon
     let approvedTx = try Transaction(envelopeXdr: response.tx)
     let submitResult = await sdk.transactions.submitTransaction(transaction: approvedTx)
 case .revised(let response):
     // Issuer revised the transaction (e.g., added compliance fee)
-    let revisedTx = try Transaction(envelopeXdr: response.tx)
-    // Review it and re-sign with your key, then submit
-    try revisedTx.sign(keyPair: senderKeyPair, network: Network.testnet)
-    let submitResult = await sdk.transactions.submitTransaction(transaction: revisedTx)
+    // Sign only after the user has reviewed every operation
+    // userApproves: your async function that shows the text to the user and returns true only after a yes
+    if await userApproves(try TxRep.toTxRep(transactionEnvelope: response.tx)) {
+        let revisedTx = try Transaction(envelopeXdr: response.tx)
+        try revisedTx.sign(keyPair: senderKeyPair, network: Network.testnet)
+        let submitResult = await sdk.transactions.submitTransaction(transaction: revisedTx)
+    }
 case .pending(let response):
     // Retry after response.timeout milliseconds
     print("Pending, retry after \(response.timeout)ms: \(response.message ?? "")")
@@ -262,10 +265,13 @@ case .revised(let response):
     // Server modified the transaction (e.g., added compliance operation)
     // response.message explains what changed
     print("Revised: \(response.message)")
-    let revisedTx = try Transaction(envelopeXdr: response.tx)
-    // Re-sign with your key, then submit
-    try revisedTx.sign(keyPair: senderKeyPair, network: Network.testnet)
-    let submitResult = await sdk.transactions.submitTransaction(transaction: revisedTx)
+    // Sign only after the user has reviewed every operation
+    // userApproves: your async function that shows the text to the user and returns true only after a yes
+    if await userApproves(try TxRep.toTxRep(transactionEnvelope: response.tx)) {
+        let revisedTx = try Transaction(envelopeXdr: response.tx)
+        try revisedTx.sign(keyPair: senderKeyPair, network: Network.testnet)
+        let submitResult = await sdk.transactions.submitTransaction(transaction: revisedTx)
+    }
 
 case .pending(let response):
     // Server is processing — wait and retry
@@ -361,7 +367,8 @@ func sendRegulatedPayment(
     senderKeyPair: KeyPair,
     destinationId: String,
     asset: RegulatedAsset,
-    amount: Decimal
+    amount: Decimal,
+    userApproves: (String) async -> Bool  // shows the text to the user, returns true only after a yes
 ) async throws {
     let sdk = service.sdk
 
@@ -412,6 +419,8 @@ func sendRegulatedPayment(
 
         case .revised(let response):
             print("Revised: \(response.message)")
+            // Sign only after the user has reviewed every operation
+            guard await userApproves(try TxRep.toTxRep(transactionEnvelope: response.tx)) else { return }
             let revisedTx = try Transaction(envelopeXdr: response.tx)
             try revisedTx.sign(keyPair: senderKeyPair, network: service.network)
             let submitResult = await sdk.transactions.submitTransaction(transaction: revisedTx)
@@ -673,11 +682,14 @@ let service = try RegulatedAssetsService(
 
 ```swift
 // WRONG: submitting revised.tx directly (server signed it but your signature may no longer be valid)
-// CORRECT: after revision, re-sign with your key:
+// CORRECT: after revision, re-sign with your key once the user has reviewed every operation:
+// userApproves: your async function that shows the text to the user and returns true only after a yes
 case .revised(let response):
-    let revisedTx = try Transaction(envelopeXdr: response.tx)
-    try revisedTx.sign(keyPair: senderKeyPair, network: service.network)
-    let submitResult = await sdk.transactions.submitTransaction(transaction: revisedTx)
+    if await userApproves(try TxRep.toTxRep(transactionEnvelope: response.tx)) {
+        let revisedTx = try Transaction(envelopeXdr: response.tx)
+        try revisedTx.sign(keyPair: senderKeyPair, network: service.network)
+        let submitResult = await sdk.transactions.submitTransaction(transaction: revisedTx)
+    }
 ```
 
 **authorizationRequired requires BOTH flags:**

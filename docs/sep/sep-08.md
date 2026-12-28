@@ -57,8 +57,8 @@ Per SEP-08, regulated assets require a specific setup and workflow:
 3. **Transaction composition**: Transactions are structured with operations that authorize accounts, perform the transfer, and deauthorize accounts—all atomically. Wallets can either submit simple payment transactions and let the approval server add the authorization operations (returning a `revised` transaction), or build compliant transactions manually using `SetTrustlineFlagsOperation`.
 4. **Approval flow**: Wallet submits the signed transaction to the approval server (not the Stellar network). Note that approval servers must support CORS to allow browser-based wallets to interact with them directly.
 5. **Compliance check**: The server evaluates the transaction against its regulatory rules.
-6. **Signing**: If approved, the server signs and returns the transaction.
-7. **Network submission**: Wallet submits the fully-signed transaction to the Stellar network.
+6. **Signing**: If approved or revised, the server signs and returns the transaction.
+7. **Network submission**: If approved (`success`), submit the returned signed transaction to the Stellar network. If `revised`, review the returned transaction and sign it again before submitting.
 
 ## Creating the service
 
@@ -283,7 +283,7 @@ case .success(let successResponse):
     let submitResult = await sdk.transactions.submitTransaction(transaction: approvedTx)
 
 case .revised(let revisedResponse):
-    // Transaction was modified for compliance - REVIEW CAREFULLY before submitting
+    // Transaction was modified for compliance - REVIEW CAREFULLY and sign it again before submitting
     print("Revised for compliance: \(revisedResponse.message)")
     // WARNING: Always inspect the revised transaction to ensure it matches your intent
     // The issuer may have added operations (fees, compliance ops) but should not change
@@ -465,10 +465,13 @@ case .revised(let revisedResponse):
     // IMPORTANT: Review revised transaction before accepting
     // The message should explain what was modified
     print("Transaction revised: \(revisedResponse.message)")
-    // Re-sign with your key, then submit
-    let revisedTx = try Transaction(envelopeXdr: revisedResponse.tx)
-    try revisedTx.sign(keyPair: senderKeyPair, network: service.network)
-    approvedTx = try revisedTx.encodedEnvelope()
+    // Sign only after the user has reviewed every operation
+    // userApproves: your async function that shows the text to the user and returns true only after a yes
+    if await userApproves(try TxRep.toTxRep(transactionEnvelope: revisedResponse.tx)) {
+        let revisedTx = try Transaction(envelopeXdr: revisedResponse.tx)
+        try revisedTx.sign(keyPair: senderKeyPair, network: service.network)
+        approvedTx = try revisedTx.encodedEnvelope()
+    }
 
 case .pending(let pendingResponse):
     // Timeout is in milliseconds

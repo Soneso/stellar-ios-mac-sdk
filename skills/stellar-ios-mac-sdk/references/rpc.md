@@ -271,8 +271,12 @@ import stellarsdk
 
 let server = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
 
+// Start 1000 ledgers back
+guard case .success(let latest) = await server.getLatestLedger() else {
+    throw StellarSDKError.invalidArgument(message: "Could not load the latest ledger")
+}
 let txsResponse = await server.getTransactions(
-    startLedger: 1000000,
+    startLedger: Int(latest.sequence) - 1000,
     paginationOptions: PaginationOptions(limit: 10)
 )
 switch txsResponse {
@@ -345,7 +349,7 @@ let server = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
 let contractId = "CB3FU6M3TOAGRBLN5WDLXL6A7VR5SSRGULMXQQOABNMPS25YRJ4CN5VV"
 let topicFilter = TopicFilter(segmentMatchers: [
     SCValXDR.symbol("transfer").xdrEncoded!,  // topic[0]: event name
-    "*"                                        // topic[1]: wildcard
+    "**"                                       // wildcard for all further topics
 ])
 let eventFilter = EventFilter(
     type: "contract",
@@ -353,8 +357,12 @@ let eventFilter = EventFilter(
     topics: [topicFilter]
 )
 
+// Start 1000 ledgers back
+guard case .success(let latest) = await server.getLatestLedger() else {
+    throw StellarSDKError.invalidArgument(message: "Could not load the latest ledger")
+}
 let eventsResponse = await server.getEvents(
-    startLedger: 1000000,
+    startLedger: Int(latest.sequence) - 1000,
     eventFilters: [eventFilter],
     paginationOptions: PaginationOptions(limit: 100)
 )
@@ -364,7 +372,7 @@ case .success(let result):
     // result.latestLedger: Int
     // result.cursor: String? -- for pagination
     for event in result.events {
-        // event.type: String ("contract", "system", "diagnostic")
+        // event.type: String ("contract", "system")
         // event.contractId: String
         // event.id: String (unique event ID)
         // event.ledger: Int

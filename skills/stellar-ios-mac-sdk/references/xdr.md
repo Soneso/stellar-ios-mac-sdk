@@ -440,6 +440,7 @@ let partiallySignedXdr = try transaction.encodedEnvelope()
 // signerTwoSecretSeed: String for the second signer, loaded from secure storage
 let signerTwoKeyPair = try KeyPair(secretSeed: signerTwoSecretSeed)
 let receivedTransaction = try Transaction(envelopeXdr: partiallySignedXdr)
+// Review it before signing (see Transaction Inspection Before Signing)
 try receivedTransaction.sign(keyPair: signerTwoKeyPair, network: Network.testnet)
 
 // Submit fully signed transaction

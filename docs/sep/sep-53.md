@@ -4,8 +4,6 @@ Prove ownership of a Stellar private key by signing arbitrary messages.
 
 ## Overview
 
-> **Note:** SEP-53 is currently in Draft status (v0.0.1). The specification may evolve before reaching final status.
-
 SEP-53 defines how to sign and verify messages with Stellar keypairs. Use it when you need to:
 
 - Authenticate users by proving key ownership
@@ -127,7 +125,8 @@ import Foundation
 // === SERVER: Generate a challenge ===
 var randomBytes = [UInt8](repeating: 0, count: 16)
 _ = SecRandomCopyBytes(kSecRandomDefault, 16, &randomBytes)
-let challenge = "authenticate:\(Data(randomBytes).base16EncodedString()):\(Int(Date().timeIntervalSince1970))"
+let issuedAt = Int(Date().timeIntervalSince1970)
+let challenge = "authenticate:\(Data(randomBytes).base16EncodedString()):\(issuedAt)"
 
 // === CLIENT: Sign the challenge ===
 let clientKeyPair = try! KeyPair.generateRandomKeyPair()
@@ -136,15 +135,16 @@ let signature = try clientKeyPair.signMessage(challenge)
 let response: [String: String] = [
     "account_id": clientKeyPair.accountId,
     "signature": Data(signature).base64EncodedString(),
-    "challenge": challenge,
 ]
 
 // === SERVER: Verify the response ===
 let publicKey = try! KeyPair(accountId: response["account_id"]!)
 let decodedSignature = [UInt8](Data(base64Encoded: response["signature"]!)!)
 
-if try publicKey.verifyMessage(response["challenge"]!, signature: decodedSignature) {
-    print("User authenticated as \(response["account_id"]!)")
+// Delete the stored challenge with the first response, so that it is valid only once
+if Int(Date().timeIntervalSince1970) - issuedAt < 300, // 5 minutes
+   try publicKey.verifyMessage(challenge, signature: decodedSignature) {
+    print("User holds the key of \(response["account_id"]!)")
 } else {
     print("Authentication failed")
 }

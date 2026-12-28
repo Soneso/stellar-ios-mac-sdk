@@ -745,7 +745,11 @@ let client = try await SorobanClient.forClientOptions(
 // Build without submitting
 let tx = try await client.buildInvokeMethodTx(
     name: "transfer",
-    args: [SCValXDR.symbol("test")]
+    args: [
+        SCValXDR.address(try SCAddressXDR(accountId: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ")), // from
+        SCValXDR.address(try SCAddressXDR(accountId: "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D")), // to
+        SCValXDR.i128(Int128PartsXDR(hi: 0, lo: 1000)),
+    ]
 )
 ```
 
@@ -1402,8 +1406,11 @@ import stellarsdk
 
 let server = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
 
-// Get events starting from ledger 12345
-let eventsResponse = await server.getEvents(startLedger: 12345)
+// Get events starting 1000 ledgers back
+guard case .success(let latest) = await server.getLatestLedger() else {
+    throw StellarSDKError.invalidArgument(message: "Could not load the latest ledger")
+}
+let eventsResponse = await server.getEvents(startLedger: Int(latest.sequence) - 1000)
 
 switch eventsResponse {
 case .success(let result):
@@ -1428,10 +1435,10 @@ let server = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
 
 let contractId = "CB3FU6M3TOAGRBLN5WDLXL6A7VR5SSRGULMXQQOABNMPS25YRJ4CN5VV" // example contract id — use your deployed contract's id
 
-// Filter: any first topic, "transfer" as second topic
+// Filter: "transfer" as first topic, any further topics
 let topicFilter = TopicFilter(segmentMatchers: [
-    "*", // Wildcard for first topic
     SCValXDR.symbol("transfer").xdrEncoded!,
+    "**", // Wildcard for all further topics
 ])
 
 let filter = EventFilter(
@@ -1440,8 +1447,12 @@ let filter = EventFilter(
     topics: [topicFilter]
 )
 
+// Start 1000 ledgers back
+guard case .success(let latest) = await server.getLatestLedger() else {
+    throw StellarSDKError.invalidArgument(message: "Could not load the latest ledger")
+}
 let eventsResponse = await server.getEvents(
-    startLedger: 12345,
+    startLedger: Int(latest.sequence) - 1000,
     eventFilters: [filter]
 )
 

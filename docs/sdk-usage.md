@@ -395,7 +395,7 @@ case .success(let userAccount):
     )
 
     // Build fee bump transaction
-    // Base fee must be >= (inner tx base fee * number of operations) + 100
+    // Total fee, must be >= inner fee per operation (at least 100) * (number of inner operations + 1)
     let feeBumpTx = try! FeeBumpTransaction(
         sourceAccount: feePayerMuxed,
         fee: 300,
@@ -577,7 +577,7 @@ Close an account and transfer its XLM balance to another account. The merged acc
 
 The account being merged is the operation's source account. If not set, it defaults to the transaction's source account.
 
-The account to be merged must have no trustlines, offers or data entries, otherwise the operation fails.
+The account to be merged must have no trustlines, offers or data entries, must not sponsor reserves, and must not have the `AUTH_IMMUTABLE_FLAG` set, otherwise the operation fails.
 
 ```swift
 import stellarsdk
@@ -655,7 +655,7 @@ import stellarsdk
 
 let setThresholdsOp = try! SetOptionsOperation(
     sourceAccountId: nil,
-    masterKeyWeight: 10,   // weight of the master key
+    masterKeyWeight: 30,   // weight of the master key
     lowThreshold: 10,      // e.g., bump sequence
     mediumThreshold: 20,   // e.g., payments
     highThreshold: 30      // e.g., account merge, adding signers
@@ -1182,7 +1182,7 @@ Sponsorship lets one account pay base reserves for another account's ledger entr
 
 #### Sponsor Account Creation
 
-Create a new account where the sponsor pays the base reserve. The new account can start with 0 XLM.
+Create a new account where the sponsor pays the two base reserves. The new account can start with 0 XLM.
 
 ```swift
 import stellarsdk
@@ -1205,7 +1205,7 @@ case .success(let sponsorAccount):
         operations: [
             // 1. Begin sponsoring - sponsor declares intent to pay reserves
             BeginSponsoringFutureReservesOperation(sponsoredAccountId: newAccountId),
-            // 2. Create account with 0 XLM (sponsor pays the reserve)
+            // 2. Create account with 0 XLM (sponsor pays the two base reserves)
             CreateAccountOperation(sourceAccountId: nil, destination: newAccountKeyPair, startBalance: 0),
             // 3. End sponsoring - new account must confirm (source = new account)
             EndSponsoringFutureReservesOperation(sponsoredAccountId: newAccountId)
@@ -1444,7 +1444,7 @@ let sdk = StellarSDK.testNet()
 let response = await sdk.accounts.getDataForAccount(accountId: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ", key: "config")
 switch response {
 case .success(let data):
-    print("Value: \(data.value)")
+    print("Value: \(data.value.base64Decoded() ?? data.value)")
 case .failure(let error):
     print("Error: \(error)")
 }
@@ -1601,7 +1601,7 @@ case .success(let page):
         } else if let createOp = op as? AccountCreatedOperationResponse {
             print("Account created: \(createOp.account)")
         } else if let trustOp = op as? ChangeTrustOperationResponse {
-            print("Trustline changed for: \(trustOp.assetCode ?? "unknown")")
+            print("Trustline changed for: \(trustOp.assetCode ?? "pool shares")")
         } else if let sellOp = op as? ManageSellOfferOperationResponse {
             print("Offer: \(sellOp.amount) at \(sellOp.price)")
         } else if let pathOp = op as? PathPaymentStrictReceiveOperationResponse {
@@ -2410,7 +2410,7 @@ streamItem.onReceive { response in
 
 ### Stream Offers
 
-Stream offer updates for an account.
+Stream an account's existing offers, then each new one.
 
 ```swift
 import stellarsdk
@@ -2609,11 +2609,11 @@ let publicKey = try! KeyPair(accountId: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJF
 let signatureData = Data(base64Encoded: signatureBase64)!
 let signature = [UInt8](signatureData)
 
-let message = "Please sign this message to verify your identity"
+// message: the one-time text your server gave the client to sign
 let isValid = try! publicKey.verifyMessage(message, signature: signature)
 
 if isValid {
-    print("User owns this account")
+    print("Signature is valid")
 }
 ```
 

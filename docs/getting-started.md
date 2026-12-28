@@ -558,7 +558,7 @@ case .failure(let error):
 |------|---------|
 | `tx_bad_seq` | Wrong sequence number. Reload account and retry. |
 | `tx_insufficient_fee` | Fee too low. Increase `maxOperationFee`. |
-| `tx_insufficient_balance` | Not enough XLM for operation + fees + reserves. |
+| `tx_insufficient_balance` | Not enough XLM for fee + reserves. |
 | `op_underfunded` | Source lacks funds for payment amount. |
 | `op_no_trust` | Destination lacks trustline for asset. |
 | `op_line_full` | Destination trustline limit exceeded. |

@@ -340,7 +340,8 @@ let signerKeyPair = try! KeyPair(secretSeed: signerSecretSeed)
 let result = await uriScheme.signAndSubmitTransaction(
     forURL: uri,
     signerKeyPair: signerKeyPair,
-    network: Network.testnet
+    network: Network.testnet,
+    transactionConfirmation: userApproves // your function: shows the transaction to the user, returns true only after a yes
 )
 
 // Check the result
@@ -461,7 +462,8 @@ let keyPair = try! KeyPair(secretSeed: signerSecretSeed)
 let submitResult = await uriScheme.signAndSubmitTransaction(
     forURL: txUri,
     signerKeyPair: keyPair,
-    network: Network.testnet
+    network: Network.testnet,
+    transactionConfirmation: userApproves // your function: shows the transaction to the user, returns true only after a yes
 )
 
 switch submitResult {

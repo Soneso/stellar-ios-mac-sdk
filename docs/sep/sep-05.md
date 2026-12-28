@@ -284,7 +284,7 @@ See the [official SEP-05 test vectors](https://github.com/stellar/stellar-protoc
 
 ## Related SEPs
 
-- [SEP-30 Account Recovery](sep-30.md) - Uses mnemonics for account recovery flows
+- [SEP-30 Account Recovery](sep-30.md) - Recovers an account whose key or mnemonic is lost
 
 ---
 
