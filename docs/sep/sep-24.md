@@ -752,9 +752,9 @@ The `status` field indicates the current state of the transaction:
 | `pending_trust` | User needs to add a trustline for the asset |
 | `pending_user` | User action required (see message or more_info_url) |
 | `completed` | Transaction finished successfully |
-| `refunded` | Transaction was refunded (see refunds object) |
+| `refunded` | Transaction was fully refunded (see refunds object) |
 | `expired` | Transaction expired before completion |
-| `no_market` | No market available for the asset exchange |
+| `no_market` | No satisfactory asset/XLM market was available to create the account (deposits only) |
 | `too_small` | Amount below minimum threshold |
 | `too_large` | Amount above maximum threshold |
 | `error` | Transaction failed due to an error |

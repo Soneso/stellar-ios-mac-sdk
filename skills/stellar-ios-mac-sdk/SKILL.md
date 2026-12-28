@@ -431,7 +431,7 @@ Multi-signature accounts, sponsored reserves, claimable balances, liquidity pool
 
 ## Common Pitfalls
 
-The mistakes that most often break builds or transactions, each with WRONG/CORRECT Swift examples: lowercase `import stellarsdk`; stream items must be retained; operation amounts are `Decimal` while Horizon returns `String` balances; sequence numbers are already `Int64` and `Transaction(sourceAccount:)` increments them internally; the signing network must match the SDK instance; a `KeyPair` built from an accountId cannot sign; missing signatures for the transaction's source account surface as `tx_bad_auth` in the transaction code, while an operation whose own source account fails its thresholds surfaces as `op_bad_auth` in the operation codes; fees are per operation; Soroban transactions need simulation before signing.
+The mistakes that most often break builds or transactions, each with WRONG/CORRECT Swift examples: lowercase `import stellarsdk`; stream items must be retained; operation amounts are `Decimal` while Horizon returns `String` balances; sequence numbers are already `Int64` and `Transaction(sourceAccount:)` increments them internally; the signing network must match the SDK instance; a `KeyPair` built from an accountId cannot sign; no valid signature for the transaction's source account, or a weight below its low threshold, surfaces as `tx_bad_auth` in the transaction code, while a weight that only misses an operation's threshold surfaces as `op_bad_auth` in the operation codes; fees are per operation; Soroban transactions need simulation before signing.
 
 [Common Pitfalls Reference](./references/common_pitfalls.md)
 

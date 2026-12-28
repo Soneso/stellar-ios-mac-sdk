@@ -165,7 +165,7 @@ try transaction.sign(keyPair: signingKeyPair, network: Network.testnet)
 
 ## tx_bad_auth vs op_bad_auth
 
-Which code an auth failure produces depends on whose signature requirements failed. Missing signatures for the transaction's source account — the common single-source multi-sig case — fail at the envelope level: `tx_bad_auth` in `resultCodes.transaction`. An operation with its own, different source account whose thresholds are not met fails at the operation level: `op_bad_auth` in `resultCodes.operations`. Check both places.
+Which code an auth failure produces depends on the signature weight. No valid signature for the transaction's source account, or a weight below its low threshold, fails at the envelope level: `tx_bad_auth` in `resultCodes.transaction`. A weight that only misses the threshold of an operation fails at the operation level, also when the operation uses the transaction's source account: `op_bad_auth` in `resultCodes.operations`. Check both places.
 
 ```swift
 let sdk = StellarSDK.testNet()
@@ -175,11 +175,11 @@ switch submitEnum {
 case .failure(let error):
     if case .badRequest(_, let errorResponse) = error {
         if let resultCodes = errorResponse?.extras?.resultCodes {
-            // Signatures for the transaction's source account below thresholds
+            // No valid signature for the transaction's source account, or weight below its low threshold
             if resultCodes.transaction == "tx_bad_auth" {
                 print("Transaction source account: insufficient signatures")
             }
-            // An operation's own source account did not meet its thresholds
+            // Weight below the threshold of an operation
             if let opCodes = resultCodes.operations, opCodes.contains("op_bad_auth") {
                 print("Operation source account: insufficient signatures")
             }

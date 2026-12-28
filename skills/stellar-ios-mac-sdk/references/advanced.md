@@ -242,7 +242,7 @@ func createFeeBumpTransaction(
     )
 
     // fee is the TOTAL max fee in stroops (not per-operation)
-    // Must be >= (inner per-op fee * inner op count) + 100
+    // Must be >= inner per-op fee (at least 100) * (inner op count + 1)
     // Example: inner tx has 2 ops at 100 stroops each → fee must be >= 300
     let feeBumpTx = try FeeBumpTransaction(
         sourceAccount: feeSourceAccount,

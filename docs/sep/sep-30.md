@@ -113,7 +113,7 @@ case .failure(let error):
 
 ### Adding the Recovery Signer to Your Account
 
-After registration, you must add the recovery server's signer key to your Stellar account. Configure account thresholds so the recovery server cannot unilaterally control your account.
+After registration, you must add the recovery server's signer key to your Stellar account. With a single server, set the account thresholds to 1; this server then controls the account. With two servers, set them to 2; the servers can then recover the account only together.
 
 ```swift
 import stellarsdk
@@ -144,14 +144,13 @@ let addSignerOp = try SetOptionsOperation(
     signerWeight: 1
 )
 
-// Set thresholds so recovery requires multiple signers.
-// With threshold=2, both your key (weight 10) and recovery server (weight 1)
-// together can meet threshold, but recovery server alone cannot.
+// A single server must reach the thresholds alone to recover the account.
+// It can then sign every transaction and so controls the account.
 let setThresholdsOp = try SetOptionsOperation(
     sourceAccountId: nil,
-    lowThreshold: 2,
-    mediumThreshold: 2,
-    highThreshold: 2
+    lowThreshold: 1,
+    mediumThreshold: 1,
+    highThreshold: 1
 )
 
 let transaction = try Transaction(
@@ -242,6 +241,7 @@ let addSigner2Op = try SetOptionsOperation(
 // Set threshold to 2, requiring both recovery servers to sign
 let setThresholdsOp = try SetOptionsOperation(
     sourceAccountId: nil,
+    masterKeyWeight: 10,
     lowThreshold: 2,
     mediumThreshold: 2,
     highThreshold: 2
@@ -703,7 +703,7 @@ Common role patterns:
 
 ### Signer Weights and Thresholds
 - Give each recovery server weight=1
-- Set account thresholds to require multiple signers (e.g., threshold=2 for two servers)
+- Set account thresholds to 2 for two servers, or to 1 for a single server that controls the account
 - Your own key should have higher weight (e.g., weight=10) for normal operations
 
 ### Authentication Security

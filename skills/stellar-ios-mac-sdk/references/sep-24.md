@@ -757,16 +757,17 @@ The `status` field on `Sep24Transaction`:
 |--------|-------------|
 | `incomplete` | User has not completed the interactive flow yet |
 | `pending_user_transfer_start` | Waiting for user to initiate transfer (withdrawal: send Stellar payment) |
-| `pending_user_transfer_complete` | Stellar payment received; off-chain processing pending |
+| `pending_user_transfer_complete` | Stellar payment received, off-chain funds ready for pickup |
 | `pending_external` | Waiting for off-chain confirmation (bank transfer, etc.) |
 | `pending_anchor` | Anchor is processing the transaction |
+| `on_hold` | Transaction on hold pending compliance review |
 | `pending_stellar` | Waiting for Stellar network confirmation |
 | `pending_trust` | User must add a trustline for the asset |
 | `pending_user` | User must take an action; see `message` or `moreInfoUrl` |
 | `completed` | Transaction finished successfully |
-| `refunded` | Transaction was fully or partially refunded; see `refunds` |
+| `refunded` | Transaction was fully refunded; see `refunds` |
 | `expired` | Transaction expired before completion |
-| `no_market` | No market available for the asset pair (SEP-38 exchange) |
+| `no_market` | No satisfactory asset/XLM market was available to create the account (deposits only) |
 | `too_small` | Amount is below the anchor's minimum threshold |
 | `too_large` | Amount exceeds the anchor's maximum threshold |
 | `error` | Transaction failed due to an error |

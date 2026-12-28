@@ -200,7 +200,7 @@ let uriScheme = URIScheme()
 // signerSecretSeed: String for your signing account, loaded from secure storage
 let signerKeyPair = try KeyPair(secretSeed: signerSecretSeed)
 
-// Without confirmation callback — sign and submit immediately
+// Without confirmation callback: signs and submits immediately, so call it only after the user has approved the transaction
 let result = await uriScheme.signAndSubmitTransaction(
     forURL: "web+stellar:tx?xdr=AAAA...",
     signerKeyPair: signerKeyPair,
@@ -224,7 +224,7 @@ let confirmedResult = await uriScheme.signAndSubmitTransaction(
     transactionConfirmation: { transactionXDR in
         // Inspect the transaction — return true to proceed, false to cancel
         print("Operations: \(transactionXDR.operations.count)")
-        return true  // proceed with signing
+        return userApproves(transactionXDR)  // your function, returns true only after the user's yes
     }
 )
 ```

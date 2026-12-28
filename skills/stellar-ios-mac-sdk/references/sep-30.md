@@ -160,7 +160,7 @@ case .success(let account):
     // Use the first signer key — most recently added
     if let signerKey = account.signers.first?.key {
         print("Recovery signer key: \(signerKey)")
-        // Add this key as a signer to the Stellar account (see advanced.md for multi-sig)
+        // Add this key as a signer to the Stellar account (see Full Recovery Workflow Example)
     }
 case .failure(let error):
     if case .conflict(let message) = error {
@@ -241,7 +241,7 @@ let sourceAccount = try Account(
 let addSignerOp = try SetOptionsOperation(
     sourceAccountId: nil,
     signer: Signer.ed25519PublicKey(keyPair: try KeyPair(accountId: originalSignerAddress)),
-    signerWeight: 1
+    signerWeight: 10
 )
 
 let transaction = try Transaction(
@@ -647,6 +647,7 @@ This example shows the complete recovery workflow: registration, followed by rec
 
 ```swift
 import stellarsdk
+import Foundation
 
 // --- Step 1: Normal setup — register account with recovery service ---
 
@@ -677,7 +678,8 @@ guard case .success(let registered) = registerEnum,
 
 print("Recovery signer key: \(recoverySignerKey)")
 
-// Add recoverySignerKey as a signer on the Stellar account (see advanced.md for multi-sig setup)
+// Add recoverySignerKey as a signer with weight 1 on the Stellar account and set the thresholds to 1;
+// this server then controls the account. With two servers, set the thresholds to 2 and your own key to weight 10.
 
 // --- Step 2: Account recovery — request the service to sign a repair transaction ---
 
@@ -692,11 +694,11 @@ let sourceAccount = try Account(
     sequenceNumber: accountResponse.sequenceNumber
 )
 
-// Build a transaction that replaces the old key with a new one
+// Build a transaction that adds the new key with high weight
 let addNewSignerOp = try SetOptionsOperation(
     sourceAccountId: nil,
     signer: Signer.ed25519PublicKey(keyPair: newKeyPair),
-    signerWeight: 1
+    signerWeight: 10
 )
 
 let recoveryTx = try Transaction(
@@ -719,9 +721,16 @@ let signEnum = await service.signTransaction(
 
 switch signEnum {
 case .success(let signatureResponse):
-    print("Recovery signature obtained: \(signatureResponse.signature)")
-    // The signature is base64-encoded — apply it to the transaction and submit
-    // (advanced multi-sig submission: add signature to envelope and submit)
+    // Add the server's signature to the transaction, then submit it
+    let hintBytes = Data(try KeyPair(accountId: recoverySignerKey).publicKey.bytes.suffix(4))
+    recoveryTx.addSignature(signature: DecoratedSignatureXDR(
+        hint: WrappedData4(hintBytes),
+        signature: Data(base64Encoded: signatureResponse.signature)!
+    ))
+    let submitEnum = await sdk.transactions.submitTransaction(transaction: recoveryTx)
+    if case .success = submitEnum {
+        print("Account recovered! New key: \(newKeyPair.accountId)")
+    }
 case .failure(let error):
     print("Recovery signing failed: \(error)")
 }

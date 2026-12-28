@@ -155,7 +155,7 @@ case .failure(let error):
 | `tx_failed` | One or more operations failed | Check operation result codes |
 | `tx_bad_seq` | Sequence number mismatch | Reload account, retry with fresh sequence |
 | `tx_bad_auth` | Invalid or missing signature | Verify KeyPair matches source account, check network passphrase |
-| `tx_insufficient_balance` | Cannot pay fees | Fund account or reduce fee/operations |
+| `tx_insufficient_balance` | Not enough XLM for fee + reserves | Fund account or reduce fee/operations |
 | `tx_insufficient_fee` | Fee below network minimum | Query feeStats and increase maxOperationFee |
 | `tx_no_source_account` | Source account not on-chain | Create account first or verify accountId |
 | `tx_too_early` | minTime precondition not met | Wait or adjust TransactionPreconditions |
