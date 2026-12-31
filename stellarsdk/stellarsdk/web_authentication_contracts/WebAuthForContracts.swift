@@ -117,7 +117,8 @@ public final class WebAuthForContracts: @unchecked Sendable {
     ///
     /// Testnet has a default; on every other network the value is nil unless it is given to the
     /// initializer or set here, also on an instance from `from(domain:network:secure:)`. A login
-    /// with a `signatureExpirationLedger` needs no URL.
+    /// with a `signatureExpirationLedger` needs no URL, nor does a login without signers when the
+    /// web auth server set the expiration ledger of every entry.
     public var sorobanRpcUrl: String?
 
     // MARK: - Private Properties
@@ -146,7 +147,8 @@ public final class WebAuthForContracts: @unchecked Sendable {
     /// )
     /// ```
     ///
-    /// On a network other than testnet, set the RPC server of your provider on the instance:
+    /// On a network other than testnet, set the RPC server of your provider on the instance if your
+    /// logins need one. The property `sorobanRpcUrl` says which logins do.
     /// ```swift
     /// webAuth.sorobanRpcUrl = "https://..."
     /// ```
@@ -195,7 +197,7 @@ public final class WebAuthForContracts: @unchecked Sendable {
     /// - Parameter serverSigningKey: The server public key (G... address), taken from stellar.toml.
     /// - Parameter serverHomeDomain: The server home domain of the server where the stellar.toml was loaded from.
     /// - Parameter network: The network used.
-    /// - Parameter sorobanRpcUrl: Optional Soroban RPC URL. Only testnet has a default; on every other network, `jwtToken` needs this URL or a `signatureExpirationLedger`.
+    /// - Parameter sorobanRpcUrl: Optional Soroban RPC URL. Only testnet has a default; the property `sorobanRpcUrl` says which logins need it.
     /// - Throws: WebAuthForContractsError if parameters are invalid
     public init(
         authEndpoint: String,
@@ -263,7 +265,7 @@ public final class WebAuthForContracts: @unchecked Sendable {
     /// - Parameter clientDomain: Domain of the client application for mutual authentication
     /// - Parameter clientDomainAccountKeyPair: KeyPair for client domain signing. If it includes a private key, it will be used directly
     /// - Parameter clientDomainSigningCallback: Function for remote client domain signing. Accepts SorobanAuthorizationEntryXDR, returns signed entry
-    /// - Parameter signatureExpirationLedger: Optional ledger at which the authorization entries of the client and the client domain expire, needed with and without signers. If nil, set to the latest ledger of the server at `sorobanRpcUrl` + 10; without that URL the login fails with `.parsingError`
+    /// - Parameter signatureExpirationLedger: Optional ledger at which the authorization entries of the client and the client domain expire, needed with and without signers. If nil, set to the latest ledger of the server at `sorobanRpcUrl` + 10; without that URL the login fails with `.parsingError`, unless there are no signers and the web auth server set the ledger of every entry; the entries then keep these ledgers
     /// - Returns: GetContractJWTTokenResponseEnum with JWT token on success or error details on failure
     ///
     /// Example:
@@ -358,18 +360,20 @@ public final class WebAuthForContracts: @unchecked Sendable {
             }
 
             // The network refuses an entry whose expiration ledger has passed, also when the entry needs no signature.
+            // Without signers and RPC URL, the entries keep the ledgers the web auth server set; the ledger 0 has always passed.
             var effectiveExpirationLedger = signatureExpirationLedger
             if effectiveExpirationLedger == nil {
-                guard let rpcUrl = sorobanRpcUrl else {
+                if let rpcUrl = sorobanRpcUrl {
+                    let sorobanServer = SorobanServer(endpoint: rpcUrl)
+                    let latestLedgerResponse = await sorobanServer.getLatestLedger()
+                    switch latestLedgerResponse {
+                    case .success(let response):
+                        effectiveExpirationLedger = response.sequence + 10
+                    case .failure(let error):
+                        return .failure(error: .requestError(error: error))
+                    }
+                } else if !signers.isEmpty || authEntries.contains(where: { $0.credentials.addressCredentials?.signatureExpirationLedger == 0 }) {
                     return .failure(error: .parsingError(message: "No Soroban RPC URL to read the latest ledger from. Set sorobanRpcUrl, or pass signatureExpirationLedger."))
-                }
-                let sorobanServer = SorobanServer(endpoint: rpcUrl)
-                let latestLedgerResponse = await sorobanServer.getLatestLedger()
-                switch latestLedgerResponse {
-                case .success(let response):
-                    effectiveExpirationLedger = response.sequence + 10
-                case .failure(let error):
-                    return .failure(error: .requestError(error: error))
                 }
             }
 

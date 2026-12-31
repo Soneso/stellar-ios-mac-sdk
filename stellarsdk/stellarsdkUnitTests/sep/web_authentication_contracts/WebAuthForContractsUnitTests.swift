@@ -412,14 +412,35 @@ final class WebAuthForContractsUnitTests: XCTestCase {
         return webAuth
     }
 
-    /// The credentials of `address` in the one signed challenge the auth server received.
-    private func submittedCredentials(of address: String, _ webAuth: WebAuthForContracts) throws -> SorobanAddressCredentialsXDR {
+    /// The entry of `address` in the one signed challenge the auth server received.
+    private func submittedEntry(of address: String, _ webAuth: WebAuthForContracts) throws -> SorobanAuthorizationEntryXDR {
         XCTAssertEqual(sendChallengeServerMock.requestBodies.count, 1)
         let body = try XCTUnwrap(sendChallengeServerMock.requestBodies.first)
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: String])
         let entries = try webAuth.decodeAuthorizationEntries(base64Xdr: try XCTUnwrap(json["authorization_entries"]))
-        let credentials = entries.compactMap { $0.credentials.addressCredentials }
-        return try XCTUnwrap(credentials.first { (try? $0.address.toStrKey()) == address })
+        return try XCTUnwrap(entries.first { (try? $0.credentials.addressCredentials?.address.toStrKey()) == address })
+    }
+
+    /// The credentials of `address` in the one signed challenge the auth server received.
+    private func submittedCredentials(of address: String, _ webAuth: WebAuthForContracts) throws -> SorobanAddressCredentialsXDR {
+        return try XCTUnwrap(submittedEntry(of: address, webAuth).credentials.addressCredentials)
+    }
+
+    /// A client for the public network without a Soroban RPC URL, whose auth server sets the
+    /// expiration ledger 8888 in the client's entry.
+    private func makePublicWebAuthWithClientExpirationLedger() throws -> WebAuthForContracts {
+        challengeServerMock.network = .public
+        challengeServerMock.clientExpirationLedger = 8888
+        return try makeWebAuth(network: .public)
+    }
+
+    /// Asserts that the login failed for want of a Soroban RPC URL and submitted nothing.
+    private func assertRefusedWithoutSorobanRpcUrl(_ result: GetContractJWTTokenResponseEnum, file: StaticString = #filePath, line: UInt = #line) {
+        guard case .failure(.parsingError(let message)) = result else {
+            return XCTFail("expected parsingError, got \(result)", file: file, line: line)
+        }
+        XCTAssertEqual(message, "No Soroban RPC URL to read the latest ledger from. Set sorobanRpcUrl, or pass signatureExpirationLedger.", file: file, line: line)
+        XCTAssertEqual(sendChallengeServerMock.requestBodies.count, 0, file: file, line: line)
     }
 
     private func assertSuccess(_ result: GetContractJWTTokenResponseEnum, file: StaticString = #filePath, line: UInt = #line) {
@@ -480,7 +501,72 @@ final class WebAuthForContractsUnitTests: XCTestCase {
         XCTAssertEqual(websiteMock.requestedMethods, [])
     }
 
+    func testJwtTokenWithoutSignersAndSorobanRpcUrlKeepsTheExpirationLedgerOfTheServer() async throws {
+        let webAuth = try makePublicWebAuthWithClientExpirationLedger()
+
+        assertSuccess(await webAuth.jwtToken(forContractAccount: validClientContractId, signers: []))
+
+        let entry = try submittedCredentials(of: validClientContractId, webAuth)
+        XCTAssertEqual(entry.signatureExpirationLedger, 8888)
+        XCTAssertFalse(SorobanAuthorizationEntryXDR.carriesSignature(entry.signature))
+        XCTAssertEqual(rpcMock.requestedMethods, [])
+        XCTAssertEqual(websiteMock.requestedMethods, [])
+    }
+
+    func testJwtTokenWithoutSignersAndSorobanRpcUrlSignsTheClientDomainEntryForTheExpirationLedgerOfTheServer() async throws {
+        challengeServerMock.clientDomainAccount = clientDomainPublicKey
+        challengeServerMock.clientDomainExpirationLedger = 9999
+        let webAuth = try makePublicWebAuthWithClientExpirationLedger()
+        let clientDomainSigner = try KeyPair(secretSeed: clientDomainPrivateKey)
+
+        assertSuccess(await webAuth.jwtToken(forContractAccount: validClientContractId,
+                                             signers: [],
+                                             clientDomain: clientDomain,
+                                             clientDomainAccountKeyPair: clientDomainSigner))
+
+        XCTAssertEqual(try submittedCredentials(of: validClientContractId, webAuth).signatureExpirationLedger, 8888)
+        let clientDomainEntry = try submittedEntry(of: clientDomainPublicKey, webAuth)
+        var unsignedCredentials = try XCTUnwrap(clientDomainEntry.credentials.addressCredentials)
+        XCTAssertEqual(unsignedCredentials.signatureExpirationLedger, 9999)
+        // Ed25519 signatures are deterministic: signing the submitted entry anew gives its signature.
+        unsignedCredentials.signature = .vec([])
+        var expectedEntry = clientDomainEntry
+        expectedEntry.credentials = try clientDomainEntry.credentials.withAddressCredentials(unsignedCredentials)
+        try expectedEntry.sign(signer: clientDomainSigner, network: .public)
+        XCTAssertEqual(try XCTUnwrap(clientDomainEntry.xdrEncoded), try XCTUnwrap(expectedEntry.xdrEncoded))
+        XCTAssertEqual(rpcMock.requestedMethods, [])
+        XCTAssertEqual(websiteMock.requestedMethods, [])
+    }
+
+    func testJwtTokenWithoutSignersAndSorobanRpcUrlFailsWhenTheClientDomainEntryHasNoExpirationLedger() async throws {
+        challengeServerMock.clientDomainAccount = clientDomainPublicKey
+        let webAuth = try makePublicWebAuthWithClientExpirationLedger()
+
+        let result = await webAuth.jwtToken(forContractAccount: validClientContractId,
+                                            signers: [],
+                                            clientDomain: clientDomain,
+                                            clientDomainAccountKeyPair: try KeyPair(secretSeed: clientDomainPrivateKey))
+
+        assertRefusedWithoutSorobanRpcUrl(result)
+    }
+
+    func testJwtTokenWithSignersNeedsASorobanRpcUrlAlsoWithAnExpirationLedgerOfTheServer() async throws {
+        let webAuth = try makePublicWebAuthWithClientExpirationLedger()
+
+        assertRefusedWithoutSorobanRpcUrl(await webAuth.jwtToken(forContractAccount: validClientContractId,
+                                                                 signers: [try KeyPair.generateRandomKeyPair()]))
+    }
+
     func testJwtTokenWithoutSignersExpiresAfterTheLatestLedger() async throws {
+        try await assertLoginWithoutSignersExpiresAfterTheLatestLedger()
+    }
+
+    func testJwtTokenWithoutSignersReplacesTheExpirationLedgerOfTheServer() async throws {
+        challengeServerMock.clientExpirationLedger = 8888
+        try await assertLoginWithoutSignersExpiresAfterTheLatestLedger()
+    }
+
+    private func assertLoginWithoutSignersExpiresAfterTheLatestLedger() async throws {
         let webAuth = try makeWebAuth(network: .testnet)
         webAuth.sorobanRpcUrl = "https://sep45-rpc.mock"
 
@@ -870,6 +956,10 @@ class WebAuthForContractsChallengUnitMock: ResponsesMock {
     var network: Network = .testnet
     /// The account of the client domain, which gets an entry of its own in the challenge.
     var clientDomainAccount: String?
+    /// The expiration ledger of the client's entry; 0 leaves it to the client.
+    var clientExpirationLedger: UInt32 = 0
+    /// The expiration ledger of the client domain's entry; 0 leaves it to the client.
+    var clientDomainExpirationLedger: UInt32 = 0
     /// The answer to every request, in place of a challenge.
     var refusal: (statusCode: Int, body: String)?
 
@@ -1118,15 +1208,18 @@ class WebAuthForContractsChallengUnitMock: ResponsesMock {
             )
             entries.append(serverEntry)
 
-            // The server leaves the expiration of the entries it does not sign to the client.
-            for (index, address) in [clientAccountId, clientDomainAccount].compactMap({ $0 }).enumerated() {
+            var unsignedEntries = [(address: clientAccountId, expirationLedger: clientExpirationLedger)]
+            if let clientDomainAccount {
+                unsignedEntries.append((address: clientDomainAccount, expirationLedger: clientDomainExpirationLedger))
+            }
+            for (index, unsignedEntry) in unsignedEntries.enumerated() {
                 entries.append(try buildAuthEntry(
-                    credentialsAddress: address,
+                    credentialsAddress: unsignedEntry.address,
                     contractId: webAuthContractId,
                     functionName: "web_auth_verify",
                     argsMap: argsMap,
                     nonce: 12346 + Int64(index),
-                    expirationLedger: 0
+                    expirationLedger: unsignedEntry.expirationLedger
                 ))
             }
 
