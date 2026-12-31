@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `StellarToml.from(domain:)`, `StellarToml.currencyFrom(url:)` and the services that load a `stellar.toml` always ask the server for it. In 3.19.0, the cache of the device could answer, for a month if the file was ten months old. The app went on with an old signing key or service address in that time.
 - `TransferServerService.deposit` and `depositExchange` return `.success` when the anchor leaves out `how`, which SEP-6 deprecates in favor of `instructions`. `how` is an empty text then. In 3.19.0, both failed with `.parsingResponseFailed`, and the app did not get the `id` of the deposit.
 
+### Security
+- `KeyPair(publicKey:privateKey:)` checks that the two keys belong together. With bytes, it throws `Ed25519Error.invalidPrivateKey` if they do not; with a `PublicKey` and a `PrivateKey`, it returns a pair without private key, whose `sign` gives 64 zero bytes. In 3.19.0, it accepted any two keys of the right length. If your 64 bytes are a seed followed by the public key, as many Ed25519 libraries store them, create the pair from the first 32 bytes: `try KeyPair(seed: Seed(bytes: Array(storedBytes.prefix(32))))`. Pairs from a secret seed or a `Seed` work as before.
+
 ## [3.19.0] - 2026-12-23
 
 Version 3.19.0 affects only apps that use smart accounts, the types around `OZSmartAccountKit`. The [migration guide](docs/migration/3.19.0.md) has the steps for the breaking changes.

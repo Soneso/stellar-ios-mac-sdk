@@ -11,7 +11,8 @@ import ed25519C
 /// Represents a Stellar Ed25519 private key.
 ///
 /// A private key is a 64-byte value that represents the private component of an Ed25519 keypair.
-/// The first 32 bytes are the secret scalar, and the last 32 bytes are the precomputed public key.
+/// The first 32 bytes are the secret scalar, and the last 32 bytes are the prefix that the
+/// signature's nonce is derived from.
 /// Private keys are used to sign transactions and messages on the Stellar network.
 ///
 /// Security considerations:
@@ -53,7 +54,7 @@ public final class PrivateKey: Sendable {
     /// The raw private key bytes (64 bytes).
     ///
     /// The first 32 bytes are the secret scalar, and the last 32 bytes are
-    /// the precomputed public key for efficient signature operations.
+    /// the prefix that the signature's nonce is derived from.
     public var bytes: [UInt8] {
         return buffer
     }
