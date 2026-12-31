@@ -2,8 +2,13 @@
 //  EventSource.swift
 //  stellarsdk
 //
-//  Created by Razvan Chelemen on 17/02/2018.
+//  Created by Andres on 2/13/15.
+//  Copyright (c) 2015 Inaka. All rights reserved.
+//
+//  Adapted from https://github.com/inaka/EventSource by Razvan Chelemen on 17/02/2018
+//  and modified since.
 //  Copyright © 2018 Soneso. All rights reserved.
+//  Licensed under the Apache License, Version 2.0; see LICENSE in the root of the repository.
 //
 
 import Foundation
