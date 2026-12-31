@@ -89,6 +89,6 @@ Types in the `SKIP_TYPES` list are excluded from generation. These include:
 - Envelope classes with NSLock-guarded signatures (TransactionV0EnvelopeXDR, TransactionV1EnvelopeXDR, FeeBumpTransactionEnvelopeXDR)
 - Transaction types with stored properties not in the XDR wire format (TransactionXDR, TransactionV0XDR, FeeBumpTransactionXDR)
 - Types with `[UInt8]` fields where the generator would produce `WrappedData32` (MuxedAccountXDR, MuxedAccountMed25519XDR)
-- Types defined outside `responses/xdr/` (PublicKey, OperationType)
+- `PublicKey`, which is defined outside `responses/xdr/`
 
-The full list is in `generator/generator.rb` and `generator/type_overrides.rb`.
+The full list is in `generator/generator.rb`.

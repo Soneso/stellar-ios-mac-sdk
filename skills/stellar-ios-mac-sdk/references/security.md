@@ -225,7 +225,7 @@ func validateNetwork(expected: Network, actual: Network) -> Bool {
 
 ### Verify Horizon Endpoint
 
-Before submitting transactions, confirm the server is responding and matches your expected network:
+Before submitting transactions, confirm the server is responding:
 
 ```swift
 import stellarsdk
@@ -280,10 +280,10 @@ let envelopeXdr = try transaction.encodedEnvelope()
 // Send envelopeXdr to Party B via secure channel
 
 // Party B: Receive, verify, and add signature
-let transaction = try Transaction(envelopeXdr: envelopeXdr)
+let receivedTransaction = try Transaction(envelopeXdr: envelopeXdr)
 // ALWAYS inspect before signing (see "Transaction Verification" section)
-try transaction.sign(keyPair: partyBKeyPair, network: Network.testnet)
-let fullySigned = try transaction.encodedEnvelope()
+try receivedTransaction.sign(keyPair: partyBKeyPair, network: Network.testnet)
+let fullySigned = try receivedTransaction.encodedEnvelope()
 // Submit or send back
 ```
 
@@ -314,7 +314,7 @@ case .success(let jwtToken):
     print("Authenticated, JWT: \(jwtToken.prefix(20))...")
 case .failure(let error):
     // GetJWTTokenError cases:
-    // .requestError(HorizonRequestError) - network failure
+    // .requestError(HorizonRequestError) - request failed
     // .parsingError(Error) - malformed challenge
     // .validationErrorError(ChallengeValidationError) - invalid challenge
     // .signingError - could not sign challenge

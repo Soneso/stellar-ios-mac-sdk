@@ -285,6 +285,7 @@ tx.operations[0].body.createClaimableBalanceOp.claimants[0].v0.predicate.type: C
 
 # Claim Claimable Balance
 tx.operations[0].body.type: CLAIM_CLAIMABLE_BALANCE
+tx.operations[0].body.claimClaimableBalanceOp.balanceID.type: CLAIMABLE_BALANCE_ID_TYPE_V0
 tx.operations[0].body.claimClaimableBalanceOp.balanceID.v0: <64 hex chars>
 ```
 
@@ -304,23 +305,26 @@ tx.operations[0].body.invokeHostFunctionOp.hostFunction.invokeContract.args.len:
 
 # Extend Footprint TTL (extend contract data lifetime)
 tx.operations[0].body.type: EXTEND_FOOTPRINT_TTL
+tx.operations[0].body.extendFootprintTTLOp.ext.v: 0
 tx.operations[0].body.extendFootprintTTLOp.extendTo: 100000
 
 # Restore Footprint (restore archived contract data)
 tx.operations[0].body.type: RESTORE_FOOTPRINT
+tx.operations[0].body.restoreFootprintOp.ext.v: 0
 ```
 
 Soroban transactions include resource information in the extension:
 
 ```
 tx.ext.v: 1
+tx.sorobanData.ext.v: 0
 tx.sorobanData.resources.footprint.readOnly.len: 2
 tx.sorobanData.resources.footprint.readOnly[0].type: CONTRACT_DATA
 ...
 tx.sorobanData.resources.footprint.readWrite.len: 1
 ...
 tx.sorobanData.resources.instructions: 1000000
-tx.sorobanData.resources.readBytes: 1000
+tx.sorobanData.resources.diskReadBytes: 1000
 tx.sorobanData.resources.writeBytes: 500
 tx.sorobanData.resourceFee: 10000
 ```

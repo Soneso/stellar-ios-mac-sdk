@@ -2,8 +2,8 @@
 
 **RPC Version:** v30.0.1 (released 2026-11-12)  
 **RPC Source:** [v30.0.1](https://github.com/stellar/stellar-rpc/releases/tag/v30.0.1)  
-**SDK Version:** 3.19.0  
-**Generated:** 2026-12-22 19:28:59
+**SDK Version:** 3.20.0  
+**Generated:** 2026-12-31 19:16:13
 
 ## Overall Coverage
 
@@ -64,7 +64,7 @@ Detailed breakdown of parameter support per method.
 | getTransactions | 2 | 2 | - |
 | getVersionInfo | 0 | 0 | - |
 | sendTransaction | 1 | 1 | - |
-| simulateTransaction | 4 | 3 | - |
+| simulateTransaction | 4 | 4 | - |
 
 ## Response Field Coverage
 

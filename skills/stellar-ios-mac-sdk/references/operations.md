@@ -32,7 +32,7 @@ let newKeyPair = try KeyPair.generateRandomKeyPair()
 let createOp = CreateAccountOperation(
     sourceAccountId: nil,
     destination: newKeyPair,
-    startBalance: 10.0  // Decimal - minimum ~1 XLM for base reserve
+    startBalance: 10.0  // Decimal - minimum 1 XLM, two base reserves
 )
 
 // Using account ID string
@@ -295,7 +295,7 @@ let setOptionsOp = try SetOptionsOperation(
     inflationDestination: nil,       // KeyPair?
     clearFlags: nil,                 // UInt32?
     setFlags: nil,                   // UInt32?
-    masterKeyWeight: 1,              // UInt32?
+    masterKeyWeight: 3,              // UInt32?
     lowThreshold: 1,                 // UInt32?
     mediumThreshold: 2,              // UInt32?
     highThreshold: 3,                // UInt32?

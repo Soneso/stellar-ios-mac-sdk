@@ -28,12 +28,13 @@ import stellarsdk
 // Natural person: request.fields = [KYCNaturalPersonFieldsEnum]
 // Organization:   request.organizationFields = [KYCOrganizationFieldsEnum]
 // Bank account:   request.financialAccountFields = [KYCFinancialAccountFieldsEnum]
+//                 request.organizationFinancialAccountFields for the account of an organization
 // Card:           request.cardFields = [KYCCardFieldsEnum]
 ```
 
 Each enum case carries the field value as its associated value. The `.parameter` property on each case returns a `(String, Data)` tuple (unnamed) that the SDK uses to build the multipart/form-data request body — you do not call `.parameter` directly.
 
-SEP-09 fields are used by [SEP-12](sep-12.md) (`PutCustomerInfoRequest.fields`, `.organizationFields`, `.financialAccountFields`, `.cardFields`) and SEP-24.
+SEP-09 fields are used by [SEP-12](sep-12.md) (`PutCustomerInfoRequest.fields`, `.organizationFields`, `.financialAccountFields`, `.organizationFinancialAccountFields`, `.cardFields`) and SEP-24.
 
 ---
 
@@ -72,7 +73,7 @@ request.fields = [
     .languageCode("en"),                    // ISO 639-1
 
     // Birth
-    .birthDate(Date()),                     // Date — SDK formats to ISO 8601 automatically
+    .birthDate(Date()),                     // Date, sent as YYYY-MM-DD (the day in UTC)
     .birthPlace("New York, NY"),
     .birthCountryCode("USA"),               // ISO 3166-1 alpha-3
 
@@ -124,7 +125,7 @@ request.fields = [
 | `.mobileNumberFormat(String)` | String | `mobile_number_format` | Defaults to E.164 if absent |
 | `.emailAddress(String)` | String | `email_address` | |
 | `.languageCode(String)` | String | `language_code` | ISO 639-1 |
-| `.birthDate(Date)` | **Date** | `birth_date` | SDK formats to ISO 8601 |
+| `.birthDate(Date)` | **Date** | `birth_date` | Sent as YYYY-MM-DD (the day in UTC) |
 | `.birthPlace(String)` | String | `birth_place` | City, state, country as on passport |
 | `.birthCountryCode(String)` | String | `birth_country_code` | ISO 3166-1 alpha-3 |
 | `.taxId(String)` | String | `tax_id` | Social security number in US |
@@ -207,7 +208,7 @@ request.organizationFields = [
 
 ## Financial account fields
 
-`KYCFinancialAccountFieldsEnum` covers banking and payment account data. All fields are plain strings with no prefix.
+`KYCFinancialAccountFieldsEnum` covers banking and payment account data. All fields are plain strings. Assign an array to `request.financialAccountFields`. For an organization, use `request.organizationFinancialAccountFields`, which adds the `organization.` prefix.
 
 ### Complete example
 
@@ -324,7 +325,7 @@ request.fields = [.idIssueDate(Date())]
 
 // CORRECT: idIssueDate and idExpirationDate accept String; birthDate accepts Date
 request.fields = [
-    .birthDate(Date()),              // Date — SDK calls DateFormatter.iso8601.string(from:)
+    .birthDate(Date()),              // Date, sent as YYYY-MM-DD (the day in UTC)
     .idIssueDate("2020-01-15"),      // String — provide the formatted date string directly
     .idExpirationDate("2030-01-15"),
 ]

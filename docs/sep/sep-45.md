@@ -49,7 +49,7 @@ guard case .success(let webAuth) = authResult else {
 
 let jwtResult = await webAuth.jwtToken(forContractAccount: contractId, signers: [signer])
 guard case .success(let jwtToken) = jwtResult else {
-    throw StellarSDKError.invalidArgument(message: "Could not obtain a SEP-10 token")
+    throw StellarSDKError.invalidArgument(message: "Could not obtain a SEP-45 token")
 }
 
 print("Authenticated! Token: \(jwtToken.prefix(50))...")
@@ -104,7 +104,7 @@ let webAuth = try WebAuthForContracts(
 
 ### Custom Soroban RPC URL
 
-By default, the SDK uses `soroban-testnet.stellar.org` for testnet and `soroban.stellar.org` for pubnet. Specify a custom URL if you run a private RPC server.
+Only testnet has a default RPC URL, `https://soroban-testnet.stellar.org`. On other networks, set `sorobanRpcUrl`, or pass `signatureExpirationLedger` to `jwtToken()`.
 
 ```swift
 import stellarsdk
@@ -144,7 +144,7 @@ Signatures include an expiration ledger for replay protection. Per SEP-45, this 
 
 ### Automatic expiration (default)
 
-When you don't specify an expiration ledger, the SDK automatically fetches the current ledger from Soroban RPC and sets expiration to current ledger + 10 (~50-60 seconds).
+When you don't specify an expiration ledger, the SDK automatically fetches the current ledger from the server at `sorobanRpcUrl` and sets expiration to current ledger + 10 (~50-60 seconds).
 
 ```swift
 import stellarsdk
@@ -189,7 +189,7 @@ guard case .success(let webAuth) = authResult else { return }
 let jwtResult = await webAuth.jwtToken(forContractAccount: contractId, signers: [])
 ```
 
-**Note:** When the signers list is empty, the SDK skips the Soroban RPC call since no signature expiration is needed. This only works if both the anchor and your contract support signature-less authentication.
+**Note:** This only works if both the anchor and your contract support signature-less authentication. The SDK fetches the current ledger here too, because the login needs an expiration ledger.
 
 ## Client domain verification
 
@@ -489,6 +489,9 @@ let webAuthTestnetResult = await WebAuthForContracts.from(domain: "testnet.ancho
 
 // Public network (mainnet)
 let webAuthPubnetResult = await WebAuthForContracts.from(domain: "anchor.com", network: Network.public)
+if case .success(let webAuth) = webAuthPubnetResult {
+    webAuth.sorobanRpcUrl = "https://your-custom-rpc.example.com" // No default outside testnet
+}
 ```
 
 ## Reference contracts

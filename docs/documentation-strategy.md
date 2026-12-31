@@ -417,6 +417,7 @@ docs/
 ├── soroban.md                  # Soroban smart contract development
 ├── smart-accounts/             # OpenZeppelin smart account namespace
 │   ├── README.md              # Quick start, signers, recovery, policies, configuration
+│   ├── guide.md               # Build a wallet step by step
 │   ├── onboarding.md          # Concepts: signers, context rules, policies, deployer, relayer, verifier, indexer
 │   ├── trust-and-deployment.md # Production: device approval, accepted code, deployers, relayers
 │   ├── api-reference.md       # Public symbol reference for the smart-account namespace

@@ -3833,7 +3833,7 @@ class SEP07Analyzer(SEPAnalyzerBase):
                     field.mark('MemoTypeAsString enum validation in switch statement')
 
             elif field.name == 'validate_memo_value':
-                if 'switch memoType' in uri_content and 'base64Encoded()' in uri_content:
+                if 'case MemoTypeAsString.RETURN, MemoTypeAsString.HASH:' in uri_content and 'base64Encoded()' in uri_content:
                     field.mark('Type-specific memo encoding in getPayOperationURI')
 
             elif field.name == 'validate_message_length':

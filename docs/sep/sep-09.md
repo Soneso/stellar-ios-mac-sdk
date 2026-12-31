@@ -7,7 +7,7 @@ SEP-09 defines a standard vocabulary for KYC (Know Your Customer) and AML (Anti-
 - Providing customer info for SEP-24 interactive flows
 - Building anchor services that collect customer information
 
-**Spec:** [SEP-0009 v1.18.0](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0009.md)
+**Spec:** [SEP-0009](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0009.md)
 
 ## Quick Example
 
@@ -22,7 +22,7 @@ request.fields = [
     .firstName("John"),
     .lastName("Doe"),
     .emailAddress("john@example.com"),
-    .birthDate(birthDate),  // Date object — SDK formats to ISO 8601 automatically
+    .birthDate(birthDate),  // Date object, sent as YYYY-MM-DD (the day in UTC)
 ]
 
 // The request is now ready to submit via KycService.putCustomerInfo(request:)
@@ -44,7 +44,7 @@ request.fields = [
     .firstName("Maria"),             // Maps to 'first_name' (spec also accepts 'given_name')
     .lastName("Garcia"),             // Maps to 'last_name' (spec also accepts 'family_name')
     .additionalName("Elena"),        // Middle name
-    .birthDate(birthDate),           // Date object — serialized as ISO 8601 automatically
+    .birthDate(birthDate),           // Date object, sent as YYYY-MM-DD (the day in UTC)
     .birthPlace("Madrid, Spain"),
     .birthCountryCode("ESP"),        // ISO 3166-1 alpha-3
     .sex("female"),                  // "male", "female", or "other"
@@ -253,7 +253,7 @@ request.cardFields = [
 
 ### Combining with Organizations
 
-Organizations can also have financial accounts and cards. When nested under an organization, the financial account and card fields are added to the same request alongside the organization fields:
+Organizations can also have financial accounts. Assign them to `organizationFinancialAccountFields`, which adds the `organization.` prefix:
 
 ```swift
 import stellarsdk
@@ -265,7 +265,7 @@ request.organizationFields = [
     .VATNumber("US12-3456789"),
 ]
 
-request.financialAccountFields = [
+request.organizationFinancialAccountFields = [
     .bankName("Business Bank"),
     .bankAccountNumber("9876543210"),
     .bankNumber("021000021"),
@@ -351,7 +351,7 @@ case .failure(let error):
 | `email_address` | String | Email (RFC 5322) |
 | `mobile_number` | String | Phone (E.164 format by default) |
 | `mobile_number_format` | String | Expected format of mobile_number (e.g., E.164, hash) |
-| `birth_date` | Date | Date of birth (SDK serializes to ISO 8601 automatically) |
+| `birth_date` | Date | Date of birth, sent as YYYY-MM-DD (the day in UTC) |
 | `birth_place` | String | Place of birth as on passport |
 | `birth_country_code` | String | ISO 3166-1 alpha-3 |
 | `sex` | String | male, female, other |

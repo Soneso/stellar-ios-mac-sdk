@@ -213,22 +213,22 @@ print(uri)
 
 ### Payment with hash or return memo
 
-For `MEMO_HASH` and `MEMO_RETURN` memo types, the SDK automatically base64-encodes the memo value before URL-encoding it.
+For `MEMO_HASH` and `MEMO_RETURN` memo types, pass the 32 bytes of the hash as base64 text. The SDK URL-encodes it.
 
 ```swift
 import stellarsdk
 import Foundation
-import CommonCrypto
+import CryptoKit
 
 let uriScheme = URIScheme()
 
-// MEMO_HASH: the SDK handles base64 encoding internally
-let memoValue = "my-unique-identifier"
+// MEMO_HASH: the 32 bytes of a hash, here the SHA-256 hash of an identifier
+let hash = Data(SHA256.hash(data: Data("my-unique-identifier".utf8)))
 
 let uri = uriScheme.getPayOperationURI(
     destination: "GDGUF4SCNINRDCRUIVOMDYGIMXOWVP3ZLMTL2OGQIWMFDDSECZSFQMQV",
     amount: Decimal(100),
-    memo: memoValue,
+    memo: hash.base64EncodedString(),
     memoType: MemoTypeAsString.HASH
 )
 print(uri)
@@ -250,7 +250,7 @@ let uri = uriScheme.getPayOperationURI(
 )
 
 print(uri)
-// Output: web+stellar:pay?destination=GDGUF4SC...&msg=Support%20our%20open%20source%20project%21
+// Output: web+stellar:pay?destination=GDGUF4SC...&msg=Support%20our%20open%20source%20project!
 ```
 
 ## Signing URIs for origin verification
@@ -318,27 +318,6 @@ case .failure(let error):
 }
 ```
 
-### Signature verification with known public key
-
-`URISchemeValidator.signURI()` can be used to sign a URI, and `checkURISchemeIsValid()` to verify it. For offline verification without fetching stellar.toml, you can sign a test URI and compare signatures.
-
-```swift
-import stellarsdk
-
-let validator = URISchemeValidator()
-let uriScheme = URIScheme()
-let uri = "web+stellar:tx?xdr=...&origin_domain=example.com"
-let signingKeyPair = try! KeyPair.generateRandomKeyPair()
-
-let signResult = validator.signURI(url: uri, signerKeyPair: signingKeyPair)
-switch signResult {
-case .success(let signedURL):
-    print("Signature is valid: \(signedURL)")
-case .failure(let error):
-    print("Invalid or malformed: \(error)")
-}
-```
-
 ## Signing and submitting transactions
 
 Use `signAndSubmitTransaction()` to sign a transaction from a URI and submit it. The method handles submission to either a callback URL or directly to the Stellar network.
@@ -361,7 +340,8 @@ let signerKeyPair = try! KeyPair(secretSeed: signerSecretSeed)
 let result = await uriScheme.signAndSubmitTransaction(
     forURL: uri,
     signerKeyPair: signerKeyPair,
-    network: Network.testnet
+    network: Network.testnet,
+    transactionConfirmation: userApproves // your function: shows the transaction to the user, returns true only after a yes
 )
 
 // Check the result
@@ -387,10 +367,10 @@ let uriScheme = URIScheme()
 let uri = "web+stellar:pay?destination=GDGUF4SCNINRDCRUIVOMDYGIMXOWVP3ZLMTL2OGQIWMFDDSECZSFQMQV&amount=100&msg=Payment%20for%20order"
 
 // Extract parameters using SignTransactionParams enum cases
-let destination = uriScheme.getValue(forParam: .pubkey, fromURL: uri)  // Note: use .xdr, .callback, etc.
+let publicKey = uriScheme.getValue(forParam: .pubkey, fromURL: uri)
 let xdr = uriScheme.getValue(forParam: .xdr, fromURL: uri)
 let callback = uriScheme.getValue(forParam: .callback, fromURL: uri)
-let message = uriScheme.getValue(forParam: .msg, fromURL: uri)
+let message = uriScheme.getValue(forParam: .msg, fromURL: uri)?.removingPercentEncoding  // Values are URL-encoded
 let originDomain = uriScheme.getValue(forParam: .origin_domain, fromURL: uri)
 let signature = uriScheme.getValue(forParam: .signature, fromURL: uri)
 let networkPassphrase = uriScheme.getValue(forParam: .network_passphrase, fromURL: uri)
@@ -467,7 +447,7 @@ case .failure(let error):
     case .invalidTomlDomain:
         print("stellar.toml domain is invalid")
     case .invalidToml:
-        print("stellar.toml could not be parsed")
+        print("stellar.toml could not be loaded or parsed")
     case .missingSignature:
         print("Missing signature parameter")
     case .invalidSignature:
@@ -482,7 +462,8 @@ let keyPair = try! KeyPair(secretSeed: signerSecretSeed)
 let submitResult = await uriScheme.signAndSubmitTransaction(
     forURL: txUri,
     signerKeyPair: keyPair,
-    network: Network.testnet
+    network: Network.testnet,
+    transactionConfirmation: userApproves // your function: shows the transaction to the user, returns true only after a yes
 )
 
 switch submitResult {
@@ -548,7 +529,7 @@ When implementing SEP-07 support, follow these security practices from the speci
 
 ## Further reading
 
-- [SEP-07 test cases](https://github.com/Soneso/stellar-ios-mac-sdk/blob/master/stellarsdk/stellarsdkIntegrationTests/uri_scheme/URISchemeTestCase.swift) - SDK test cases demonstrating URI generation, signing, and validation
+- [SEP-07 test cases](https://github.com/Soneso/stellar-ios-mac-sdk/blob/master/stellarsdk/stellarsdkUnitTests/sep/uri_scheme/URISchemeUnitTests.swift) - SDK test cases demonstrating URI generation, signing, and signature verification
 
 ## Related SEPs
 

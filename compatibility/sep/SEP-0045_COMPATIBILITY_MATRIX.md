@@ -1,8 +1,8 @@
 # SEP-0045 (Stellar Web Authentication for Contract Accounts) Compatibility Matrix
 
-**Generated:** 2026-12-22
+**Generated:** 2026-12-31
 
-**SDK Version:** 3.19.0
+**SDK Version:** 3.20.0
 
 **SEP Version:** 0.1.1
 

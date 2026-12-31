@@ -30,7 +30,7 @@ SEP-07 defines a URI scheme (`web+stellar:`) that lets applications request a wa
 URISchemeName       = "web+stellar:"   // URI prefix
 SignOperation       = "tx?"            // Transaction signing suffix
 PayOperation        = "pay?"           // Payment request suffix
-MessageMaximumLength = 300             // message param must be < 300 chars
+MessageMaximumLength = 300             // message param can have up to 300 chars
 ```
 
 **Two main classes:**
@@ -93,8 +93,8 @@ public func getPayOperationURI(
 ```swift
 MemoTypeAsString.TEXT   // "text"  — URL-encoded, max 28 bytes
 MemoTypeAsString.ID     // "id"    — numeric string, not URL-encoded
-MemoTypeAsString.HASH   // "hash"  — base64-encoded then URL-encoded
-MemoTypeAsString.RETURN // "return"— base64-encoded then URL-encoded
+MemoTypeAsString.HASH   // "hash"  — pass the 32 bytes as base64 text; URL-encoded
+MemoTypeAsString.RETURN // "return"— pass the 32 bytes as base64 text; URL-encoded
 ```
 
 The generated URI uses the SEP-07 memo_type prefix format: `MEMO_TEXT`, `MEMO_ID`, `MEMO_HASH`, `MEMO_RETURN`.
@@ -182,7 +182,7 @@ public func getSignTransactionURI(
 - `callBack` — URL for wallet to POST the signed XDR; must be prefixed with `"url:"`
 - `publicKey` — public key that will sign (hint for wallet)
 - `chain` — a prior SEP-07 URI that spawned this request
-- `message` — shown to the user in wallet; silently dropped if `>= 300` characters
+- `message` — shown to the user in wallet; silently dropped if longer than 300 characters
 - `networkPassphrase` — required for non-public networks (testnet, futurenet, custom)
 - `originDomain` — fully qualified domain name of the requesting app
 - `signature` — pre-computed signature; usually appended via `URISchemeValidator.signURI`
@@ -200,7 +200,7 @@ let uriScheme = URIScheme()
 // signerSecretSeed: String for your signing account, loaded from secure storage
 let signerKeyPair = try KeyPair(secretSeed: signerSecretSeed)
 
-// Without confirmation callback — sign and submit immediately
+// Without confirmation callback: signs and submits immediately, so call it only after the user has approved the transaction
 let result = await uriScheme.signAndSubmitTransaction(
     forURL: "web+stellar:tx?xdr=AAAA...",
     signerKeyPair: signerKeyPair,
@@ -224,7 +224,7 @@ let confirmedResult = await uriScheme.signAndSubmitTransaction(
     transactionConfirmation: { transactionXDR in
         // Inspect the transaction — return true to proceed, false to cancel
         print("Operations: \(transactionXDR.operations.count)")
-        return true  // proceed with signing
+        return userApproves(transactionXDR)  // your function, returns true only after the user's yes
     }
 )
 ```
@@ -241,7 +241,7 @@ public func signAndSubmitTransaction(
 
 **`TransactionConfirmationClosure` type:**
 ```swift
-public typealias TransactionConfirmationClosure = ((TransactionXDR) -> (Bool))
+public typealias TransactionConfirmationClosure = @Sendable (TransactionXDR) -> (Bool)
 ```
 
 ---
@@ -355,7 +355,7 @@ case .failure(let error):
     case .invalidTomlDomain:
         print("stellar.toml domain is invalid")
     case .invalidToml:
-        print("stellar.toml could not be parsed")
+        print("stellar.toml could not be loaded or parsed")
     case .missingSignature:
         print("URI missing signature parameter or URI_REQUEST_SIGNING_KEY not resolvable")
     case .invalidSignature:
@@ -439,8 +439,8 @@ public enum URISchemeErrors {
     case invalidOriginDomain   // origin_domain is not a valid FQDN
     case missingOriginDomain   // origin_domain parameter absent from URI
     case missingSignature      // signature parameter absent, or signing key not resolvable
-    case invalidTomlDomain     // domain in TOML file is invalid
-    case invalidToml           // stellar.toml is malformed or unparseable
+    case invalidTomlDomain     // origin_domain gives no valid stellar.toml URL
+    case invalidToml           // stellar.toml could not be loaded or parsed
     case tomlSignatureMissing  // URI_REQUEST_SIGNING_KEY absent from stellar.toml
 }
 ```
@@ -449,19 +449,19 @@ public enum URISchemeErrors {
 
 ## Common Pitfalls
 
-**`message` parameter silently dropped at exactly 300 characters:**
+**`message` parameter silently dropped above 300 characters:**
 
 ```swift
-// WRONG: message of length 300 is NOT included in the URI
+// WRONG: message of length 301 is NOT included in the URI
 let uri = uriScheme.getSignTransactionURI(
     transactionXDR: txXDR,
-    message: String(repeating: "a", count: 300)  // dropped — not < 300
+    message: String(repeating: "a", count: 301)  // dropped
 )
 
-// CORRECT: message must be < 300 characters (strictly less than)
+// CORRECT: message can have up to 300 characters
 let uri = uriScheme.getSignTransactionURI(
     transactionXDR: txXDR,
-    message: String(repeating: "a", count: 299)  // included
+    message: String(repeating: "a", count: 300)  // included
 )
 ```
 

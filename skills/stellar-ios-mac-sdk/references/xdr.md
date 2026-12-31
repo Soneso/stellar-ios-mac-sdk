@@ -339,7 +339,7 @@ See [SEP-51](sep-51.md) for the mapping rules, the error cases and the types tha
 
 ```swift
 case sourceAccount
-case address(SorobanAddressCredentialsXDR)                            // legacy, default
+case address(SorobanAddressCredentialsXDR)                            // legacy
 case addressV2(SorobanAddressCredentialsXDR)                          // protocol 27
 case addressWithDelegates(SorobanAddressCredentialsWithDelegatesXDR)  // protocol 27
 ```
@@ -440,6 +440,7 @@ let partiallySignedXdr = try transaction.encodedEnvelope()
 // signerTwoSecretSeed: String for the second signer, loaded from secure storage
 let signerTwoKeyPair = try KeyPair(secretSeed: signerTwoSecretSeed)
 let receivedTransaction = try Transaction(envelopeXdr: partiallySignedXdr)
+// Review it before signing (see Transaction Inspection Before Signing)
 try receivedTransaction.sign(keyPair: signerTwoKeyPair, network: Network.testnet)
 
 // Submit fully signed transaction

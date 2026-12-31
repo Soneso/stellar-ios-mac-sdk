@@ -45,7 +45,7 @@ let jwtResult = await webAuth.jwtToken(
     signers: [signerKeyPair]
 )
 guard case .success(let jwtToken) = jwtResult else {
-    throw StellarSDKError.invalidArgument(message: "Could not obtain a SEP-10 token")
+    throw StellarSDKError.invalidArgument(message: "Could not obtain a SEP-45 token")
 }
 
 // 3. Use JWT for SEP-12, SEP-24, etc.
@@ -72,13 +72,13 @@ case .success(let webAuth):
     print("Auth endpoint: \(webAuth.authEndpoint)")
     print("Web auth contract ID: \(webAuth.webAuthContractId)")
     print("Server signing key: \(webAuth.serverSigningKey)")
-    print("Soroban RPC URL: \(webAuth.sorobanRpcUrl ?? "default")")
+    print("Soroban RPC URL: \(webAuth.sorobanRpcUrl ?? "not set")")
 case .failure(let error):
     switch error {
     case .invalidDomain:
         print("The domain string is not a valid URL or domain format")
     case .invalidToml:
-        print("stellar.toml could not be parsed or is malformed")
+        print("stellar.toml could not be loaded or parsed")
     case .noAuthEndpoint:
         print("stellar.toml does not specify WEB_AUTH_FOR_CONTRACTS_ENDPOINT")
     case .noWebAuthContractId:
@@ -122,7 +122,7 @@ init(
     serverSigningKey: String,
     serverHomeDomain: String,
     network: Network,
-    sorobanRpcUrl: String? = nil   // defaults to network default if nil
+    sorobanRpcUrl: String? = nil   // only testnet has a default
 ) throws
 ```
 
@@ -139,11 +139,9 @@ Public properties on `WebAuthForContracts`:
 - `serverHomeDomain: String` — the home domain hosting stellar.toml
 - `network: Network` — the Stellar network used for authentication
 - `useFormUrlEncoded: Bool` — whether to POST as form-urlencoded (default: `true`) or JSON
-- `sorobanRpcUrl: String?` — Soroban RPC URL (auto-set from network if not provided)
+- `sorobanRpcUrl: String?` — Soroban RPC URL (only testnet has a default)
 
-Default RPC URLs set by the constructor:
-- `Network.testnet` → `https://soroban-testnet.stellar.org`
-- `Network.public` → `https://soroban.stellar.org`
+Only testnet has a default RPC URL, `https://soroban-testnet.stellar.org`. On other networks, set `sorobanRpcUrl`, or pass `signatureExpirationLedger` to `jwtToken()`.
 
 ---
 
@@ -153,7 +151,7 @@ Default RPC URLs set by the constructor:
 
 1. Requests challenge authorization entries from the server (GET)
 2. Validates the challenge (contract address, function name `web_auth_verify`, args map, nonces, server signature)
-3. If `signers` is non-empty and `signatureExpirationLedger` is nil, fetches current ledger from Soroban RPC and sets expiration to `current + 10`
+3. If `signatureExpirationLedger` is nil, fetches current ledger from the server at `sorobanRpcUrl` and sets expiration to `current + 10`
 4. Signs the authorization entries with the provided keypairs
 5. Submits signed entries to the server (POST) as `application/x-www-form-urlencoded` (or JSON if `useFormUrlEncoded = false`)
 6. Returns the JWT token string
@@ -252,7 +250,7 @@ case .failure(let error):
 
 ## Contracts Without Signature Requirements
 
-Some contracts implement `__check_auth` in a way that does not require keypair signatures (e.g., custom auth logic based on state). Pass an empty `signers` array — the SDK will not attempt to sign and will not fetch the current ledger for expiration.
+Some contracts implement `__check_auth` in a way that does not require keypair signatures (e.g., custom auth logic based on state). Pass an empty `signers` array: the SDK does not sign. The login still needs an expiration ledger, so the SDK fetches the current ledger here too.
 
 ```swift
 import stellarsdk
@@ -579,7 +577,7 @@ Returned when `WebAuthForContracts.from(domain:network:)` or the constructor fai
 ```swift
 public enum WebAuthForContractsError: Error, Sendable {
     case invalidDomain                           // domain string is not a valid format
-    case invalidToml                             // stellar.toml could not be parsed
+    case invalidToml                             // stellar.toml could not be loaded or parsed
     case noAuthEndpoint                          // stellar.toml missing WEB_AUTH_FOR_CONTRACTS_ENDPOINT
     case noWebAuthContractId                     // stellar.toml missing WEB_AUTH_CONTRACT_ID
     case noSigningKey                            // stellar.toml missing SIGNING_KEY

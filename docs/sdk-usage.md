@@ -58,7 +58,7 @@ case .success(let account):
         case AssetTypeAsString.NATIVE:
             print("XLM: \(balance.balance)")
         default:
-            print("\(balance.assetCode!): \(balance.balance)")
+            print("\(balance.assetCode ?? "pool shares"): \(balance.balance)")
         }
     }
 case .failure(let error):
@@ -395,7 +395,7 @@ case .success(let userAccount):
     )
 
     // Build fee bump transaction
-    // Base fee must be >= (inner tx base fee * number of operations) + 100
+    // Total fee, must be >= inner fee per operation (at least 100) * (number of inner operations + 1)
     let feeBumpTx = try! FeeBumpTransaction(
         sourceAccount: feePayerMuxed,
         fee: 300,
@@ -525,7 +525,7 @@ let usdAsset = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USD", i
 
 // Find paths: "If recipient needs exactly 100 USD, how much XLM do I send?"
 let pathsResponse = await sdk.paymentPaths.strictReceive(
-    sourceAccount: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
+    sourceAssets: "native",
     destinationAssetType: "credit_alphanum4",
     destinationAssetCode: "USD",
     destinationAssetIssuer: issuerKeyPair.accountId,
@@ -546,7 +546,7 @@ case .success(let paths):
             destinationAccountId: "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D",
             destAsset: usdAsset,
             destAmount: 100,    // destination amount (exact)
-            path: []
+            path: []            // intermediate assets from path query
         )
         print("Built path payment: \(pathPaymentOp)")
     }
@@ -567,24 +567,24 @@ import stellarsdk
 let createOp = try! CreateAccountOperation(
     sourceAccountId: nil,
     destinationAccountId: "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D",
-    startBalance: 10  // starting balance in XLM (minimum ~1 XLM for base reserve)
+    startBalance: 10  // starting balance in XLM (minimum 1 XLM, two base reserves)
 )
 ```
 
 #### Merge Account
 
-Close an account and transfer all its assets to another account. The merged account is removed from the ledger.
+Close an account and transfer its XLM balance to another account. The merged account is removed from the ledger.
 
 The account being merged is the operation's source account. If not set, it defaults to the transaction's source account.
 
-The destination account must have trustlines for all non-XLM assets the account to be merged holds, otherwise the operation fails.
+The account to be merged must have no trustlines, offers or data entries, must not sponsor reserves, and must not have the `AUTH_IMMUTABLE_FLAG` set, otherwise the operation fails.
 
 ```swift
 import stellarsdk
 
 // Merge the transaction's source account into destination
 let mergeOp = try! AccountMergeOperation(
-    destinationAccountId: "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D",  // destination receives all XLM and other assets
+    destinationAccountId: "GCZHXL5HXQX5ABDM26LHYRCQZ5OJFHLOPLZX47WEBP3V2PF5AVFK2A5D",  // destination receives all XLM
     sourceAccountId: nil
 )
 
@@ -655,7 +655,7 @@ import stellarsdk
 
 let setThresholdsOp = try! SetOptionsOperation(
     sourceAccountId: nil,
-    masterKeyWeight: 10,   // weight of the master key
+    masterKeyWeight: 30,   // weight of the master key
     lowThreshold: 10,      // e.g., bump sequence
     mediumThreshold: 20,   // e.g., payments
     highThreshold: 30      // e.g., account merge, adding signers
@@ -820,7 +820,7 @@ let authorizeOp = SetTrustlineFlagsOperation(
     clearFlags: 0
 )
 
-// Revoke authorization (holder can no longer receive, but can send)
+// Revoke authorization (holder can no longer receive or send the asset)
 let revokeOp = SetTrustlineFlagsOperation(
     sourceAccountId: nil,
     asset: usdAsset,
@@ -865,7 +865,7 @@ import stellarsdk
 let issuerKeyPair = try! KeyPair(accountId: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ")
 let usdAsset = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USD", issuer: issuerKeyPair)!
 
-// Buy 50 USD at 0.20 USD per XLM (spend 250 XLM total)
+// Buy 50 USD at 0.20 XLM per USD (spend 10 XLM total)
 let buyOp = ManageBuyOfferOperation(
     sourceAccountId: nil,
     selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
@@ -952,7 +952,7 @@ let issuerKeyPair = try! KeyPair(accountId: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWL
 let usdAsset = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USD", issuer: issuerKeyPair)!
 
 // Passive offer: sell 100 XLM at 0.20 USD per XLM
-// Won't match existing offers, waits for a counterparty
+// Won't match existing offers at the same price, waits for a counterparty
 let passiveOp = CreatePassiveSellOfferOperation(
     sourceAccountId: nil,
     selling: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
@@ -1182,7 +1182,7 @@ Sponsorship lets one account pay base reserves for another account's ledger entr
 
 #### Sponsor Account Creation
 
-Create a new account where the sponsor pays the base reserve. The new account can start with 0 XLM.
+Create a new account where the sponsor pays the two base reserves. The new account can start with 0 XLM.
 
 ```swift
 import stellarsdk
@@ -1205,7 +1205,7 @@ case .success(let sponsorAccount):
         operations: [
             // 1. Begin sponsoring - sponsor declares intent to pay reserves
             BeginSponsoringFutureReservesOperation(sponsoredAccountId: newAccountId),
-            // 2. Create account with 0 XLM (sponsor pays the reserve)
+            // 2. Create account with 0 XLM (sponsor pays the two base reserves)
             CreateAccountOperation(sourceAccountId: nil, destination: newAccountKeyPair, startBalance: 0),
             // 3. End sponsoring - new account must confirm (source = new account)
             EndSponsoringFutureReservesOperation(sponsoredAccountId: newAccountId)
@@ -1444,7 +1444,7 @@ let sdk = StellarSDK.testNet()
 let response = await sdk.accounts.getDataForAccount(accountId: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ", key: "config")
 switch response {
 case .success(let data):
-    print("Value: \(data.value)")
+    print("Value: \(data.value.base64Decoded() ?? data.value)")
 case .failure(let error):
     print("Error: \(error)")
 }
@@ -1601,7 +1601,7 @@ case .success(let page):
         } else if let createOp = op as? AccountCreatedOperationResponse {
             print("Account created: \(createOp.account)")
         } else if let trustOp = op as? ChangeTrustOperationResponse {
-            print("Trustline changed for: \(trustOp.assetCode ?? "unknown")")
+            print("Trustline changed for: \(trustOp.assetCode ?? "pool shares")")
         } else if let sellOp = op as? ManageSellOfferOperationResponse {
             print("Offer: \(sellOp.amount) at \(sellOp.price)")
         } else if let pathOp = op as? PathPaymentStrictReceiveOperationResponse {
@@ -1720,14 +1720,14 @@ case .failure(let error):
 
 #### Offers by Asset
 
-Find all offers selling or buying a specific asset.
+Find all offers of an asset pair.
 
 ```swift
 import stellarsdk
 
 let sdk = StellarSDK.testNet()
 
-// Find offers selling XLM for any asset
+// Find offers selling XLM for USD
 let offersResponse = await sdk.offers.getOffers(
     seller: nil,
     sellingAssetType: "native",
@@ -1747,7 +1747,7 @@ case .failure(let error):
 
 #### Offers by Sponsor
 
-Find all offers sponsored by a specific account.
+Find the offers of an asset pair that a specific account sponsors.
 
 ```swift
 import stellarsdk
@@ -1757,7 +1757,9 @@ let sdk = StellarSDK.testNet()
 let response = await sdk.offers.getOffers(
     seller: nil,
     sellingAssetType: "native",
-    buyingAssetType: "native",
+    buyingAssetType: "credit_alphanum4",
+    buyingAssetCode: "USD",
+    buyingAssetIssuer: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
     sponsor: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"
 )
 switch response {
@@ -1839,7 +1841,7 @@ let response = await sdk.trades.getTrades(offerId: "12345")
 switch response {
 case .success(let page):
     for trade in page.records {
-        print("\(trade.baseAmount) at \(trade.price?.n ?? 0)/\(trade.price?.d ?? 1)")
+        print("\(trade.baseAmount) at \(trade.price.n)/\(trade.price.d)")
     }
 case .failure(let error):
     print("Error: \(error)")
@@ -1856,9 +1858,9 @@ import Foundation
 
 let sdk = StellarSDK.testNet()
 
-// Get hourly candles for a time range
+// Get hourly candles for a time range; the end is an hour ahead to include the current candle
 let startTime = Int64(Date().addingTimeInterval(-24 * 60 * 60).timeIntervalSince1970 * 1000)
-let endTime = Int64(Date().timeIntervalSince1970 * 1000)
+let endTime = Int64(Date().addingTimeInterval(60 * 60).timeIntervalSince1970 * 1000)
 
 let response = await sdk.tradeAggregations.getTradeAggregations(
     startTime: startTime,
@@ -1932,8 +1934,8 @@ let response = await sdk.assets.getAssets(for: nil, assetIssuer: "GA7QYNF7SOWQ3G
 switch response {
 case .success(let page):
     for asset in page.records {
-        let totalSupply = asset.balances.authorized
-        print("\(asset.assetCode): \(totalSupply) total")
+        let authorized = asset.balances.authorized
+        print("\(asset.assetCode): \(authorized) authorized")
     }
 case .failure(let error):
     print("Error: \(error)")
@@ -1960,7 +1962,7 @@ switch response {
 case .success(let orderBook):
     // Bids: offers to buy the base asset (XLM)
     for bid in orderBook.bids {
-        print("Bid: \(bid.amount) XLM at \(bid.price) USD")
+        print("Bid: \(bid.amount) USD at \(bid.price) USD per XLM")
     }
 
     // Asks: offers to sell the base asset (XLM)
@@ -2012,7 +2014,7 @@ let sdk = StellarSDK.testNet()
 
 // "If recipient needs 100 USD, how much XLM do I send?"
 let response = await sdk.paymentPaths.strictReceive(
-    sourceAccount: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
+    sourceAssets: "native",
     destinationAssetType: "credit_alphanum4",
     destinationAssetCode: "USD",
     destinationAssetIssuer: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
@@ -2214,7 +2216,7 @@ case .failure(let error):
 
 ## Streaming (SSE)
 
-Get real-time updates via Server-Sent Events. The SDK wraps SSE connections as stream items with callback-based APIs. Use `cursor: "now"` to start from the current position rather than replaying historical data.
+Get real-time updates via Server-Sent Events. The SDK wraps SSE connections as stream items with callback-based APIs. Use `cursor: "now"` to start from the current position rather than replaying historical data. The offers stream delivers nothing with `"now"`; pass `nil` there.
 
 Always store the stream item reference and call `closeStream()` when you no longer need updates.
 
@@ -2239,7 +2241,7 @@ streamItem.onReceive { response in
             print("Path payment: \(pathPayment.amount)")
         }
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 
@@ -2266,7 +2268,7 @@ streamItem.onReceive { response in
         print("Transaction: \(transactionResponse.transactionHash) - id \(id)")
         print("Operations: \(transactionResponse.operationCount)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 
@@ -2279,7 +2281,7 @@ allTxStream.onReceive { response in
     case .response(_, let transactionResponse):
         print("New transaction in ledger \(transactionResponse.ledger)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
@@ -2302,7 +2304,7 @@ streamItem.onReceive { response in
         print("Ledger \(ledgerResponse.sequenceNumber) closed")
         print("Transactions: \(ledgerResponse.successfulTransactionCount)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
@@ -2324,7 +2326,7 @@ streamItem.onReceive { response in
     case .response(_, let operationResponse):
         print("Operation: \(operationResponse.operationTypeString)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
@@ -2346,7 +2348,7 @@ streamItem.onReceive { response in
     case .response(_, let effectResponse):
         print("Effect: \(effectResponse.effectType)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
@@ -2369,7 +2371,7 @@ streamItem.onReceive { response in
     case .response(_, let tradeResponse):
         print("Trade: \(tradeResponse.baseAmount) for \(tradeResponse.counterAmount)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
@@ -2401,21 +2403,21 @@ streamItem.onReceive { response in
         print("Bids: \(orderBookResponse.bids.count)")
         print("Asks: \(orderBookResponse.asks.count)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
 
 ### Stream Offers
 
-Stream offer updates for an account.
+Stream an account's existing offers, then each new one.
 
 ```swift
 import stellarsdk
 
 let sdk = StellarSDK.testNet()
 
-let streamItem = sdk.offers.stream(for: .offersForAccount(account: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ", cursor: "now"))
+let streamItem = sdk.offers.stream(for: .offersForAccount(account: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ", cursor: nil))
 streamItem.onReceive { response in
     switch response {
     case .open:
@@ -2423,7 +2425,7 @@ streamItem.onReceive { response in
     case .response(_, let offerResponse):
         print("Offer \(offerResponse.id): \(offerResponse.amount) at \(offerResponse.price)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
@@ -2451,7 +2453,7 @@ let submitResponse = await sdk.transactions.submitTransaction(transaction: trans
 switch submitResponse {
 case .success(let details):
     print("Hash: \(details.transactionHash)")
-    print("Ledger: \(details.ledger ?? 0)")
+    print("Ledger: \(details.ledger)")
 case .destinationRequiresMemo(let destinationAccountId):
     print("Destination \(destinationAccountId) requires memo")
 case .failure(let error):
@@ -2607,11 +2609,11 @@ let publicKey = try! KeyPair(accountId: "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJF
 let signatureData = Data(base64Encoded: signatureBase64)!
 let signature = [UInt8](signatureData)
 
-let message = "Please sign this message to verify your identity"
+// message: the one-time text your server gave the client to sign
 let isValid = try! publicKey.verifyMessage(message, signature: signature)
 
 if isValid {
-    print("User owns this account")
+    print("Signature is valid")
 }
 ```
 
@@ -2656,7 +2658,7 @@ Use the canonical form initializer to automatically choose the correct type base
 import stellarsdk
 
 // Automatically creates the correct asset type based on code length
-let usd = Asset(canonicalForm: "USD:GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ")!          // 4 chars → ALPHANUM4
+let usd = Asset(canonicalForm: "USD:GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ")!          // 1-4 chars → ALPHANUM4
 
 let myToken = Asset(canonicalForm: "MYTOKEN:GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ")!  // 5-12 chars → ALPHANUM12
 ```
@@ -2768,10 +2770,8 @@ case .success(let health):
     if health.status == "healthy" {
         print("Soroban RPC is healthy")
     }
-case .rpcFailure(let error):
-    print("RPC error: \(error)")
-case .parsingFailure(let error):
-    print("Parse error: \(error)")
+case .failure(let error):
+    print("Error: \(error)")
 }
 
 // Get latest ledger
@@ -2779,10 +2779,8 @@ let ledgerResponse = await server.getLatestLedger()
 switch ledgerResponse {
 case .success(let ledger):
     print("Latest ledger: \(ledger.sequence)")
-case .rpcFailure(let error):
-    print("RPC error: \(error)")
-case .parsingFailure(let error):
-    print("Parse error: \(error)")
+case .failure(let error):
+    print("Error: \(error)")
 }
 ```
 

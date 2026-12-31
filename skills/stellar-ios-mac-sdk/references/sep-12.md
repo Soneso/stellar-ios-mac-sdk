@@ -217,7 +217,7 @@ request.fields = [
     .languageCode("en"),                // ISO 639-1
 
     // Birth
-    .birthDate(Date()),                 // Date object; formatted as ISO 8601
+    .birthDate(Date()),                 // Date object, sent as YYYY-MM-DD (the day in UTC)
     .birthPlace("New York, NY"),
     .birthCountryCode("USA"),           // ISO 3166-1 alpha-3
 
@@ -342,7 +342,7 @@ All `KYCOrganizationFieldsEnum` cases:
 
 ### Financial account fields
 
-Use `KYCFinancialAccountFieldsEnum` cases. Assign an array to `request.financialAccountFields`.
+Use `KYCFinancialAccountFieldsEnum` cases. Assign an array to `request.financialAccountFields`. For an organization, use `request.organizationFinancialAccountFields`, which adds the `organization.` prefix.
 
 ```swift
 import stellarsdk
@@ -771,7 +771,7 @@ case .failure(let error):
         print("stellar.toml has no KYC_SERVER or TRANSFER_SERVER")
     case .horizonError(let horizonError):
         // Network failure or unexpected server response
-        print("Network error: \(horizonError)")
+        print("Request failed: \(horizonError)")
     }
 }
 ```
@@ -893,7 +893,7 @@ request.fields = [.idIssueDate(Date())]   // compile error: expected String
 
 // CORRECT: idIssueDate and idExpirationDate are String; birthDate is Date
 request.fields = [
-    .birthDate(Date()),             // Date — formatted to ISO 8601 by SDK
+    .birthDate(Date()),             // Date, sent as YYYY-MM-DD (the day in UTC)
     .idIssueDate("2020-01-15"),     // String — you provide the date string directly
     .idExpirationDate("2030-01-15"),
 ]

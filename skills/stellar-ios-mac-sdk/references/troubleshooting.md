@@ -52,15 +52,13 @@ case .failure(let error):
     case .unauthorized(let message):
         print("Unauthorized: \(message)")
     case .requestFailed(let message, _):
-        print("Network failure: \(message)")
+        print("Request failed: \(message)")
     case .timeout(let message, _):
         print("Request timed out: \(message)")
     case .emptyResponse:
         print("Empty response from Horizon")
     case .parsingResponseFailed(let message):
         print("Failed to parse response: \(message)")
-    case .errorOnStreamReceive(let message):
-        print("Stream error: \(message)")
     default:
         print("Horizon error: \(error)")
     }
@@ -71,7 +69,7 @@ case .failure(let error):
 
 | Case | HTTP Code | Associated Values |
 |------|-----------|-------------------|
-| `.requestFailed` | Network error | `message: String, horizonErrorResponse: ErrorResponse?` |
+| `.requestFailed` | Other or none | `message: String, horizonErrorResponse: ErrorResponse?` |
 | `.badRequest` | 400 | `message: String, horizonErrorResponse: BadRequestErrorResponse?` |
 | `.unauthorized` | 401 | `message: String` |
 | `.forbidden` | 403 | `message: String, horizonErrorResponse: ForbiddenErrorResponse?` |
@@ -128,7 +126,7 @@ case .failure(let error):
 | `tx_failed` | One or more operations failed | Inspect operation result codes |
 | `tx_bad_seq` | Sequence number mismatch | Reload account, retry with fresh sequence |
 | `tx_bad_auth` | Invalid or missing signature | Verify KeyPair matches source, check network |
-| `tx_insufficient_balance` | Cannot pay fees | Fund account or reduce fee/operations |
+| `tx_insufficient_balance` | Not enough XLM for fee + reserves | Fund account or reduce fee/operations |
 | `tx_insufficient_fee` | Fee below network minimum | Query `feeStats` and increase `maxOperationFee` |
 | `tx_no_source_account` | Source account not found on-chain | Create account first or verify accountId |
 | `tx_too_early` | `minTime` precondition not met | Wait or adjust `TransactionPreconditions` |
@@ -231,7 +229,7 @@ case .success(let health):
 case .failure(let error):
     switch error {
     case .requestFailed(let message):
-        // Network-level failure (no connection, DNS, etc.)
+        // The request failed, such as no connection or an HTTP error status
         print("RPC request failed: \(message)")
     case .errorResponse(let rpcError):
         // JSON-RPC error from server
@@ -543,7 +541,7 @@ func retryWithBackoff<T>(
 ## Getting Help
 
 When seeking support, provide:
-1. SDK version (3.19.0)
+1. SDK version (3.20.0)
 2. iOS/macOS version
 3. Complete error message and type
 4. Transaction XDR (from `transaction.encodedEnvelope()`)

@@ -99,7 +99,7 @@ txStream?.onReceive { response in
         print("Ledger: \(txResponse.ledger)")
         print("Operations: \(txResponse.operationCount)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
@@ -123,7 +123,7 @@ ledgerStream?.onReceive { response in
         print("Ledger \(ledger.sequenceNumber) closed")
         print("Transactions: \(ledger.successfulTransactionCount)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
@@ -147,7 +147,7 @@ effectStream?.onReceive { response in
     case .response(_, let effect):
         print("Effect type: \(effect.effectTypeString)")
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```
@@ -189,24 +189,24 @@ Each service has a Change enum controlling what to stream:
 
 ## Lifecycle and Reconnection
 
-- The underlying `EventSource` (SSE client) automatically reconnects on transient network failures.
+- The underlying `EventSource` (SSE client) automatically reconnects after every error.
 - The stream waits the `retry` delay of Horizon's last `open` or `close` event before it reconnects, and 3 seconds until the first one arrives. It reconnects 1 second after an open connection fails and 10 milliseconds after Horizon ends a page of records.
-- Pass `cursor: "now"` to receive only new events, or a specific cursor string to resume from a known position.
+- Pass `cursor: "now"` to receive only new events, or a specific cursor string to resume from a known position. The offers stream delivers nothing with `"now"`; pass `nil` there.
 - You **must** hold a strong reference to the stream item. If it is deallocated, the stream closes.
 - Call `closeStream()` to terminate the connection. The stream item cannot be reused after closing -- create a new one instead.
-- Stream callbacks arrive on background threads. Dispatch to `MainActor` for UI updates.
+- Stream callbacks arrive on the main queue. The closure is not isolated to `MainActor`: wrap UI updates in `MainActor.assumeIsolated { }`.
 
 ## Error Handling
 
 Stream errors are delivered as `HorizonRequestError`:
 
-- `.errorOnStreamReceive(message:)` -- network or parsing error during streaming
-- `.notFound(message:, horizonErrorResponse:)` -- returned as error when HTTP 404 on stream open
+- `.errorOnStreamReceive(message:)` -- the stream connection failed, or Horizon stopped the stream with an error
+- The case of the HTTP status, such as `.notFound(message:, horizonErrorResponse:)` or `.rateLimitExceeded(message:, horizonErrorResponse:)` -- Horizon refused the connection
 - `.parsingResponseFailed(message:)` -- JSON decoding failure for a stream message
 
 ## Swift 6 Concurrency Patterns
 
-Stream items are `@unchecked Sendable` and safe to store in any context.
+Stream items are `Sendable` and safe to store in any context.
 
 **Shared mutable state with callbacks:**
 ```swift
@@ -214,7 +214,7 @@ Stream items are `@unchecked Sendable` and safe to store in any context.
 nonisolated(unsafe) var streamOpened = false
 nonisolated(unsafe) var paymentReceived = false
 
-let stream = sdk.payments.stream(for: .paymentsForAccount(account: accountId, cursor: "now"))
+var stream: OperationsStreamItem? = sdk.payments.stream(for: .paymentsForAccount(account: accountId, cursor: "now"))
 stream?.onReceive { response in
     switch response {
     case .open:
@@ -225,7 +225,7 @@ stream?.onReceive { response in
             print("Payment: \(payment.amount) from \(payment.from)")
         }
     case .error(let error):
-        print("Error: \(error?.localizedDescription ?? "unknown")")
+        if let error { print("Error: \(error)") }
     }
 }
 ```

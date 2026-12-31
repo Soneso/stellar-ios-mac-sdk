@@ -29,7 +29,7 @@ Or add it to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Soneso/stellar-ios-mac-sdk.git", from: "3.19.0")
+    .package(url: "https://github.com/Soneso/stellar-ios-mac-sdk.git", from: "3.20.0")
 ]
 ```
 
@@ -55,7 +55,7 @@ Every Stellar account has:
 - **Account ID** (public key): Starts with `G`. Safe to share.
 - **Secret Seed** (private key): Starts with `S`. Keep secret!
 
-An account must hold at least 1 XLM to exist (the base reserve).
+An account must hold at least 1 XLM to exist (two base reserves of 0.5 XLM).
 
 ### Assets
 
@@ -264,7 +264,7 @@ case .success(let account):
         case AssetTypeAsString.NATIVE:
             print("XLM: \(balance.balance)")
         default:
-            print("\(balance.assetCode!): \(balance.balance)")
+            print("\(balance.assetCode ?? "pool shares"): \(balance.balance)")
         }
     }
 
@@ -445,8 +445,8 @@ import stellarsdk
 // Testnet
 let server = SorobanServer(endpoint: "https://soroban-testnet.stellar.org")
 
-// Mainnet
-let mainnetServer = SorobanServer(endpoint: "https://soroban.stellar.org")
+// Mainnet: use the URL of an RPC provider
+let mainnetServer = SorobanServer(endpoint: "https://rpc.your-provider.com")
 ```
 
 ### Health Check
@@ -558,7 +558,7 @@ case .failure(let error):
 |------|---------|
 | `tx_bad_seq` | Wrong sequence number. Reload account and retry. |
 | `tx_insufficient_fee` | Fee too low. Increase `maxOperationFee`. |
-| `tx_insufficient_balance` | Not enough XLM for operation + fees + reserves. |
+| `tx_insufficient_balance` | Not enough XLM for fee + reserves. |
 | `op_underfunded` | Source lacks funds for payment amount. |
 | `op_no_trust` | Destination lacks trustline for asset. |
 | `op_line_full` | Destination trustline limit exceeded. |
