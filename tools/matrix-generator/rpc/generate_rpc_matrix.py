@@ -147,7 +147,7 @@ PARAM_MAPPINGS = {
 # SDK params that wrap multiple RPC params (for counting purposes)
 # Maps SDK param name -> list of underlying RPC params it contains
 REQUEST_OBJECT_PARAMS = {
-    "simulateTxRequest": ["transaction", "resourceConfig", "authMode"],
+    "simulateTxRequest": ["transaction", "resourceConfig", "authMode", "useUpgradedAuth"],
 }
 
 

@@ -1,8 +1,9 @@
 """Tests for generate_sep_matrix: a run that cannot read the SDK version or a found SDK file writes nothing,
 the SEP-29 analyzer marks the fee bump check only where the memo check decodes the posted envelope, the
 SEP-51 analyzer marks the ScAddress and MuxedContract rows only where the SDK source converts the W strkey,
-and the SEP-46 analyzer marks every row on the SDK's contract parser and the multiple sections row only
-where the parser reads every contractmetav0 section."""
+the SEP-46 analyzer marks every row on the SDK's contract parser and the multiple sections row only
+where the parser reads every contractmetav0 section, and the SEP-07 analyzer marks the memo value row on
+the SDK's URIScheme."""
 
 import contextlib
 import io
@@ -105,6 +106,9 @@ SEP51_MUXED_CONTRACT = """extension MuxedContractXDR: XdrJsonCodable {
 # The contract parser of the SDK in this repository, and its line that reads every contractmetav0 section.
 SEP46_PARSER = Path(__file__).resolve().parents[3] / "stellarsdk" / "stellarsdk" / "soroban" / "SorobanContractParser.swift"
 SEP46_EVERY_META_SECTION = "(sections[metaSectionName] ?? []).flatMap {"
+
+# The SDK of this repository, whose URIScheme encodes the memo of a pay request by its type.
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def write_sdk_root(root: Path, sdk_version, swift_files: dict) -> None:
@@ -260,6 +264,18 @@ class SEP46ContractMetaDetectionTest(unittest.TestCase):
         self.assertFalse(fields["multiple_sections"].implemented)
         self.assertIsNone(fields["multiple_sections"].sdk_property)
         self.assertTrue(fields["contractmetav0_section"].implemented)
+
+
+class SEP07MemoValueDetectionTest(unittest.TestCase):
+
+    def test_the_sdk_uri_scheme_marks_the_memo_value_row(self):
+        info = generate_sep_matrix.SEPInfo("07", "URI Scheme", "", raw_content=SEP_TEXT)
+        analyzer = generate_sep_matrix.SEP07Analyzer(generate_sep_matrix.SDKAnalyzer(REPO_ROOT))
+        with self.assertLogs(generate_sep_matrix.logger, logging.INFO):
+            matrix = analyzer.analyze(info)
+        fields = {field.name: field for section in matrix.sections for field in section.fields}
+        self.assertTrue(fields["validate_memo_value"].implemented)
+        self.assertEqual(fields["validate_memo_value"].sdk_property, "Type-specific memo encoding in getPayOperationURI")
 
 
 if __name__ == "__main__":

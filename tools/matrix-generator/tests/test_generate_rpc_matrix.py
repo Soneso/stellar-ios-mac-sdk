@@ -1,9 +1,11 @@
-"""Tests for generate_rpc_matrix: cited release, SDK version, response field matching, and failure without output."""
+"""Tests for generate_rpc_matrix: cited release, SDK version, response field matching, the parameters of
+simulateTransaction, and failure without output."""
 
 import contextlib
 import io
 import json
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,8 @@ import rpc_releases  # noqa: E402
 from rpc_releases import ReleaseLookupError  # noqa: E402
 
 from release_fixtures import release_list  # noqa: E402
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def write_sdk_root(root: Path, version: str = "3.12.0") -> None:
@@ -157,6 +161,26 @@ class ResponseFieldMatchingTest(unittest.TestCase):
         [comparison] = generator.comparisons
         self.assertEqual(comparison.missing_fields, ["diagnosticEventsXdr"])
         self.assertEqual(comparison.status, generate_rpc_matrix.SupportStatus.PARTIALLY_SUPPORTED)
+
+
+class SimulateTransactionParametersTest(unittest.TestCase):
+
+    def test_row_counts_every_parameter_the_sdk_request_sends(self):
+        request = REPO_ROOT / "stellarsdk" / "stellarsdk" / "soroban" / "SimulateTransactionRequest.swift"
+        sent = re.findall(r'result\["(\w+)"\] =', request.read_text(encoding="utf-8"))
+        self.assertCountEqual(generate_rpc_matrix.REQUEST_OBJECT_PARAMS["simulateTxRequest"], sent)
+
+        methods_file = Path(generate_rpc_matrix.__file__).resolve().parent / "rpc_methods.json"
+        cited = rpc_releases.find_release(release_list(), "stellar/stellar-rpc", "v28.0.10")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(generate_rpc_matrix, "fetch_rpc_version", return_value=cited), \
+                contextlib.redirect_stdout(io.StringIO()):
+            output = Path(tmp) / "RPC_COMPATIBILITY_MATRIX.md"
+            generator = generate_rpc_matrix.RPCMatrixGenerator(REPO_ROOT, methods_file)
+            generator.analyze()
+            generator.generate_markdown(output)
+            lines = output.read_text().split("\n")
+        self.assertIn("| simulateTransaction | 4 | 4 | - |", lines)
 
 
 class MainFailureTest(unittest.TestCase):
