@@ -88,9 +88,9 @@ import Foundation
 /// then manually call `simulate`:
 ///
 /// ```swift
-/// tx.raw?.setMemo(memo: Memo.text("Hello"))
+/// let timeBounds = TimeBounds(minTime: opensAt, maxTime: closesAt)
+/// tx.raw?.setPreconditions(preconditions: TransactionPreconditions(timeBounds: timeBounds))
 /// try await tx.simulate()
-///
 /// ```
 ///
 /// If you need to inspect the simulation later, you can access it with
