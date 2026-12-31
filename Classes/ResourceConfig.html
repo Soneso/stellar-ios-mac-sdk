@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2401,7 +2407,7 @@ edge cases but increases resource fees.</p>
 </ul>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="c1">// Configure with 10% instruction leeway</span>
+<pre class="highlight swift"><code><span class="c1">// Configure with a leeway of 1,000,000 instructions</span>
 <span class="k">let</span> <span class="nv">resourceConfig</span> <span class="o">=</span> <span class="kt">ResourceConfig</span><span class="p">(</span><span class="nv">instructionLeeway</span><span class="p">:</span> <span class="mi">1000000</span><span class="p">)</span>
 
 <span class="c1">// Use in transaction simulation</span>
@@ -2410,7 +2416,7 @@ edge cases but increases resource fees.</p>
     <span class="nv">resourceConfig</span><span class="p">:</span> <span class="n">resourceConfig</span>
 <span class="p">)</span>
 
-<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">simulateTransaction</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">simulateTransaction</span><span class="p">(</span><span class="nv">simulateTxRequest</span><span class="p">:</span> <span class="n">request</span><span class="p">)</span>
 </code></pre>
 
 <p>See also:</p>

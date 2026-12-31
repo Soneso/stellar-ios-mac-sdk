@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2391,10 +2397,9 @@ as a safety net if primary authentication is lost.</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">service</span> <span class="o">=</span> <span class="kt">RecoveryService</span><span class="p">(</span><span class="nv">serviceAddress</span><span class="p">:</span> <span class="s">"https://recovery.example.com"</span><span class="p">)</span>
 
 <span class="c1">// Register account with recovery identities</span>
-<span class="k">let</span> <span class="nv">request</span> <span class="o">=</span> <span class="kt">Sep30Request</span><span class="p">()</span>
-<span class="n">request</span><span class="o">.</span><span class="n">identities</span> <span class="o">=</span> <span class="p">[</span>
-    <span class="kt">Sep30Identity</span><span class="p">(</span><span class="nv">role</span><span class="p">:</span> <span class="s">"owner"</span><span class="p">,</span> <span class="nv">authMethods</span><span class="p">:</span> <span class="p">[</span><span class="o">...</span><span class="p">])</span>
-<span class="p">]</span>
+<span class="k">let</span> <span class="nv">request</span> <span class="o">=</span> <span class="kt">Sep30Request</span><span class="p">(</span><span class="nv">identities</span><span class="p">:</span> <span class="p">[</span>
+    <span class="kt">Sep30RequestIdentity</span><span class="p">(</span><span class="nv">role</span><span class="p">:</span> <span class="s">"owner"</span><span class="p">,</span> <span class="nv">authMethods</span><span class="p">:</span> <span class="p">[</span><span class="o">...</span><span class="p">])</span>
+<span class="p">])</span>
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">registerAccount</span><span class="p">(</span>
     <span class="nv">address</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
     <span class="nv">request</span><span class="p">:</span> <span class="n">request</span><span class="p">,</span>
@@ -2418,7 +2423,7 @@ as a safety net if primary authentication is lost.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L69-L266">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L68-L252">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2452,7 +2457,7 @@ as a safety net if primary authentication is lost.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L72">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L71">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2501,7 +2506,7 @@ as a safety net if primary authentication is lost.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L79-L83">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L78-L82">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2583,7 +2588,7 @@ as a safety net if primary authentication is lost.</p>
                         <p>Sep30AccountResponseEnum with account details, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L94-L109">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L93-L108">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2668,7 +2673,7 @@ Either owner or other or both should be set. If one is currently set and the req
                         <p>Sep30AccountResponseEnum with updated account details, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L122-L137">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L121-L136">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2762,7 +2767,7 @@ Either owner or other or both should be set. If one is currently set and the req
                         <p>Sep30SignatureResponseEnum with the signature and network passphrase, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L148-L163">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L147-L162">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2832,7 +2837,7 @@ Either owner or other or both should be set. If one is currently set and the req
                         <p>Sep30AccountResponseEnum with account details including identities and signers, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L172-L186">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L171-L185">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2902,7 +2907,7 @@ Either owner or other or both should be set. If one is currently set and the req
                         <p>Sep30AccountResponseEnum with the deleted account details, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L195-L209">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L194-L208">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2972,7 +2977,7 @@ Either owner or other or both should be set. If one is currently set and the req
                         <p>Sep30AccountsResponseEnum with list of accessible accounts, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L219-L237">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L218-L236">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

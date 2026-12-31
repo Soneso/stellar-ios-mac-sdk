@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2401,7 +2407,7 @@ success, the wallet should display the deposit information to the user including
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L17-L110">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L17-L117">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2615,7 +2621,8 @@ If desired, an anchor can use this to send email updates to the user about the d
                       <div class="abstract">
                         <p>Type of deposit. If the anchor supports multiple deposit methods (e.g. SEPA or SWIFT),
 the wallet should specify type. This field may be necessary for the anchor to determine
-which KYC fields to collect.</p>
+which KYC fields to collect.
+SEP-6 deprecates this field in favor of <code>funding_method</code>.</p>
 
                       </div>
                       <div class="declaration">
@@ -2627,7 +2634,40 @@ which KYC fields to collect.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L50">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L51">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk14DepositRequestV13fundingMethodSSSgvp"></a>
+                    <a name="//apple_ref/swift/Property/fundingMethod" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk14DepositRequestV13fundingMethodSSSgvp">fundingMethod</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Method of transferring or settling the asset for the deposit, for example SEPA or SWIFT.
+SEP-6 requires it, because the anchor derives from it which KYC information to collect.
+Must be one of the <code>fundingMethods</code> of the asset in the /info response.
+An older anchor may read only <code><a href="../Structs/DepositRequest.html#/s:10stellarsdk14DepositRequestV4typeSSSgvp">type</a></code>.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">var</span> <span class="nv">fundingMethod</span><span class="p">:</span> <span class="kt">String</span><span class="p">?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L57">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2659,7 +2699,7 @@ and sub value of JWT (for custodial) to determine wallet information.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L55">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L62">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2691,7 +2731,7 @@ However, anchors should use client_domain (for non-custodial) and sub value of J
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L60">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L67">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2722,7 +2762,7 @@ Error fields and other human readable messages in the response should be in this
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L64">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L71">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2756,7 +2796,7 @@ to the callback signature specification.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L71">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L78">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2787,7 +2827,7 @@ This field may be necessary for the anchor to determine what KYC information is 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L75">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L82">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2818,7 +2858,7 @@ This field may be necessary for the anchor to determine what KYC information is 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L79">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L86">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2848,7 +2888,7 @@ This field may be necessary for the anchor to determine what KYC information is 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L82">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L89">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2882,7 +2922,7 @@ to the anchor.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L89">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L96">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2912,7 +2952,7 @@ to the anchor.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L92">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L99">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2943,7 +2983,7 @@ For example, required fields from the /info endpoint that are not covered by the
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L96">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L103">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3016,7 +3056,7 @@ For example, required fields from the /info endpoint that are not covered by the
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L104-L108">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L111-L115">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

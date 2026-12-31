@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2390,7 +2396,7 @@ including various pending states that require action from different parties.</p>
 <p>See <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0006.md#transaction-history">SEP-6 Transaction Object</a></p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L33-L68">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L33-L70">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2492,6 +2498,36 @@ including various pending states that require action from different parties.</p>
                 <li class="item">
                   <div>
                     <code>
+                    <a name="/s:10stellarsdk23AnchorTransactionStatusO6onHoldyA2CmF"></a>
+                    <a name="//apple_ref/swift/Element/onHold" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk23AnchorTransactionStatusO6onHoldyA2CmF">onHold</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>deposit/withdrawal is on hold for additional checks after the anchor received the user&rsquo;s funds, for example a compliance review. Afterwards the transaction follows the regular flow.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="k">case</span> <span class="n">onHold</span> <span class="o">=</span> <span class="s">"on_hold"</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L41">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
                     <a name="/s:10stellarsdk23AnchorTransactionStatusO14pendingStellaryA2CmF"></a>
                     <a name="//apple_ref/swift/Element/pendingStellar" class="dashAnchor"></a>
                     <a class="token" href="#/s:10stellarsdk23AnchorTransactionStatusO14pendingStellaryA2CmF">pendingStellar</a>
@@ -2514,7 +2550,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L41">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L43">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2544,7 +2580,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L43">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L45">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2574,7 +2610,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L45">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L47">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2604,7 +2640,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L47">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L49">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2634,7 +2670,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L49">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L51">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2664,7 +2700,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L51">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L53">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2694,7 +2730,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L53">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L55">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2724,7 +2760,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L55">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L57">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2754,7 +2790,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L57">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L59">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2784,7 +2820,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L59">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L61">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2814,7 +2850,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L61">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L63">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2844,7 +2880,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L63">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L65">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2874,7 +2910,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L65">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L67">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2904,7 +2940,7 @@ including various pending states that require action from different parties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L67">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L69">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2413,7 +2419,7 @@ transactions or make payments, and wallets can parse these URIs to fulfill the r
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L73-L497">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L73-L514">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2467,7 +2473,7 @@ transactions or make payments, and wallets can parse these URIs to fulfill the r
                       <div class="abstract">
                         <p>Generates a SEP-0007 compliant URI to request transaction signing.</p>
 
-<p>All parameter values are URL-encoded automatically.</p>
+<p>The values are URL-encoded where they need it. Pass <code>signature</code> already URL-encoded.</p>
 
 <p>See: <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0007.md#operation-tx">SEP-0007 tx operation</a></p>
 
@@ -2560,7 +2566,7 @@ transactions or make payments, and wallets can parse these URIs to fulfill the r
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional message to display to the user in their wallet (max 300 characters)</p>
+                                  <p>Optional message to display to the user in their wallet. A message of more than 300 characters is left out of the URI.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2628,8 +2634,11 @@ transactions or make payments, and wallets can parse these URIs to fulfill the r
                       <div class="abstract">
                         <p>Generates a SEP-0007 compliant URI to request a payment to a specific address.</p>
 
-<p>All parameter values are URL-encoded automatically. For MEMO_HASH or MEMO_RETURN memo types,
-the memo is base64-encoded before URL encoding.</p>
+<p>The values are URL-encoded where they need it. Pass <code>signature</code> already URL-encoded.</p>
+
+<p>For the memo types <code><a href="../Structs/MemoTypeAsString.html#/s:10stellarsdk16MemoTypeAsStringV4HASHSSvpZ">MemoTypeAsString.HASH</a></code> and <code><a href="../Structs/MemoTypeAsString.html#/s:10stellarsdk16MemoTypeAsStringV6RETURNSSvpZ">MemoTypeAsString.RETURN</a></code>, pass the hash as the
+base64 text of its 32 bytes, for example <code>hash.base64EncodedString()</code>. The URI carries this text
+as given. Any other text is base64-encoded from its UTF-8 bytes.</p>
 
 <p>See: <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0007.md#operation-pay">SEP-0007 pay operation</a></p>
 
@@ -2724,7 +2733,7 @@ the memo is base64-encoded before URL encoding.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional memo type: MEMO_TEXT, MEMO_ID, MEMO_HASH, or MEMO_RETURN (defaults to TEXT)</p>
+                                  <p>Optional memo type: <code><a href="../Structs/MemoTypeAsString.html#/s:10stellarsdk16MemoTypeAsStringV4TEXTSSvpZ">MemoTypeAsString.TEXT</a></code>, <code><a href="../Structs/MemoTypeAsString.html#/s:10stellarsdk16MemoTypeAsStringV2IDSSvpZ">MemoTypeAsString.ID</a></code>, <code><a href="../Structs/MemoTypeAsString.html#/s:10stellarsdk16MemoTypeAsStringV4HASHSSvpZ">MemoTypeAsString.HASH</a></code> or <code><a href="../Structs/MemoTypeAsString.html#/s:10stellarsdk16MemoTypeAsStringV6RETURNSSvpZ">MemoTypeAsString.RETURN</a></code>, or its SEP-0007 name <code>MEMO_TEXT</code>, <code>MEMO_ID</code>, <code>MEMO_HASH</code> or <code>MEMO_RETURN</code>. Text is the default, also for nil.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2748,7 +2757,7 @@ the memo is base64-encoded before URL encoding.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional message to display to the user in their wallet (max 300 characters)</p>
+                                  <p>Optional message to display to the user in their wallet. A message of more than 300 characters is left out of the URI.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2796,7 +2805,7 @@ the memo is base64-encoded before URL encoding.</p>
                         <p>A SEP-0007 compliant URI string for the payment request</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L171-L250">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L174-L248">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2913,7 +2922,7 @@ signing (return <code>false</code> to cancel). Receives <code>transactionXDR</co
                         <p><code><a href="../Enums/SubmitTransactionEnum.html">SubmitTransactionEnum</a></code> indicating success, a SEP-0029 memo requirement, or failure.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L282-L320">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L299-L337">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2978,7 +2987,7 @@ signing (return <code>false</code> to cancel). Receives <code>transactionXDR</co
                         <p>The parameter value if found, nil otherwise</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L396-L411">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L413-L428">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

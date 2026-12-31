@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2390,7 +2396,7 @@ authentication requirements, and any required fields for deposit transactions.</
 <p>See <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0006.md#info">SEP-6 Info</a></p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L81-L136">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L81-L143">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2582,6 +2588,38 @@ authentication requirements, and any required fields for deposit transactions.</
                 <li class="item">
                   <div>
                     <code>
+                    <a name="/s:10stellarsdk12DepositAssetV14fundingMethodsSaySSGSgvp"></a>
+                    <a name="//apple_ref/swift/Property/fundingMethods" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk12DepositAssetV14fundingMethodsSaySSGSgvp">fundingMethods</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Methods the anchor supports for transferring or settling the asset, for example SEPA, SWIFT or cash.
+The <code>fundingMethod</code> of the request must be one of them. Nil if the anchor does not send a list of
+strings; the rest of the /info response still loads.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">fundingMethods</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">]?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L104">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
                     <a name="/s:10stellarsdk12DepositAssetV6fieldsSDySSAA11AnchorFieldVGSgvp"></a>
                     <a name="//apple_ref/swift/Property/fields" class="dashAnchor"></a>
                     <a class="token" href="#/s:10stellarsdk12DepositAssetV6fieldsSDySSAA11AnchorFieldVGSgvp">fields</a>
@@ -2604,7 +2642,7 @@ authentication requirements, and any required fields for deposit transactions.</
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L102">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L107">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2653,7 +2691,7 @@ authentication requirements, and any required fields for deposit transactions.</
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L120-L135">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L126-L142">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

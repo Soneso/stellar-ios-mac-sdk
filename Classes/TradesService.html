@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2392,8 +2398,10 @@ Can filter trades by asset pair, account, offer, or liquidity pool.</p>
 
 <span class="c1">// Get trades for a trading pair</span>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">trades</span><span class="o">.</span><span class="nf">getTrades</span><span class="p">(</span>
-    <span class="nv">forAssetPair</span><span class="p">:</span> <span class="p">(</span><span class="nv">selling</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">canonicalForm</span><span class="p">:</span> <span class="s">"USD:GISSUER..."</span><span class="p">)</span><span class="o">!</span><span class="p">,</span>
-                   <span class="nv">buying</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">)</span><span class="o">!</span><span class="p">),</span>
+    <span class="nv">baseAssetType</span><span class="p">:</span> <span class="kt">AssetTypeAsString</span><span class="o">.</span><span class="kt">CREDIT_ALPHANUM4</span><span class="p">,</span>
+    <span class="nv">baseAssetCode</span><span class="p">:</span> <span class="s">"USD"</span><span class="p">,</span>
+    <span class="nv">baseAssetIssuer</span><span class="p">:</span> <span class="s">"GISSUER..."</span><span class="p">,</span>
+    <span class="nv">counterAssetType</span><span class="p">:</span> <span class="kt">AssetTypeAsString</span><span class="o">.</span><span class="kt">NATIVE</span><span class="p">,</span>
     <span class="nv">limit</span><span class="p">:</span> <span class="mi">50</span>
 <span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
@@ -2415,7 +2423,7 @@ Can filter trades by asset pair, account, offer, or liquidity pool.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L56-L222">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L58-L224">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2621,7 +2629,7 @@ Can filter trades by asset pair, account, offer, or liquidity pool.</p>
                         <p>PageResponse containing trade records or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L88-L122">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L90-L124">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2713,7 +2721,7 @@ Can filter trades by asset pair, account, offer, or liquidity pool.</p>
                         <p>PageResponse containing trade records for the account or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L131-L148">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L133-L150">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2766,7 +2774,7 @@ Can filter trades by asset pair, account, offer, or liquidity pool.</p>
                         <p>TradesStreamItem for receiving streaming trade updates</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L175-L221">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L177-L223">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

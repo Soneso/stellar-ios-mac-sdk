@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2141,6 +2141,12 @@
                 <a class="nav-group-task-link" href="Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2419,20 +2425,36 @@ specialized service objects for different resource types.</p>
 <span class="k">let</span> <span class="nv">customSdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">(</span><span class="nv">withHorizonUrl</span><span class="p">:</span> <span class="s">"https://custom-horizon.example.com"</span><span class="p">)</span>
 
 <span class="c1">// Query account information</span>
-<span class="n">sdk</span><span class="o">.</span><span class="n">accounts</span><span class="o">.</span><span class="nf">getAccountDetails</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">)</span> <span class="p">{</span> <span class="n">response</span> <span class="k">in</span>
-    <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
-    <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">account</span><span class="p">):</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Balances: </span><span class="se">\(</span><span class="n">account</span><span class="o">.</span><span class="n">balances</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="p">}</span>
+<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">accounts</span><span class="o">.</span><span class="nf">getAccountDetails</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">)</span>
+<span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
+<span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">account</span><span class="p">):</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Balances: </span><span class="se">\(</span><span class="n">account</span><span class="o">.</span><span class="n">balances</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+<span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 
-<span class="c1">// Stream payment events</span>
-<span class="n">sdk</span><span class="o">.</span><span class="n">payments</span><span class="o">.</span><span class="nf">stream</span><span class="p">(</span><span class="nv">for</span><span class="p">:</span> <span class="o">.</span><span class="nf">paymentsForAccount</span><span class="p">(</span><span class="nv">account</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">,</span> <span class="nv">cursor</span><span class="p">:</span> <span class="kc">nil</span><span class="p">))</span>
-    <span class="o">.</span><span class="n">onReceive</span> <span class="p">{</span> <span class="n">payment</span> <span class="k">in</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Payment received: </span><span class="se">\(</span><span class="n">payment</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+<span class="c1">// Stream payment events, which arrive as long as the app holds the stream</span>
+<span class="kd">final</span> <span class="kd">class</span> <span class="kt">PaymentsModel</span> <span class="p">{</span>
+    <span class="kd">private</span> <span class="k">let</span> <span class="nv">sdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">()</span>
+    <span class="kd">private</span> <span class="k">var</span> <span class="nv">paymentStream</span><span class="p">:</span> <span class="kt">OperationsStreamItem</span><span class="p">?</span>
+
+    <span class="c1">// Call when the screen appears</span>
+    <span class="kd">func</span> <span class="nf">start</span><span class="p">()</span> <span class="p">{</span>
+        <span class="k">let</span> <span class="nv">stream</span> <span class="o">=</span> <span class="n">sdk</span><span class="o">.</span><span class="n">payments</span><span class="o">.</span><span class="nf">stream</span><span class="p">(</span><span class="nv">for</span><span class="p">:</span> <span class="o">.</span><span class="nf">paymentsForAccount</span><span class="p">(</span><span class="nv">account</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">,</span> <span class="nv">cursor</span><span class="p">:</span> <span class="kc">nil</span><span class="p">))</span>
+        <span class="n">stream</span><span class="o">.</span><span class="n">onReceive</span> <span class="p">{</span> <span class="n">response</span> <span class="k">in</span>
+            <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">response</span><span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="k">let</span> <span class="nv">payment</span><span class="p">)</span> <span class="o">=</span> <span class="n">response</span> <span class="p">{</span>
+                <span class="nf">print</span><span class="p">(</span><span class="s">"Payment received: </span><span class="se">\(</span><span class="n">payment</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+            <span class="p">}</span>
+        <span class="p">}</span>
+        <span class="n">paymentStream</span> <span class="o">=</span> <span class="n">stream</span>
     <span class="p">}</span>
+
+    <span class="c1">// Call when the screen goes away</span>
+    <span class="kd">func</span> <span class="nf">stop</span><span class="p">()</span> <span class="p">{</span>
+        <span class="n">paymentStream</span><span class="p">?</span><span class="o">.</span><span class="nf">closeStream</span><span class="p">()</span>
+        <span class="n">paymentStream</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="p">}</span>
+<span class="p">}</span>
 </code></pre>
 
 <p>See also:</p>
@@ -2454,7 +2476,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L56-L193">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L72-L209">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2483,7 +2505,7 @@ on the Stellar network. A keypair can be created with or without a private key:<
 </ul>
 
 <p>The public key is encoded as a Stellar account ID starting with &lsquo;G&rsquo;.
-The private key (seed) is encoded as a secret seed starting with &lsquo;S&rsquo;.</p>
+The seed is encoded as a secret seed starting with &lsquo;S&rsquo;.</p>
 
 <p>Security considerations:</p>
 
@@ -2531,7 +2553,7 @@ The private key (seed) is encoded as a secret seed starting with &lsquo;S&rsquo;
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L51-L350">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L51-L385">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2552,7 +2574,8 @@ The private key (seed) is encoded as a secret seed starting with &lsquo;S&rsquo;
                         <p>Represents a Stellar Ed25519 private key.</p>
 
 <p>A private key is a 64-byte value that represents the private component of an Ed25519 keypair.
-The first 32 bytes are the secret scalar, and the last 32 bytes are the precomputed public key.
+The first 32 bytes are the secret scalar, and the last 32 bytes are the prefix that the
+signature&rsquo;s nonce is derived from.
 Private keys are used to sign transactions and messages on the Stellar network.</p>
 
 <p>Security considerations:</p>
@@ -2580,7 +2603,7 @@ and can be encoded as a human-readable secret seed (S-address).</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/PrivateKey.swift#L27-L60">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/PrivateKey.swift#L28-L61">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2892,17 +2915,14 @@ bank account details, or complete email verification.</p>
 <span class="c1">// Step 2: Check what assets are supported</span>
 <span class="k">let</span> <span class="nv">infoResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">info</span><span class="p">()</span>
 <span class="k">guard</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">info</span><span class="p">)</span> <span class="o">=</span> <span class="n">infoResult</span> <span class="k">else</span> <span class="p">{</span> <span class="k">return</span> <span class="p">}</span>
-<span class="nf">print</span><span class="p">(</span><span class="s">"Supported assets: </span><span class="se">\(</span><span class="n">info</span><span class="o">.</span><span class="n">deposit</span><span class="o">.</span><span class="n">keys</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+<span class="nf">print</span><span class="p">(</span><span class="s">"Supported assets: </span><span class="se">\(</span><span class="n">info</span><span class="o">.</span><span class="n">depositAssets</span><span class="p">?</span><span class="o">.</span><span class="n">keys</span><span class="o">.</span><span class="nf">sorted</span><span class="p">()</span> <span class="p">??</span> <span class="p">[]</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 
 <span class="c1">// Step 3: Get JWT token (using SEP-0010)</span>
 <span class="k">let</span> <span class="nv">jwtToken</span> <span class="o">=</span> <span class="s">"..."</span> <span class="c1">// Obtained from WebAuthenticator</span>
 
 <span class="c1">// Step 4: Initiate deposit</span>
-<span class="k">let</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">Sep24DepositRequest</span><span class="p">(</span>
-    <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">userAccountId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<span class="k">var</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">Sep24DepositRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">,</span> <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">)</span>
+<span class="n">depositRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
 <span class="k">let</span> <span class="nv">depositResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">deposit</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">depositRequest</span><span class="p">)</span>
 
 <span class="k">switch</span> <span class="n">depositResult</span> <span class="p">{</span>
@@ -2912,23 +2932,17 @@ bank account details, or complete email verification.</p>
     <span class="c1">// User completes KYC and provides deposit information</span>
 
     <span class="c1">// Step 6: Monitor transaction status</span>
-    <span class="k">let</span> <span class="nv">txRequest</span> <span class="o">=</span> <span class="kt">Sep24TransactionRequest</span><span class="p">(</span>
-        <span class="nv">id</span><span class="p">:</span> <span class="n">response</span><span class="o">.</span><span class="n">id</span><span class="p">,</span>
-        <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-    <span class="p">)</span>
+    <span class="k">var</span> <span class="nv">txRequest</span> <span class="o">=</span> <span class="kt">Sep24TransactionRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+    <span class="n">txRequest</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">id</span>
     <span class="k">let</span> <span class="nv">statusResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">getTransaction</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">txRequest</span><span class="p">)</span>
-    <span class="c1">// Check response.transaction.status</span>
+    <span class="c1">// Check the status in statusResult</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Deposit initiation failed: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 </code></pre>
 <h2 id='example-withdraw-flow' class='heading'>Example: Withdraw Flow</h2>
-<pre class="highlight swift"><code><span class="k">let</span> <span class="nv">withdrawRequest</span> <span class="o">=</span> <span class="kt">Sep24WithdrawRequest</span><span class="p">(</span>
-    <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
-    <span class="nv">dest</span><span class="p">:</span> <span class="s">"bank_account"</span><span class="p">,</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">userAccountId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<pre class="highlight swift"><code><span class="k">var</span> <span class="nv">withdrawRequest</span> <span class="o">=</span> <span class="kt">Sep24WithdrawRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">,</span> <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">)</span>
+<span class="n">withdrawRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
 
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">withdraw</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">withdrawRequest</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">result</span> <span class="p">{</span>
@@ -2944,24 +2958,27 @@ bank account details, or complete email verification.</p>
 </code></pre>
 <h2 id='transaction-status-monitoring' class='heading'>Transaction Status Monitoring</h2>
 <pre class="highlight swift"><code><span class="c1">// Poll for transaction status updates</span>
-<span class="k">let</span> <span class="nv">txRequest</span> <span class="o">=</span> <span class="kt">Sep24TransactionRequest</span><span class="p">(</span>
-    <span class="nv">id</span><span class="p">:</span> <span class="n">transactionId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<span class="k">var</span> <span class="nv">txRequest</span> <span class="o">=</span> <span class="kt">Sep24TransactionRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="n">txRequest</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="n">transactionId</span>
 
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">getTransaction</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">txRequest</span><span class="p">)</span>
 <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">)</span> <span class="o">=</span> <span class="n">result</span> <span class="p">{</span>
     <span class="k">switch</span> <span class="n">response</span><span class="o">.</span><span class="n">transaction</span><span class="o">.</span><span class="n">status</span> <span class="p">{</span>
     <span class="k">case</span> <span class="s">"incomplete"</span><span class="p">:</span>
         <span class="c1">// User needs to complete interactive flow</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"pending_user_transfer_start"</span><span class="p">:</span>
         <span class="c1">// Waiting for user to send funds</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"pending_anchor"</span><span class="p">:</span>
         <span class="c1">// Anchor is processing</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"completed"</span><span class="p">:</span>
         <span class="c1">// Transaction complete</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"error"</span><span class="p">:</span>
         <span class="c1">// Transaction failed</span>
+        <span class="k">break</span>
     <span class="k">default</span><span class="p">:</span>
         <span class="k">break</span>
     <span class="p">}</span>
@@ -2971,7 +2988,7 @@ bank account details, or complete email verification.</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">feeRequest</span> <span class="o">=</span> <span class="kt">Sep24FeeRequest</span><span class="p">(</span>
     <span class="nv">operation</span><span class="p">:</span> <span class="s">"deposit"</span><span class="p">,</span>
     <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
-    <span class="nv">amount</span><span class="p">:</span> <span class="s">"100"</span><span class="p">,</span>
+    <span class="nv">amount</span><span class="p">:</span> <span class="mi">100</span><span class="p">,</span>
     <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
 <span class="p">)</span>
 
@@ -2985,16 +3002,24 @@ bank account details, or complete email verification.</p>
 <span class="k">switch</span> <span class="n">result</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Handle success</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="k">switch</span> <span class="n">error</span> <span class="p">{</span>
     <span class="k">case</span> <span class="o">.</span><span class="nv">authenticationRequired</span><span class="p">:</span>
         <span class="c1">// JWT token missing or expired, re-authenticate with SEP-10</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">anchorError</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// Anchor-specific error (e.g., unsupported asset, amount too large)</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">parsingResponseFailed</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// Response parsing error</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">horizonError</span><span class="p">(</span><span class="k">let</span> <span class="nv">horizonError</span><span class="p">):</span>
         <span class="c1">// Network or HTTP error</span>
+        <span class="k">break</span>
+    <span class="k">default</span><span class="p">:</span>
+        <span class="c1">// Other errors, see InteractiveServiceError</span>
+        <span class="k">break</span>
     <span class="p">}</span>
 <span class="p">}</span>
 </code></pre>
@@ -3036,7 +3061,7 @@ bank account details, or complete email verification.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L221-L502">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L223-L504">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3083,35 +3108,34 @@ to enable regulated on/off-ramp operations that require customer identity verifi
 <span class="k">let</span> <span class="nv">jwtToken</span> <span class="o">=</span> <span class="s">"..."</span> <span class="c1">// Obtained from WebAuthenticator</span>
 
 <span class="c1">// Step 3: Check what fields are required</span>
-<span class="k">let</span> <span class="nv">getRequest</span> <span class="o">=</span> <span class="kt">GetCustomerInfoRequest</span><span class="p">(</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">userAccountId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<span class="k">var</span> <span class="nv">getRequest</span> <span class="o">=</span> <span class="kt">GetCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="n">getRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
 
 <span class="k">let</span> <span class="nv">getResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">getCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">getRequest</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">getResult</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="k">if</span> <span class="n">response</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="s">"NEEDS_INFO"</span> <span class="p">{</span>
         <span class="c1">// Check response.fields to see what's required</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Required fields: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">fields</span><span class="p">?</span><span class="o">.</span><span class="n">keys</span> <span class="p">??</span> <span class="p">[]</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+        <span class="nf">print</span><span class="p">(</span><span class="s">"Required fields: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">fields</span><span class="p">?</span><span class="o">.</span><span class="n">keys</span><span class="o">.</span><span class="nf">sorted</span><span class="p">()</span> <span class="p">??</span> <span class="p">[]</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="p">}</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 
 <span class="c1">// Step 4: Upload customer information</span>
-<span class="k">let</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="k">var</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
 <span class="n">putRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">firstName</span> <span class="o">=</span> <span class="s">"John"</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">lastName</span> <span class="o">=</span> <span class="s">"Doe"</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">emailAddress</span> <span class="o">=</span> <span class="s">"john@example.com"</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">birthDate</span> <span class="o">=</span> <span class="s">"1990-01-01"</span>
+<span class="n">putRequest</span><span class="o">.</span><span class="n">fields</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="o">.</span><span class="nf">firstName</span><span class="p">(</span><span class="s">"John"</span><span class="p">),</span>
+    <span class="o">.</span><span class="nf">lastName</span><span class="p">(</span><span class="s">"Doe"</span><span class="p">),</span>
+    <span class="o">.</span><span class="nf">emailAddress</span><span class="p">(</span><span class="s">"john@example.com"</span><span class="p">),</span>
+    <span class="o">.</span><span class="nf">birthDate</span><span class="p">(</span><span class="kt">DateFormatter</span><span class="o">.</span><span class="n">iso8601</span><span class="o">.</span><span class="nf">date</span><span class="p">(</span><span class="nv">from</span><span class="p">:</span> <span class="s">"1990-01-01T00:00:00Z"</span><span class="p">)</span><span class="o">!</span><span class="p">)</span>
+<span class="p">]</span>
 
 <span class="k">let</span> <span class="nv">putResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">putRequest</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">putResult</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Customer ID: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">id</span> <span class="p">??</span> <span class="s">""</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Status: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">status</span> <span class="p">??</span> <span class="s">""</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Customer ID: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">id</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Upload failed: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
@@ -3127,11 +3151,11 @@ to enable regulated on/off-ramp operations that require customer identity verifi
 <span class="k">switch</span> <span class="n">fileResult</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Use file ID in PUT /customer request</span>
-    <span class="k">let</span> <span class="nv">fileId</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">id</span>
+    <span class="k">let</span> <span class="nv">fileId</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">fileId</span>
 
-    <span class="k">let</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+    <span class="k">var</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
     <span class="n">putRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
-    <span class="n">putRequest</span><span class="o">.</span><span class="n">photoIdFrontFileId</span> <span class="o">=</span> <span class="n">fileId</span>
+    <span class="n">putRequest</span><span class="o">.</span><span class="n">extraFields</span> <span class="o">=</span> <span class="p">[</span><span class="s">"photo_id_front_file_id"</span><span class="p">:</span> <span class="n">fileId</span><span class="p">]</span>
 
     <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">putRequest</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
@@ -3141,38 +3165,39 @@ to enable regulated on/off-ramp operations that require customer identity verifi
 <h2 id='example-verify-email-phone' class='heading'>Example: Verify Email/Phone</h2>
 <pre class="highlight swift"><code><span class="c1">// Some anchors require verification of email or phone</span>
 <span class="c1">// First, submit the contact info</span>
-<span class="k">let</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="k">var</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
 <span class="n">putRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">emailAddress</span> <span class="o">=</span> <span class="s">"user@example.com"</span>
-<span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">putRequest</span><span class="p">)</span>
+<span class="n">putRequest</span><span class="o">.</span><span class="n">fields</span> <span class="o">=</span> <span class="p">[</span><span class="o">.</span><span class="nf">emailAddress</span><span class="p">(</span><span class="s">"user@example.com"</span><span class="p">)]</span>
+<span class="k">let</span> <span class="nv">putResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">putRequest</span><span class="p">)</span>
+<span class="k">guard</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">customer</span><span class="p">)</span> <span class="o">=</span> <span class="n">putResult</span> <span class="k">else</span> <span class="p">{</span> <span class="k">return</span> <span class="p">}</span>
 
 <span class="c1">// User receives verification code via email</span>
 <span class="c1">// Submit the verification code</span>
-<span class="k">let</span> <span class="nv">verifyRequest</span> <span class="o">=</span> <span class="kt">PutCustomerVerificationRequest</span><span class="p">(</span>
-    <span class="nv">id</span><span class="p">:</span> <span class="n">customerId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
-<span class="n">verifyRequest</span><span class="o">.</span><span class="n">emailAddressVerification</span> <span class="o">=</span> <span class="s">"123456"</span> <span class="c1">// Code from email</span>
+<span class="k">var</span> <span class="nv">verifyRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="n">verifyRequest</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="n">customer</span><span class="o">.</span><span class="n">id</span>
+<span class="n">verifyRequest</span><span class="o">.</span><span class="n">extraFields</span> <span class="o">=</span> <span class="p">[</span><span class="s">"email_address_verification"</span><span class="p">:</span> <span class="s">"123456"</span><span class="p">]</span> <span class="c1">// Code from email</span>
 
-<span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerVerification</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">verifyRequest</span><span class="p">)</span>
+<span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">verifyRequest</span><span class="p">)</span>
 </code></pre>
 <h2 id='example-check-kyc-status' class='heading'>Example: Check KYC Status</h2>
-<pre class="highlight swift"><code><span class="k">let</span> <span class="nv">getRequest</span> <span class="o">=</span> <span class="kt">GetCustomerInfoRequest</span><span class="p">(</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">userAccountId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<pre class="highlight swift"><code><span class="k">var</span> <span class="nv">getRequest</span> <span class="o">=</span> <span class="kt">GetCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="n">getRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
 
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">getCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">getRequest</span><span class="p">)</span>
 <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">)</span> <span class="o">=</span> <span class="n">result</span> <span class="p">{</span>
     <span class="k">switch</span> <span class="n">response</span><span class="o">.</span><span class="n">status</span> <span class="p">{</span>
     <span class="k">case</span> <span class="s">"ACCEPTED"</span><span class="p">:</span>
         <span class="c1">// KYC approved, can proceed with transactions</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"PROCESSING"</span><span class="p">:</span>
         <span class="c1">// KYC under review</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"NEEDS_INFO"</span><span class="p">:</span>
         <span class="c1">// Additional information required</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"REJECTED"</span><span class="p">:</span>
         <span class="c1">// KYC rejected</span>
+        <span class="k">break</span>
     <span class="k">default</span><span class="p">:</span>
         <span class="k">break</span>
     <span class="p">}</span>
@@ -3199,18 +3224,27 @@ to enable regulated on/off-ramp operations that require customer identity verifi
 <span class="k">switch</span> <span class="n">result</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Handle success</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="k">switch</span> <span class="n">error</span> <span class="p">{</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">badRequest</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// Invalid field values or missing required fields</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">unauthorized</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// JWT token invalid or expired</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">notFound</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// Customer not found</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">payloadTooLarge</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// File too large</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">horizonError</span><span class="p">(</span><span class="k">let</span> <span class="nv">horizonError</span><span class="p">):</span>
         <span class="c1">// Network or server error</span>
+        <span class="k">break</span>
+    <span class="k">default</span><span class="p">:</span>
+        <span class="c1">// Other errors, see KycServiceError</span>
+        <span class="k">break</span>
     <span class="p">}</span>
 <span class="p">}</span>
 </code></pre>
@@ -3254,7 +3288,7 @@ to enable regulated on/off-ramp operations that require customer identity verifi
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L270-L574">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L279-L583">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3378,24 +3412,24 @@ Essential for cross-asset deposit/withdrawal operations.</p>
 <span class="p">)</span>
 
 <span class="c1">// Request firm quote</span>
-<span class="k">let</span> <span class="nv">quoteRequest</span> <span class="o">=</span> <span class="kt">Sep38PostQuoteRequest</span><span class="p">(</span>
+<span class="k">var</span> <span class="nv">quoteRequest</span> <span class="o">=</span> <span class="kt">Sep38PostQuoteRequest</span><span class="p">(</span>
     <span class="nv">context</span><span class="p">:</span> <span class="s">"sep6"</span><span class="p">,</span>
     <span class="nv">sellAsset</span><span class="p">:</span> <span class="s">"iso4217:USD"</span><span class="p">,</span>
-    <span class="nv">buyAsset</span><span class="p">:</span> <span class="s">"stellar:USDC:G..."</span><span class="p">,</span>
-    <span class="nv">sellAmount</span><span class="p">:</span> <span class="s">"100"</span>
+    <span class="nv">buyAsset</span><span class="p">:</span> <span class="s">"stellar:USDC:G..."</span>
 <span class="p">)</span>
+<span class="n">quoteRequest</span><span class="o">.</span><span class="n">sellAmount</span> <span class="o">=</span> <span class="s">"100"</span>
 <span class="k">let</span> <span class="nv">quoteResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">postQuote</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">quoteRequest</span><span class="p">,</span> <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
 
 <span class="c1">// Use quote in SEP-6 deposit-exchange</span>
 <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">quote</span><span class="p">)</span> <span class="o">=</span> <span class="n">quoteResult</span> <span class="p">{</span>
-    <span class="k">let</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">DepositExchangeRequest</span><span class="p">(</span>
-        <span class="nv">destinationAsset</span><span class="p">:</span> <span class="n">quote</span><span class="o">.</span><span class="n">buyAsset</span><span class="p">,</span>
+    <span class="k">var</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">DepositExchangeRequest</span><span class="p">(</span>
+        <span class="nv">destinationAsset</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
         <span class="nv">sourceAsset</span><span class="p">:</span> <span class="n">quote</span><span class="o">.</span><span class="n">sellAsset</span><span class="p">,</span>
         <span class="nv">amount</span><span class="p">:</span> <span class="n">quote</span><span class="o">.</span><span class="n">sellAmount</span><span class="p">,</span>
-        <span class="nv">quoteId</span><span class="p">:</span> <span class="n">quote</span><span class="o">.</span><span class="n">id</span><span class="p">,</span>
         <span class="nv">account</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
         <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
     <span class="p">)</span>
+    <span class="n">depositRequest</span><span class="o">.</span><span class="n">quoteId</span> <span class="o">=</span> <span class="n">quote</span><span class="o">.</span><span class="n">id</span>
     <span class="c1">// Submit to TransferServerService</span>
 <span class="p">}</span>
 </code></pre>
@@ -3419,7 +3453,7 @@ Essential for cross-asset deposit/withdrawal operations.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/quote/QuoteService.swift#L90-L318">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/quote/QuoteService.swift#L90-L305">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3446,10 +3480,9 @@ as a safety net if primary authentication is lost.</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">service</span> <span class="o">=</span> <span class="kt">RecoveryService</span><span class="p">(</span><span class="nv">serviceAddress</span><span class="p">:</span> <span class="s">"https://recovery.example.com"</span><span class="p">)</span>
 
 <span class="c1">// Register account with recovery identities</span>
-<span class="k">let</span> <span class="nv">request</span> <span class="o">=</span> <span class="kt">Sep30Request</span><span class="p">()</span>
-<span class="n">request</span><span class="o">.</span><span class="n">identities</span> <span class="o">=</span> <span class="p">[</span>
-    <span class="kt">Sep30Identity</span><span class="p">(</span><span class="nv">role</span><span class="p">:</span> <span class="s">"owner"</span><span class="p">,</span> <span class="nv">authMethods</span><span class="p">:</span> <span class="p">[</span><span class="o">...</span><span class="p">])</span>
-<span class="p">]</span>
+<span class="k">let</span> <span class="nv">request</span> <span class="o">=</span> <span class="kt">Sep30Request</span><span class="p">(</span><span class="nv">identities</span><span class="p">:</span> <span class="p">[</span>
+    <span class="kt">Sep30RequestIdentity</span><span class="p">(</span><span class="nv">role</span><span class="p">:</span> <span class="s">"owner"</span><span class="p">,</span> <span class="nv">authMethods</span><span class="p">:</span> <span class="p">[</span><span class="o">...</span><span class="p">])</span>
+<span class="p">])</span>
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">registerAccount</span><span class="p">(</span>
     <span class="nv">address</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
     <span class="nv">request</span><span class="p">:</span> <span class="n">request</span><span class="p">,</span>
@@ -3483,7 +3516,7 @@ as a safety net if primary authentication is lost.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L69-L266">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/recovery/RecoveryService.swift#L68-L252">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3534,10 +3567,16 @@ transfers, ensuring compliance with securities regulations and KYC/AML requireme
     <span class="k">let</span> <span class="nv">revisedTx</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">Transaction</span><span class="p">(</span><span class="nv">envelopeXdr</span><span class="p">:</span> <span class="n">response</span><span class="o">.</span><span class="n">tx</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">pending</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Approval pending, retry later</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">actionRequired</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// User action needed (e.g., complete KYC)</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">rejected</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Transaction rejected</span>
+    <span class="k">break</span>
+<span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
+    <span class="c1">// Request failed</span>
+    <span class="k">break</span>
 <span class="p">}</span>
 </code></pre>
 
@@ -3559,7 +3598,7 @@ transfers, ensuring compliance with securities regulations and KYC/AML requireme
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L109-L316">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L115-L322">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3593,7 +3632,7 @@ and includes an approval server URL where transactions must be submitted for val
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L322-L350">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L328-L356">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3645,8 +3684,7 @@ querying account details from Horizon.</p>
     <span class="k">let</span> <span class="nv">transaction</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">Transaction</span><span class="p">(</span>
         <span class="nv">sourceAccount</span><span class="p">:</span> <span class="n">account</span><span class="p">,</span>
         <span class="nv">operations</span><span class="p">:</span> <span class="p">[</span><span class="cm">/* ... */</span><span class="p">],</span>
-        <span class="nv">memo</span><span class="p">:</span> <span class="kt">Memo</span><span class="o">.</span><span class="k">none</span><span class="p">,</span>
-        <span class="nv">timeBounds</span><span class="p">:</span> <span class="kc">nil</span>
+        <span class="nv">memo</span><span class="p">:</span> <span class="kt">Memo</span><span class="o">.</span><span class="k">none</span>
     <span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
@@ -3671,7 +3709,7 @@ querying account details from Horizon.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L57-L210">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L56-L209">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -5807,7 +5845,9 @@ information in the extras field.</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">transactions</span><span class="o">.</span><span class="nf">submitTransaction</span><span class="p">(</span><span class="nv">transaction</span><span class="p">:</span> <span class="n">tx</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">result</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Success: </span><span class="se">\(</span><span class="n">result</span><span class="o">.</span><span class="n">hash</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Success: </span><span class="se">\(</span><span class="n">result</span><span class="o">.</span><span class="n">transactionHash</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+<span class="k">case</span> <span class="o">.</span><span class="nf">destinationRequiresMemo</span><span class="p">(</span><span class="k">let</span> <span class="nv">accountId</span><span class="p">):</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Destination </span><span class="se">\(</span><span class="n">accountId</span><span class="se">)</span><span class="s"> requires a memo (SEP-29)"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">badRequest</span><span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="k">let</span> <span class="nv">horizonError</span><span class="p">)</span> <span class="o">=</span> <span class="n">error</span><span class="p">,</span>
        <span class="k">let</span> <span class="nv">errorResponse</span> <span class="o">=</span> <span class="n">horizonError</span> <span class="p">{</span>
@@ -5842,7 +5882,7 @@ information in the extras field.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/error_responses/ErrorResponse.swift#L48-L92">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/error_responses/ErrorResponse.swift#L50-L94">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -5875,7 +5915,7 @@ information in the extras field.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/error_responses/ErrorResponse.swift#L97-L145">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/error_responses/ErrorResponse.swift#L99-L147">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -5920,7 +5960,7 @@ codes indicate which specific operations failed and why.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/error_responses/ErrorResponse.swift#L159-L183">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/error_responses/ErrorResponse.swift#L161-L185">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -5969,7 +6009,7 @@ or using pagination to reduce processing time.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/error_responses/ErrorResponse.swift#L199">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/error_responses/ErrorResponse.swift#L201">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -8440,7 +8480,7 @@ multi-signature transactions or channel accounts.</p>
 <span class="k">let</span> <span class="nv">payment1</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">PaymentOperation</span><span class="p">(</span>
     <span class="nv">sourceAccountId</span><span class="p">:</span> <span class="kc">nil</span><span class="p">,</span>
     <span class="nv">destinationAccountId</span><span class="p">:</span> <span class="s">"GDEST..."</span><span class="p">,</span>
-    <span class="nv">asset</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">),</span>
+    <span class="nv">asset</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">)</span><span class="o">!</span><span class="p">,</span>
     <span class="nv">amount</span><span class="p">:</span> <span class="mf">100.0</span>
 <span class="p">)</span>
 
@@ -8448,7 +8488,7 @@ multi-signature transactions or channel accounts.</p>
 <span class="k">let</span> <span class="nv">payment2</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">PaymentOperation</span><span class="p">(</span>
     <span class="nv">sourceAccountId</span><span class="p">:</span> <span class="s">"GSOURCE..."</span><span class="p">,</span>
     <span class="nv">destinationAccountId</span><span class="p">:</span> <span class="s">"GDEST..."</span><span class="p">,</span>
-    <span class="nv">asset</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">),</span>
+    <span class="nv">asset</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">)</span><span class="o">!</span><span class="p">,</span>
     <span class="nv">amount</span><span class="p">:</span> <span class="mf">50.0</span>
 <span class="p">)</span>
 </code></pre>
@@ -8604,14 +8644,14 @@ must have a trustline established for that asset.</p>
 <span class="k">let</span> <span class="nv">payment</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">PaymentOperation</span><span class="p">(</span>
     <span class="nv">sourceAccountId</span><span class="p">:</span> <span class="kc">nil</span><span class="p">,</span>
     <span class="nv">destinationAccountId</span><span class="p">:</span> <span class="s">"GDEST..."</span><span class="p">,</span>
-    <span class="nv">asset</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">),</span>
+    <span class="nv">asset</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">)</span><span class="o">!</span><span class="p">,</span>
     <span class="nv">amount</span><span class="p">:</span> <span class="mf">100.0</span>
 <span class="p">)</span>
 
 <span class="c1">// Send 50 USD (issued asset)</span>
 <span class="k">let</span> <span class="nv">usd</span> <span class="o">=</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_CREDIT_ALPHANUM4</span><span class="p">,</span>
                 <span class="nv">code</span><span class="p">:</span> <span class="s">"USD"</span><span class="p">,</span>
-                <span class="nv">issuer</span><span class="p">:</span> <span class="s">"GISSUER..."</span><span class="p">)</span><span class="o">!</span>
+                <span class="nv">issuer</span><span class="p">:</span> <span class="k">try</span> <span class="kt">KeyPair</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GISSUER..."</span><span class="p">))</span><span class="o">!</span>
 <span class="k">let</span> <span class="nv">usdPayment</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">PaymentOperation</span><span class="p">(</span>
     <span class="nv">sourceAccountId</span><span class="p">:</span> <span class="kc">nil</span><span class="p">,</span>
     <span class="nv">destinationAccountId</span><span class="p">:</span> <span class="s">"GDEST..."</span><span class="p">,</span>
@@ -8983,7 +9023,7 @@ filter accounts by various criteria, and create test accounts on testnet and fut
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L64-L506">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L64-L496">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9019,8 +9059,8 @@ Can filter by asset code and issuer.</p>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">page</span><span class="p">):</span>
     <span class="k">for</span> <span class="n">asset</span> <span class="k">in</span> <span class="n">page</span><span class="o">.</span><span class="n">records</span> <span class="p">{</span>
         <span class="nf">print</span><span class="p">(</span><span class="s">"</span><span class="se">\(</span><span class="n">asset</span><span class="o">.</span><span class="n">assetCode</span><span class="se">)</span><span class="s">: </span><span class="se">\(</span><span class="n">asset</span><span class="o">.</span><span class="n">assetIssuer</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Accounts: </span><span class="se">\(</span><span class="n">asset</span><span class="o">.</span><span class="n">numAccounts</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Amount: </span><span class="se">\(</span><span class="n">asset</span><span class="o">.</span><span class="n">amount</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+        <span class="nf">print</span><span class="p">(</span><span class="s">"Accounts: </span><span class="se">\(</span><span class="n">asset</span><span class="o">.</span><span class="n">accounts</span><span class="o">.</span><span class="n">authorized</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+        <span class="nf">print</span><span class="p">(</span><span class="s">"Amount: </span><span class="se">\(</span><span class="n">asset</span><span class="o">.</span><span class="n">balances</span><span class="o">.</span><span class="n">authorized</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="p">}</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
@@ -9073,8 +9113,8 @@ conditional transfers.</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">sdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">()</span>
 
 <span class="c1">// Get claimable balance details</span>
-<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">claimableBalances</span><span class="o">.</span><span class="nf">getClaimableBalanceDetails</span><span class="p">(</span>
-    <span class="nv">claimableBalanceId</span><span class="p">:</span> <span class="s">"00000000..."</span>
+<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">claimableBalances</span><span class="o">.</span><span class="nf">getClaimableBalance</span><span class="p">(</span>
+    <span class="nv">balanceId</span><span class="p">:</span> <span class="s">"00000000..."</span>
 <span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">balance</span><span class="p">):</span>
@@ -9198,8 +9238,8 @@ Use this to determine appropriate fee levels for transaction submission.</p>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">feeStats</span><span class="o">.</span><span class="nf">getFeeStats</span><span class="p">()</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">feeStats</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Min fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">minAcceptedFee</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Mode fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">modeAcceptedFee</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Min fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">feeCharged</span><span class="o">.</span><span class="n">min</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Mode fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">feeCharged</span><span class="o">.</span><span class="n">mode</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"P90 fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">feeCharged</span><span class="o">.</span><span class="n">p90</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
@@ -9250,10 +9290,10 @@ and determining if the server is ready to handle requests.</p>
 <p>Example usage:</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">sdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">()</span>
 
-<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">health</span><span class="o">.</span><span class="nf">getHealthCheck</span><span class="p">()</span>
+<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">health</span><span class="o">.</span><span class="nf">getHealth</span><span class="p">()</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">health</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Status: </span><span class="se">\(</span><span class="n">health</span><span class="o">.</span><span class="n">status</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Healthy: </span><span class="se">\(</span><span class="n">health</span><span class="o">.</span><span class="n">isHealthy</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Health check failed: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
@@ -9304,10 +9344,10 @@ transaction count, and protocol version.</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">sdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">()</span>
 
 <span class="c1">// Get details for a specific ledger</span>
-<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">ledgers</span><span class="o">.</span><span class="nf">getLedgerDetails</span><span class="p">(</span><span class="nv">sequence</span><span class="p">:</span> <span class="s">"12345"</span><span class="p">)</span>
+<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">ledgers</span><span class="o">.</span><span class="nf">getLedger</span><span class="p">(</span><span class="nv">sequenceNumber</span><span class="p">:</span> <span class="s">"12345"</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">ledger</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction count: </span><span class="se">\(</span><span class="n">ledger</span><span class="o">.</span><span class="n">transactionCount</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction count: </span><span class="se">\(</span><span class="n">ledger</span><span class="o">.</span><span class="n">successfulTransactionCount</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Closed at: </span><span class="se">\(</span><span class="n">ledger</span><span class="o">.</span><span class="n">closedAt</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
@@ -9358,8 +9398,8 @@ reserves of two assets and allows swapping between them at algorithmically deter
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">sdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">()</span>
 
 <span class="c1">// Get liquidity pool details</span>
-<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">liquidityPools</span><span class="o">.</span><span class="nf">getLiquidityPoolDetails</span><span class="p">(</span>
-    <span class="nv">liquidityPoolId</span><span class="p">:</span> <span class="s">"L..."</span>
+<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">liquidityPools</span><span class="o">.</span><span class="nf">getLiquidityPool</span><span class="p">(</span>
+    <span class="nv">poolId</span><span class="p">:</span> <span class="s">"L..."</span>
 <span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">pool</span><span class="p">):</span>
@@ -9390,7 +9430,7 @@ reserves of two assets and allows swapping between them at algorithmically deter
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/LiquidityPoolsService.swift#L54-L248">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/LiquidityPoolsService.swift#L54-L258">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9478,8 +9518,8 @@ and streaming of real-time operation updates.</p>
 <span class="c1">// Get operations for an account</span>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">operations</span><span class="o">.</span><span class="nf">getOperations</span><span class="p">(</span>
     <span class="nv">forAccount</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">,</span>
-    <span class="nv">limit</span><span class="p">:</span> <span class="mi">20</span><span class="p">,</span>
-    <span class="nv">order</span><span class="p">:</span> <span class="o">.</span><span class="n">descending</span>
+    <span class="nv">order</span><span class="p">:</span> <span class="o">.</span><span class="n">descending</span><span class="p">,</span>
+    <span class="nv">limit</span><span class="p">:</span> <span class="mi">20</span>
 <span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">page</span><span class="p">):</span>
@@ -9536,7 +9576,7 @@ Provides a snapshot of available offers at different price levels.</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">sdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">()</span>
 
 <span class="c1">// Get orderbook for USD/XLM</span>
-<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">orderbook</span><span class="o">.</span><span class="nf">getOrderbook</span><span class="p">(</span>
+<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">orderbooks</span><span class="o">.</span><span class="nf">getOrderbook</span><span class="p">(</span>
     <span class="nv">sellingAssetType</span><span class="p">:</span> <span class="kt">AssetTypeAsString</span><span class="o">.</span><span class="kt">CREDIT_ALPHANUM4</span><span class="p">,</span>
     <span class="nv">sellingAssetCode</span><span class="p">:</span> <span class="s">"USD"</span><span class="p">,</span>
     <span class="nv">sellingAssetIssuer</span><span class="p">:</span> <span class="s">"GISSUER..."</span><span class="p">,</span>
@@ -9606,7 +9646,7 @@ and their costs for path payment operations.</p>
 <span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">paths</span><span class="p">):</span>
-    <span class="k">for</span> <span class="n">path</span> <span class="k">in</span> <span class="n">paths</span><span class="o">.</span><span class="n">paths</span> <span class="p">{</span>
+    <span class="k">for</span> <span class="n">path</span> <span class="k">in</span> <span class="n">paths</span><span class="o">.</span><span class="n">records</span> <span class="p">{</span>
         <span class="nf">print</span><span class="p">(</span><span class="s">"Source amount: </span><span class="se">\(</span><span class="n">path</span><span class="o">.</span><span class="n">sourceAmount</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
         <span class="nf">print</span><span class="p">(</span><span class="s">"Path length: </span><span class="se">\(</span><span class="n">path</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">count</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="p">}</span>
@@ -9663,8 +9703,8 @@ operations that transfer value between accounts.</p>
 <span class="c1">// Get payment history for an account</span>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">payments</span><span class="o">.</span><span class="nf">getPayments</span><span class="p">(</span>
     <span class="nv">forAccount</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">,</span>
-    <span class="nv">limit</span><span class="p">:</span> <span class="mi">50</span><span class="p">,</span>
-    <span class="nv">order</span><span class="p">:</span> <span class="o">.</span><span class="n">descending</span>
+    <span class="nv">order</span><span class="p">:</span> <span class="o">.</span><span class="n">descending</span><span class="p">,</span>
+    <span class="nv">limit</span><span class="p">:</span> <span class="mi">50</span>
 <span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">page</span><span class="p">):</span>
@@ -9745,8 +9785,8 @@ This stream allows you to monitor changes to a specific key in real-time.</p>
     <span class="p">}</span>
 <span class="p">}</span>
 
-<span class="c1">// Close stream when done</span>
-<span class="n">dataStream</span><span class="o">.</span><span class="nf">closeStream</span><span class="p">()</span>
+<span class="c1">// Keep dataStream in a property: events arrive only as long as your app holds it.</span>
+<span class="c1">// Call dataStream.closeStream() when your app no longer needs the updates.</span>
 </code></pre>
 
 <p>See also:</p>
@@ -9768,7 +9808,7 @@ This stream allows you to monitor changes to a specific key in real-time.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountDataStreamItem.swift#L51-L131">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountDataStreamItem.swift#L51-L133">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9786,11 +9826,13 @@ This stream allows you to monitor changes to a specific key in real-time.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Streams account data from the Horizon API using Server-Sent Events (SSE) for real-time updates.</p>
+                        <p>Streams the state of a single account from the Horizon API using Server-Sent Events (SSE).</p>
 
-<p>This stream provides live updates for a single account, delivering changes as they occur on the
-Stellar network. Each update contains the complete current state of the account including balances,
-signers, thresholds, and other account properties.</p>
+<p>Horizon sends the complete current state of the account, including balances, signers, thresholds,
+and other account properties, when a connection starts and again after each reconnect, about once a
+minute with Horizon&rsquo;s default connection timeout. Changes in between are not delivered one by one.
+An app that needs them at once streams the payments or the effects of the account with
+<code><a href="Classes/PaymentsService.html#/s:10stellarsdk15PaymentsServiceC6stream3forAA20OperationsStreamItemCAA0B6ChangeO_tF">PaymentsService.stream(for:)</a></code> or <code><a href="Classes/EffectsService.html#/s:10stellarsdk14EffectsServiceC6stream3forAA0B10StreamItemCAA0B6ChangeO_tF">EffectsService.stream(for:)</a></code>.</p>
 
 <p>Example usage:</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">sdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">()</span>
@@ -9810,8 +9852,8 @@ signers, thresholds, and other account properties.</p>
     <span class="p">}</span>
 <span class="p">}</span>
 
-<span class="c1">// Close stream when done</span>
-<span class="n">accountStream</span><span class="o">.</span><span class="nf">closeStream</span><span class="p">()</span>
+<span class="c1">// Keep accountStream in a property: events arrive only as long as your app holds it.</span>
+<span class="c1">// Call accountStream.closeStream() when your app no longer needs the updates.</span>
 </code></pre>
 
 <p>See also:</p>
@@ -9832,7 +9874,7 @@ signers, thresholds, and other account properties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L43-L123">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L45-L127">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9863,7 +9905,7 @@ signers, thresholds, and other account properties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/EffectsStreamItem.swift#L12-L78">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/EffectsStreamItem.swift#L12-L79">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9894,7 +9936,7 @@ signers, thresholds, and other account properties.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/LedgersStreamItem.swift#L12-L58">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/LedgersStreamItem.swift#L12-L59">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9937,8 +9979,8 @@ traded assets, amounts, prices, and participating accounts or liquidity pools.</
     <span class="p">}</span>
 <span class="p">}</span>
 
-<span class="c1">// Close stream when done</span>
-<span class="n">tradesStream</span><span class="o">.</span><span class="nf">closeStream</span><span class="p">()</span>
+<span class="c1">// Keep tradesStream in a property: events arrive only as long as your app holds it.</span>
+<span class="c1">// Call tradesStream.closeStream() when your app no longer needs the updates.</span>
 </code></pre>
 
 <p>See also:</p>
@@ -9960,7 +10002,7 @@ traded assets, amounts, prices, and participating accounts or liquidity pools.</
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/LiquidityPoolTradesStreamItem.swift#L45-L125">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/LiquidityPoolTradesStreamItem.swift#L45-L127">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9991,7 +10033,7 @@ traded assets, amounts, prices, and participating accounts or liquidity pools.</
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/OffersStreamItem.swift#L4-L71">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/OffersStreamItem.swift#L4-L72">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10022,7 +10064,7 @@ traded assets, amounts, prices, and participating accounts or liquidity pools.</
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/OperationsStreamItem.swift#L12-L78">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/OperationsStreamItem.swift#L12-L79">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10053,7 +10095,7 @@ traded assets, amounts, prices, and participating accounts or liquidity pools.</
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/OrderbookStreamItem.swift#L4-L70">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/OrderbookStreamItem.swift#L4-L71">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10080,36 +10122,20 @@ error states, and message dispatching through a unified response closure.</p>
 <p>The StreamingHelper is used internally by various SDK service classes to enable
 real-time streaming of ledgers, transactions, operations, effects, and other
 Horizon resources.</p>
-<h2 id='usage-example' class='heading'>Usage Example</h2>
-<pre class="highlight swift"><code><span class="k">let</span> <span class="nv">helper</span> <span class="o">=</span> <span class="kt">StreamingHelper</span><span class="p">()</span>
 
-<span class="n">helper</span><span class="o">.</span><span class="nf">streamFrom</span><span class="p">(</span><span class="nv">requestUrl</span><span class="p">:</span> <span class="s">"https://horizon.stellar.org/ledgers?cursor=now"</span><span class="p">)</span> <span class="p">{</span> <span class="n">response</span> <span class="k">in</span>
-    <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
-    <span class="k">case</span> <span class="o">.</span><span class="nv">open</span><span class="p">:</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Stream connection opened"</span><span class="p">)</span>
-    <span class="k">case</span> <span class="o">.</span><span class="nf">response</span><span class="p">(</span><span class="k">let</span> <span class="nv">id</span><span class="p">,</span> <span class="k">let</span> <span class="nv">data</span><span class="p">):</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Received data: </span><span class="se">\(</span><span class="n">data</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-        <span class="c1">// Parse JSON data</span>
-    <span class="k">case</span> <span class="o">.</span><span class="nf">error</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Stream error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="p">}</span>
-<span class="p">}</span>
-
-<span class="c1">// Close when done</span>
-<span class="n">helper</span><span class="o">.</span><span class="nf">close</span><span class="p">()</span>
-</code></pre>
+<p>An app streams with <code>stream(for:)</code> of a service; the example is at [StellarSDK].</p>
 <h2 id='response-types' class='heading'>Response Types</h2>
 
-<p>The <code>responseClosure</code> receives three types of responses:</p>
+<p>The <code>responseClosure</code> of <code>streamFrom(requestUrl:responseClosure:)</code> receives three types of responses:</p>
 
 <ul>
-<li><code>.open</code>: Connection established successfully</li>
+<li><code>.open</code>: Horizon answered a connection with a 2xx status</li>
 <li><code>.response(id, data)</code>: Message received with event ID and JSON data</li>
-<li><code>.error(error)</code>: Error occurred during streaming</li>
+<li><code>.error(error)</code>: A connection failed, or Horizon stopped the stream with an error</li>
 </ul>
 <h2 id='thread-safety' class='heading'>Thread Safety</h2>
 
-<p>This class is thread-safe. The EventSource callbacks may arrive on background threads
+<p>This class is thread-safe. The EventSource callbacks arrive on the main queue
 while <code>close()</code> may be called from any thread. All access to mutable state is
 protected by an internal lock.</p>
 
@@ -10130,7 +10156,7 @@ protected by an internal lock.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/StreamingHelper.swift#L59-L179">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/StreamingHelper.swift#L40-L145">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10161,7 +10187,7 @@ protected by an internal lock.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TradesStreamItem.swift#L4-L71">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TradesStreamItem.swift#L4-L72">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10192,7 +10218,7 @@ protected by an internal lock.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L25-L92">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L35-L103">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10280,8 +10306,10 @@ Can filter trades by asset pair, account, offer, or liquidity pool.</p>
 
 <span class="c1">// Get trades for a trading pair</span>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">trades</span><span class="o">.</span><span class="nf">getTrades</span><span class="p">(</span>
-    <span class="nv">forAssetPair</span><span class="p">:</span> <span class="p">(</span><span class="nv">selling</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">canonicalForm</span><span class="p">:</span> <span class="s">"USD:GISSUER..."</span><span class="p">)</span><span class="o">!</span><span class="p">,</span>
-                   <span class="nv">buying</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">)</span><span class="o">!</span><span class="p">),</span>
+    <span class="nv">baseAssetType</span><span class="p">:</span> <span class="kt">AssetTypeAsString</span><span class="o">.</span><span class="kt">CREDIT_ALPHANUM4</span><span class="p">,</span>
+    <span class="nv">baseAssetCode</span><span class="p">:</span> <span class="s">"USD"</span><span class="p">,</span>
+    <span class="nv">baseAssetIssuer</span><span class="p">:</span> <span class="s">"GISSUER..."</span><span class="p">,</span>
+    <span class="nv">counterAssetType</span><span class="p">:</span> <span class="kt">AssetTypeAsString</span><span class="o">.</span><span class="kt">NATIVE</span><span class="p">,</span>
     <span class="nv">limit</span><span class="p">:</span> <span class="mi">50</span>
 <span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
@@ -10313,7 +10341,7 @@ Can filter trades by asset pair, account, offer, or liquidity pool.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L56-L222">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/TradesService.swift#L58-L224">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10351,7 +10379,7 @@ and asynchronous transaction submission modes.</p>
 <span class="p">)</span>
 <span class="k">switch</span> <span class="n">submitResponse</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">result</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction successful: </span><span class="se">\(</span><span class="n">result</span><span class="o">.</span><span class="n">hash</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction successful: </span><span class="se">\(</span><span class="n">result</span><span class="o">.</span><span class="n">transactionHash</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">destinationRequiresMemo</span><span class="p">(</span><span class="k">let</span> <span class="nv">accountId</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Destination </span><span class="se">\(</span><span class="n">accountId</span><span class="se">)</span><span class="s"> requires a memo (SEP-29)"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
@@ -10460,10 +10488,11 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
 
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="k">do</span> <span class="p">{</span>
-    <span class="k">try</span> <span class="k">await</span> <span class="n">kit</span><span class="o">.</span><span class="nf">createWallet</span><span class="p">(</span><span class="nv">name</span><span class="p">:</span> <span class="s">"My Wallet"</span><span class="p">)</span>
+    <span class="k">let</span> <span class="nv">wallet</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">kit</span><span class="o">.</span><span class="n">walletOperations</span><span class="o">.</span><span class="nf">createWallet</span><span class="p">(</span><span class="nv">userName</span><span class="p">:</span> <span class="s">"My Wallet"</span><span class="p">,</span> <span class="nv">autoSubmit</span><span class="p">:</span> <span class="kc">true</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Wallet created: </span><span class="se">\(</span><span class="n">wallet</span><span class="o">.</span><span class="n">contractId</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span> <span class="k">catch</span> <span class="k">let</span> <span class="nv">error</span> <span class="k">as</span> <span class="kt">WebAuthnException</span><span class="o">.</span><span class="kt">Cancelled</span> <span class="p">{</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"User cancelled authentication"</span><span class="p">)</span>
-<span class="p">}</span> <span class="k">catch</span> <span class="k">let</span> <span class="nv">error</span> <span class="k">as</span> <span class="kt">SmartAccountCredentialException</span><span class="o">.</span><span class="kt">DeploymentFailed</span> <span class="p">{</span>
+<span class="p">}</span> <span class="k">catch</span> <span class="k">let</span> <span class="nv">error</span> <span class="k">as</span> <span class="kt">SmartAccountTransactionException</span><span class="o">.</span><span class="kt">SubmissionFailed</span> <span class="p">{</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Deployment failed: </span><span class="se">\(</span><span class="n">error</span><span class="o">.</span><span class="n">message</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span> <span class="k">catch</span> <span class="k">let</span> <span class="nv">error</span> <span class="k">as</span> <span class="kt">SmartAccountException</span> <span class="p">{</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Smart account error </span><span class="se">\(</span><span class="n">error</span><span class="o">.</span><span class="n">code</span><span class="o">.</span><span class="n">code</span><span class="se">)</span><span class="s">: </span><span class="se">\(</span><span class="n">error</span><span class="o">.</span><span class="n">message</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
@@ -10481,7 +10510,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L132-L266">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L133-L267">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10512,7 +10541,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L269-L294">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L270-L295">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10543,7 +10572,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L297-L509">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L298-L510">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10574,7 +10603,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L512-L561">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L513-L562">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10605,7 +10634,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L564-L613">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L565-L614">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10636,7 +10665,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L616-L728">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L617-L729">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10667,7 +10696,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L731-L756">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L732-L757">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10698,7 +10727,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L759-L807">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L760-L808">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10729,7 +10758,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L810-L835">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L811-L836">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10760,7 +10789,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L838-L868">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L839-L869">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10791,7 +10820,7 @@ stable numeric <code><a href="Enums/SmartAccountErrorCode.html">SmartAccountErro
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L871-L896">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L872-L897">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11579,27 +11608,25 @@ filter will be included in results.</p>
 </ul>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="c1">// Filter events from specific contracts</span>
-<span class="k">let</span> <span class="nv">contractFilter</span> <span class="o">=</span> <span class="kt">EventFilter</span><span class="p">(</span>
-    <span class="nv">type</span><span class="p">:</span> <span class="s">"contract"</span><span class="p">,</span>
-    <span class="nv">contractIds</span><span class="p">:</span> <span class="p">[</span><span class="s">"CCONTRACT123..."</span><span class="p">,</span> <span class="s">"CCONTRACT456..."</span><span class="p">]</span>
-<span class="p">)</span>
-
-<span class="c1">// Filter by event topics</span>
+<pre class="highlight swift"><code><span class="c1">// Match transfer events of asset contracts to a specific recipient</span>
+<span class="k">let</span> <span class="nv">recipient</span> <span class="o">=</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="k">try</span> <span class="kt">SCAddressXDR</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GADDR..."</span><span class="p">))</span>
 <span class="k">let</span> <span class="nv">topicFilter</span> <span class="o">=</span> <span class="kt">TopicFilter</span><span class="p">(</span><span class="nv">segmentMatchers</span><span class="p">:</span> <span class="p">[</span>
-    <span class="s">"transfer"</span><span class="p">,</span>  <span class="c1">// Topic 0: event name</span>
-    <span class="s">"*"</span><span class="p">,</span>         <span class="c1">// Topic 1: any value</span>
-    <span class="s">"GADDR..."</span>   <span class="c1">// Topic 2: specific address</span>
+    <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">symbol</span><span class="p">(</span><span class="s">"transfer"</span><span class="p">)</span><span class="o">.</span><span class="n">xdrEncoded</span><span class="o">!</span><span class="p">,</span>  <span class="c1">// Topic 0: event name</span>
+    <span class="s">"*"</span><span class="p">,</span>                                      <span class="c1">// Topic 1: any sender</span>
+    <span class="n">recipient</span><span class="o">.</span><span class="n">xdrEncoded</span><span class="o">!</span><span class="p">,</span>                    <span class="c1">// Topic 2: specific recipient</span>
+    <span class="s">"*"</span>                                       <span class="c1">// Topic 3: any asset</span>
 <span class="p">])</span>
 <span class="k">let</span> <span class="nv">filter</span> <span class="o">=</span> <span class="kt">EventFilter</span><span class="p">(</span>
     <span class="nv">type</span><span class="p">:</span> <span class="s">"contract"</span><span class="p">,</span>
+    <span class="nv">contractIds</span><span class="p">:</span> <span class="p">[</span><span class="s">"CCONTRACT123..."</span><span class="p">,</span> <span class="s">"CCONTRACT456..."</span><span class="p">],</span>
     <span class="nv">topics</span><span class="p">:</span> <span class="p">[</span><span class="n">topicFilter</span><span class="p">]</span>
 <span class="p">)</span>
 
-<span class="c1">// Query events with filter</span>
+<span class="c1">// Query events of the last 1,000 ledgers with filter</span>
+<span class="k">guard</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">latest</span><span class="p">)</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getLatestLedger</span><span class="p">()</span> <span class="k">else</span> <span class="p">{</span> <span class="k">return</span> <span class="p">}</span>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getEvents</span><span class="p">(</span>
-    <span class="nv">startLedger</span><span class="p">:</span> <span class="mi">1000000</span><span class="p">,</span>
-    <span class="nv">eventFilters</span><span class="p">:</span> <span class="p">[</span><span class="n">contractFilter</span><span class="p">]</span>
+    <span class="nv">startLedger</span><span class="p">:</span> <span class="kt">Int</span><span class="p">(</span><span class="n">latest</span><span class="o">.</span><span class="n">sequence</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1000</span><span class="p">,</span>
+    <span class="nv">eventFilters</span><span class="p">:</span> <span class="p">[</span><span class="n">filter</span><span class="p">]</span>
 <span class="p">)</span>
 </code></pre>
 
@@ -11622,7 +11649,7 @@ filter will be included in results.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/EventFilter.swift#L56-L98">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/EventFilter.swift#L54-L96">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11663,8 +11690,8 @@ ensure resource limits are properly calculated.</p>
 </ul>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="c1">// Parse footprint from simulation response</span>
-<span class="k">let</span> <span class="nv">footprint</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">Footprint</span><span class="p">(</span><span class="nv">fromBase64</span><span class="p">:</span> <span class="n">simulationResponse</span><span class="o">.</span><span class="n">footprint</span><span class="p">)</span>
+<pre class="highlight swift"><code><span class="c1">// Get footprint from simulation response</span>
+<span class="k">guard</span> <span class="k">let</span> <span class="nv">footprint</span> <span class="o">=</span> <span class="n">simulationResponse</span><span class="o">.</span><span class="n">footprint</span> <span class="k">else</span> <span class="p">{</span> <span class="k">return</span> <span class="p">}</span>
 
 <span class="c1">// Extract contract code ledger key</span>
 <span class="k">if</span> <span class="k">let</span> <span class="nv">codeKey</span> <span class="o">=</span> <span class="n">footprint</span><span class="o">.</span><span class="n">contractCodeLedgerKey</span> <span class="p">{</span>
@@ -11725,22 +11752,16 @@ navigate through multiple pages of results.</p>
 </ul>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="c1">// Fetch first page with limit</span>
-<span class="k">let</span> <span class="nv">firstPageOptions</span> <span class="o">=</span> <span class="kt">PaginationOptions</span><span class="p">(</span><span class="nv">limit</span><span class="p">:</span> <span class="mi">100</span><span class="p">)</span>
-<span class="k">let</span> <span class="nv">response1</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getEvents</span><span class="p">(</span>
+<pre class="highlight swift"><code><span class="c1">// Fetch the first page from a start ledger</span>
+<span class="k">let</span> <span class="nv">firstPage</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getEvents</span><span class="p">(</span>
     <span class="nv">startLedger</span><span class="p">:</span> <span class="mi">1000000</span><span class="p">,</span>
-    <span class="nv">paginationOptions</span><span class="p">:</span> <span class="n">firstPageOptions</span>
+    <span class="nv">paginationOptions</span><span class="p">:</span> <span class="kt">PaginationOptions</span><span class="p">(</span><span class="nv">limit</span><span class="p">:</span> <span class="mi">100</span><span class="p">)</span>
 <span class="p">)</span>
 
-<span class="c1">// Fetch next page using cursor from first response</span>
-<span class="k">if</span> <span class="k">let</span> <span class="nv">cursor</span> <span class="o">=</span> <span class="n">response1</span><span class="o">.</span><span class="n">cursor</span> <span class="p">{</span>
-    <span class="k">let</span> <span class="nv">nextPageOptions</span> <span class="o">=</span> <span class="kt">PaginationOptions</span><span class="p">(</span>
-        <span class="nv">cursor</span><span class="p">:</span> <span class="n">cursor</span><span class="p">,</span>
-        <span class="nv">limit</span><span class="p">:</span> <span class="mi">100</span>
-    <span class="p">)</span>
-    <span class="k">let</span> <span class="nv">response2</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getEvents</span><span class="p">(</span>
-        <span class="nv">startLedger</span><span class="p">:</span> <span class="mi">1000000</span><span class="p">,</span>
-        <span class="nv">paginationOptions</span><span class="p">:</span> <span class="n">nextPageOptions</span>
+<span class="c1">// Fetch the next page with the cursor of the first page and without a start ledger</span>
+<span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">events</span><span class="p">)</span> <span class="o">=</span> <span class="n">firstPage</span><span class="p">,</span> <span class="k">let</span> <span class="nv">cursor</span> <span class="o">=</span> <span class="n">events</span><span class="o">.</span><span class="n">cursor</span> <span class="p">{</span>
+    <span class="k">let</span> <span class="nv">nextPage</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getEvents</span><span class="p">(</span>
+        <span class="nv">paginationOptions</span><span class="p">:</span> <span class="kt">PaginationOptions</span><span class="p">(</span><span class="nv">cursor</span><span class="p">:</span> <span class="n">cursor</span><span class="p">,</span> <span class="nv">limit</span><span class="p">:</span> <span class="mi">100</span><span class="p">)</span>
     <span class="p">)</span>
 <span class="p">}</span>
 </code></pre>
@@ -11764,7 +11785,7 @@ navigate through multiple pages of results.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/PaginationOptions.swift#L46-L70">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/PaginationOptions.swift#L40-L64">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11801,7 +11822,7 @@ edge cases but increases resource fees.</p>
 </ul>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="c1">// Configure with 10% instruction leeway</span>
+<pre class="highlight swift"><code><span class="c1">// Configure with a leeway of 1,000,000 instructions</span>
 <span class="k">let</span> <span class="nv">resourceConfig</span> <span class="o">=</span> <span class="kt">ResourceConfig</span><span class="p">(</span><span class="nv">instructionLeeway</span><span class="p">:</span> <span class="mi">1000000</span><span class="p">)</span>
 
 <span class="c1">// Use in transaction simulation</span>
@@ -11810,7 +11831,7 @@ edge cases but increases resource fees.</p>
     <span class="nv">resourceConfig</span><span class="p">:</span> <span class="n">resourceConfig</span>
 <span class="p">)</span>
 
-<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">simulateTransaction</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">simulateTransaction</span><span class="p">(</span><span class="nv">simulateTxRequest</span><span class="p">:</span> <span class="n">request</span><span class="p">)</span>
 </code></pre>
 
 <p>See also:</p>
@@ -11850,10 +11871,11 @@ edge cases but increases resource fees.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Filter for matching individual segments within contract event topics.</p>
+                        <p>Filter for matching individual segments within contract event topics. No API takes
+this type: to match a position of an event topic, pass a wildcard or the
+base64-encoded XDR of the value to [TopicFilter].</p>
 
-<p>SegmentFilter is used as part of TopicFilter to match specific positions
-in event topic arrays. Each segment can be matched either by:</p>
+<p>Each segment can be matched either by:</p>
 
 <ul>
 <li>Wildcard string (e.g., &ldquo;*&rdquo; to match any value)</li>
@@ -11872,25 +11894,18 @@ you to specify matching criteria for a single position in that array.</p>
 </ul>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="c1">// Match any value at this position</span>
-<span class="k">let</span> <span class="nv">anySegment</span> <span class="o">=</span> <span class="kt">SegmentFilter</span><span class="p">(</span><span class="nv">wildcard</span><span class="p">:</span> <span class="s">"*"</span><span class="p">)</span>
-
-<span class="c1">// Match specific account address</span>
-<span class="k">let</span> <span class="nv">address</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">SCAddressXDR</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GADDR..."</span><span class="p">)</span>
-<span class="k">let</span> <span class="nv">addressVal</span> <span class="o">=</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
-<span class="k">let</span> <span class="nv">specificSegment</span> <span class="o">=</span> <span class="kt">SegmentFilter</span><span class="p">(</span><span class="nv">scval</span><span class="p">:</span> <span class="p">[</span><span class="n">addressVal</span><span class="p">])</span>
-
-<span class="c1">// Use in topic filter</span>
+<pre class="highlight swift"><code><span class="c1">// Match any event name with a specific account address</span>
+<span class="k">let</span> <span class="nv">address</span> <span class="o">=</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="k">try</span> <span class="kt">SCAddressXDR</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GADDR..."</span><span class="p">))</span>
 <span class="k">let</span> <span class="nv">topicFilter</span> <span class="o">=</span> <span class="kt">TopicFilter</span><span class="p">(</span><span class="nv">segmentMatchers</span><span class="p">:</span> <span class="p">[</span>
-    <span class="kt">SegmentFilter</span><span class="p">(</span><span class="nv">wildcard</span><span class="p">:</span> <span class="s">"*"</span><span class="p">),</span>           <span class="c1">// Any event name</span>
-    <span class="kt">SegmentFilter</span><span class="p">(</span><span class="nv">scval</span><span class="p">:</span> <span class="p">[</span><span class="n">addressVal</span><span class="p">])</span>      <span class="c1">// Specific address</span>
+    <span class="s">"*"</span><span class="p">,</span>                    <span class="c1">// Topic 0: any event name</span>
+    <span class="n">address</span><span class="o">.</span><span class="n">xdrEncoded</span><span class="o">!</span>     <span class="c1">// Topic 1: specific address</span>
 <span class="p">])</span>
 </code></pre>
 
 <p>See also:</p>
 
 <ul>
-<li>[TopicFilter] for combining segment filters</li>
+<li>[TopicFilter] for matching the topics of an event</li>
 <li>[EventFilter] for filtering contract events</li>
 <li>[SCValXDR] for Soroban value types</li>
 </ul>
@@ -11906,7 +11921,7 @@ you to specify matching criteria for a single position in that array.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L47-L99">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L41-L93">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -12102,7 +12117,7 @@ or run your own RPC server. For production, always use a reliable RPC provider.<
 <span class="k">let</span> <span class="nv">simResponse</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">simulateTransaction</span><span class="p">(</span><span class="nv">simulateTxRequest</span><span class="p">:</span> <span class="n">simulateRequest</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">simResponse</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">simulation</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Resource cost: </span><span class="se">\(</span><span class="n">simulation</span><span class="o">.</span><span class="n">cost</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Minimum resource fee: </span><span class="se">\(</span><span class="n">simulation</span><span class="o">.</span><span class="n">minResourceFee</span> <span class="p">??</span> <span class="mi">0</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Simulation failed: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
@@ -12127,7 +12142,7 @@ or run your own RPC server. For production, always use a reliable RPC provider.<
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L243-L1313">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L243-L1321">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -12154,16 +12169,18 @@ and key parameters.</p>
 <p>Topic matching:</p>
 
 <ul>
-<li>Use exact values to match specific topics (e.g., &ldquo;transfer&rdquo;)</li>
+<li>Use exact values to match specific topics (base64-encoded SCVal XDR)</li>
 <li>Use &ldquo;*&rdquo; as a wildcard to match any value at that position</li>
 </ul>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="c1">// Match transfer events to a specific address</span>
+<pre class="highlight swift"><code><span class="c1">// Match transfer events of an asset contract to a specific recipient</span>
+<span class="k">let</span> <span class="nv">recipient</span> <span class="o">=</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="k">try</span> <span class="kt">SCAddressXDR</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GADDR..."</span><span class="p">))</span>
 <span class="k">let</span> <span class="nv">topicFilter</span> <span class="o">=</span> <span class="kt">TopicFilter</span><span class="p">(</span><span class="nv">segmentMatchers</span><span class="p">:</span> <span class="p">[</span>
-    <span class="s">"transfer"</span><span class="p">,</span>    <span class="c1">// Topic 0: event name</span>
-    <span class="s">"*"</span><span class="p">,</span>          <span class="c1">// Topic 1: any sender</span>
-    <span class="s">"GADDR..."</span>    <span class="c1">// Topic 2: specific recipient</span>
+    <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">symbol</span><span class="p">(</span><span class="s">"transfer"</span><span class="p">)</span><span class="o">.</span><span class="n">xdrEncoded</span><span class="o">!</span><span class="p">,</span>  <span class="c1">// Topic 0: event name</span>
+    <span class="s">"*"</span><span class="p">,</span>                                      <span class="c1">// Topic 1: any sender</span>
+    <span class="n">recipient</span><span class="o">.</span><span class="n">xdrEncoded</span><span class="o">!</span><span class="p">,</span>                    <span class="c1">// Topic 2: specific recipient</span>
+    <span class="s">"*"</span>                                       <span class="c1">// Topic 3: any asset</span>
 <span class="p">])</span>
 
 <span class="k">let</span> <span class="nv">eventFilter</span> <span class="o">=</span> <span class="kt">EventFilter</span><span class="p">(</span>
@@ -12191,7 +12208,7 @@ and key parameters.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/TopicFilter.swift#L40-L49">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/TopicFilter.swift#L42-L51">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -12272,9 +12289,9 @@ argument when calling <code>invokeMethod</code> or <code>buildInvokeMethodTx</co
 
 <p>Since we&rsquo;ve skipped simulation, we can now edit the <code>raw</code> transaction builder and
 then manually call <code>simulate</code>:</p>
-<pre class="highlight swift"><code><span class="n">tx</span><span class="o">.</span><span class="n">raw</span><span class="p">?</span><span class="o">.</span><span class="nf">setMemo</span><span class="p">(</span><span class="nv">memo</span><span class="p">:</span> <span class="kt">Memo</span><span class="o">.</span><span class="nf">text</span><span class="p">(</span><span class="s">"Hello"</span><span class="p">))</span>
+<pre class="highlight swift"><code><span class="k">let</span> <span class="nv">timeBounds</span> <span class="o">=</span> <span class="kt">TimeBounds</span><span class="p">(</span><span class="nv">minTime</span><span class="p">:</span> <span class="n">opensAt</span><span class="p">,</span> <span class="nv">maxTime</span><span class="p">:</span> <span class="n">closesAt</span><span class="p">)</span>
+<span class="n">tx</span><span class="o">.</span><span class="n">raw</span><span class="p">?</span><span class="o">.</span><span class="nf">setPreconditions</span><span class="p">(</span><span class="nv">preconditions</span><span class="p">:</span> <span class="kt">TransactionPreconditions</span><span class="p">(</span><span class="nv">timeBounds</span><span class="p">:</span> <span class="n">timeBounds</span><span class="p">))</span>
 <span class="k">try</span> <span class="k">await</span> <span class="n">tx</span><span class="o">.</span><span class="nf">simulate</span><span class="p">()</span>
-
 </code></pre>
 
 <p>If you need to inspect the simulation later, you can access it with
@@ -12361,7 +12378,7 @@ transaction is invoked by yet another party, check out in the SorobanClientTest.
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L178-L835">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L178-L853">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -12508,9 +12525,9 @@ needed to interact with a deployed smart contract.</p>
 
 <span class="c1">// List all available functions</span>
 <span class="k">let</span> <span class="nv">functions</span> <span class="o">=</span> <span class="n">spec</span><span class="o">.</span><span class="nf">funcs</span><span class="p">()</span>
-<span class="k">for</span> <span class="kd">func</span> <span class="k">in</span> <span class="n">functions</span> <span class="p">{</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Function: </span><span class="se">\(</span><span class="kd">func</span><span class="o">.</span><span class="n">name</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Parameters: </span><span class="se">\(</span><span class="kd">func</span><span class="o">.</span><span class="n">inputs</span><span class="o">.</span><span class="n">count</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">function</span> <span class="k">in</span> <span class="n">functions</span> <span class="p">{</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Function: </span><span class="se">\(</span><span class="n">function</span><span class="o">.</span><span class="n">name</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Parameters: </span><span class="se">\(</span><span class="n">function</span><span class="o">.</span><span class="n">inputs</span><span class="o">.</span><span class="n">count</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 
 <span class="c1">// Get specific function details</span>
@@ -12633,7 +12650,7 @@ with constructor arguments.</p>
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="c1">// After installing contract and obtaining wasmHash</span>
 <span class="k">let</span> <span class="nv">constructorArgs</span> <span class="o">=</span> <span class="p">[</span>
-    <span class="k">try</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="n">adminAddress</span><span class="p">),</span>
+    <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="n">adminAddress</span><span class="p">),</span>
     <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">u32</span><span class="p">(</span><span class="mi">1000</span><span class="p">)</span>
 <span class="p">]</span>
 
@@ -13007,7 +13024,7 @@ For more control over transaction construction, use AssembledTransaction directl
 <span class="c1">// Invoke a read-only method</span>
 <span class="k">let</span> <span class="nv">balance</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="nf">invokeMethod</span><span class="p">(</span>
     <span class="nv">name</span><span class="p">:</span> <span class="s">"balance"</span><span class="p">,</span>
-    <span class="nv">args</span><span class="p">:</span> <span class="p">[</span><span class="k">try</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="n">userAddress</span><span class="p">)]</span>
+    <span class="nv">args</span><span class="p">:</span> <span class="p">[</span><span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="n">userAddress</span><span class="p">)]</span>
 <span class="p">)</span>
 
 <span class="c1">// Invoke a write method</span>
@@ -13037,7 +13054,7 @@ For more control over transaction construction, use AssembledTransaction directl
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L57-L505">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L57-L508">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -13321,7 +13338,7 @@ to discover anchor services, validator information, and asset metadata from a do
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L133-L243">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L136-L246">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -13403,28 +13420,30 @@ for automated workflows and server-to-server integrations.</p>
 </ul>
 <h2 id='typical-workflow' class='heading'>Typical Workflow</h2>
 <pre class="highlight swift"><code><span class="c1">// Initialize service</span>
-<span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="kt">TransferServerService</span><span class="o">.</span><span class="nf">forDomain</span><span class="p">(</span><span class="nv">domain</span><span class="p">:</span> <span class="s">"testanchor.stellar.org"</span><span class="p">)</span>
+<span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="kt">TransferServerService</span><span class="o">.</span><span class="nf">forDomain</span><span class="p">(</span><span class="nv">domain</span><span class="p">:</span> <span class="s">"https://testanchor.stellar.org"</span><span class="p">)</span>
 <span class="k">guard</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">service</span><span class="p">)</span> <span class="o">=</span> <span class="n">result</span> <span class="k">else</span> <span class="p">{</span> <span class="k">return</span> <span class="p">}</span>
 
 <span class="c1">// Get info about supported assets</span>
 <span class="k">let</span> <span class="nv">info</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">info</span><span class="p">()</span>
 
 <span class="c1">// Deposit flow</span>
-<span class="k">let</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">DepositRequest</span><span class="p">(</span>
+<span class="k">var</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">DepositRequest</span><span class="p">(</span>
     <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
     <span class="nv">account</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
     <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
 <span class="p">)</span>
+<span class="n">depositRequest</span><span class="o">.</span><span class="n">fundingMethod</span> <span class="o">=</span> <span class="s">"SEPA"</span> <span class="c1">// one of the asset's fundingMethods in info</span>
 <span class="k">let</span> <span class="nv">depositResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">deposit</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">depositRequest</span><span class="p">)</span>
 
 <span class="c1">// Withdraw flow</span>
-<span class="k">let</span> <span class="nv">withdrawRequest</span> <span class="o">=</span> <span class="kt">WithdrawRequest</span><span class="p">(</span>
+<span class="k">var</span> <span class="nv">withdrawRequest</span> <span class="o">=</span> <span class="kt">WithdrawRequest</span><span class="p">(</span>
     <span class="nv">type</span><span class="p">:</span> <span class="s">"bank_account"</span><span class="p">,</span>
     <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
-    <span class="nv">dest</span><span class="p">:</span> <span class="s">"123456789"</span><span class="p">,</span> <span class="c1">// Bank account number</span>
     <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
 <span class="p">)</span>
+<span class="n">withdrawRequest</span><span class="o">.</span><span class="n">fundingMethod</span> <span class="o">=</span> <span class="s">"bank_account"</span>
+<span class="n">withdrawRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">accountId</span>
+<span class="n">withdrawRequest</span><span class="o">.</span><span class="n">dest</span> <span class="o">=</span> <span class="s">"123456789"</span> <span class="c1">// Bank account number</span>
 <span class="k">let</span> <span class="nv">withdrawResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">withdraw</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">withdrawRequest</span><span class="p">)</span>
 </code></pre>
 <h2 id='exchange-operations' class='heading'>Exchange Operations</h2>
@@ -13432,7 +13451,7 @@ for automated workflows and server-to-server integrations.</p>
 <p>SEP-6 supports asset conversion during deposit/withdrawal using SEP-38 quotes:</p>
 <pre class="highlight swift"><code><span class="c1">// Deposit with exchange (e.g., receive BRL, send USDC to Stellar)</span>
 <span class="k">let</span> <span class="nv">exchangeRequest</span> <span class="o">=</span> <span class="kt">DepositExchangeRequest</span><span class="p">(</span>
-    <span class="nv">destinationAsset</span><span class="p">:</span> <span class="s">"stellar:USDC:G..."</span><span class="p">,</span>
+    <span class="nv">destinationAsset</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
     <span class="nv">sourceAsset</span><span class="p">:</span> <span class="s">"iso4217:BRL"</span><span class="p">,</span>
     <span class="nv">amount</span><span class="p">:</span> <span class="s">"1000"</span><span class="p">,</span>
     <span class="nv">account</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
@@ -13460,7 +13479,7 @@ for automated workflows and server-to-server integrations.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L127-L668">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L130-L692">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -13605,7 +13624,7 @@ transactions or make payments, and wallets can parse these URIs to fulfill the r
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L73-L497">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/uri_scheme/URIScheme.swift#L73-L514">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -13699,17 +13718,17 @@ Key features include:</p>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Connection error: </span><span class="se">\(</span><span class="n">error</span><span class="p">?</span><span class="o">.</span><span class="n">localizedDescription</span> <span class="p">??</span> <span class="s">"unknown"</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 
-<span class="c1">// Close when done</span>
-<span class="n">eventSource</span><span class="o">.</span><span class="nf">close</span><span class="p">()</span>
+<span class="c1">// Keep eventSource in a property: releasing it does not end the connection.</span>
+<span class="c1">// Call eventSource.close() when your app no longer needs the updates.</span>
 </code></pre>
 <h2 id='event-handlers' class='heading'>Event Handlers</h2>
 
 <p>The EventSource supports three types of callbacks:</p>
 
 <ul>
-<li><code>onOpen</code>: Called when connection is established</li>
+<li><code>onOpen</code>: Called when the server answers a connection with a 2xx status</li>
 <li><code>onMessage</code>: Called for each message received</li>
-<li><code>onError</code>: Called when errors occur</li>
+<li><code>onError</code>: Called once for each connection that fails</li>
 </ul>
 
 <p>Additionally, named event listeners can be registered for specific event types:</p>
@@ -13719,10 +13738,13 @@ Key features include:</p>
 </code></pre>
 <h2 id='automatic-reconnection' class='heading'>Automatic Reconnection</h2>
 
-<p>Until <code>close()</code> is called, the EventSource reconnects whenever a connection ends.
+<p>Until <code>close()</code> is called or the server answers with status 204, the EventSource reconnects
+whenever a connection ends.
 Before each reconnect it waits the delay that the server sent with its last <code>retry:</code>
 field, or 3,000 milliseconds when the server has sent none. After a failed connection,
-one that ended with an error or without a 2xx response, it waits at least 1 second.</p>
+one that ended with an error or without a 2xx response, it waits at least 1 second. The
+orderly end of a connection after a 2xx response is the normal course of a stream and is
+not reported.</p>
 <h2 id='last-event-id' class='heading'>Last Event ID</h2>
 
 <p>To support reliable streaming, the last received event ID is persisted and
@@ -13748,7 +13770,7 @@ the server to resume streaming from where it left off.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L102-L619">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L110-L697">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -13778,7 +13800,7 @@ includes detailed information about error responses, XDR data, and result codes 
 <span class="kt">StellarSDKLog</span><span class="o">.</span><span class="nf">printHorizonRequestErrorMessage</span><span class="p">(</span><span class="nv">tag</span><span class="p">:</span> <span class="s">"MyClass"</span><span class="p">,</span> <span class="nv">horizonRequestError</span><span class="p">:</span> <span class="n">error</span><span class="p">)</span>
 
 <span class="c1">// Log an error response directly</span>
-<span class="k">if</span> <span class="k">let</span> <span class="nv">errorResponse</span> <span class="o">=</span> <span class="n">error</span><span class="o">.</span><span class="n">errorResponse</span> <span class="p">{</span>
+<span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">badRequest</span><span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="k">let</span> <span class="nv">errorResponse</span><span class="p">)</span> <span class="o">=</span> <span class="n">error</span> <span class="p">{</span>
     <span class="kt">StellarSDKLog</span><span class="o">.</span><span class="nf">printErrorResponse</span><span class="p">(</span><span class="nv">tag</span><span class="p">:</span> <span class="s">"MyClass"</span><span class="p">,</span> <span class="nv">errorResponse</span><span class="p">:</span> <span class="n">errorResponse</span><span class="p">)</span>
 <span class="p">}</span>
 </code></pre>
@@ -13901,7 +13923,7 @@ proving ownership without revealing the secret key itself.</p>
 <h2 id='example-usage' class='heading'>Example Usage</h2>
 <pre class="highlight swift"><code><span class="c1">// Step 1: Create WebAuthenticator from anchor domain</span>
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="kt">WebAuthenticator</span><span class="o">.</span><span class="nf">from</span><span class="p">(</span>
-    <span class="nv">domain</span><span class="p">:</span> <span class="s">"https://testanchor.stellar.org"</span><span class="p">,</span>
+    <span class="nv">domain</span><span class="p">:</span> <span class="s">"testanchor.stellar.org"</span><span class="p">,</span>
     <span class="nv">network</span><span class="p">:</span> <span class="o">.</span><span class="n">testnet</span>
 <span class="p">)</span>
 
@@ -13911,8 +13933,7 @@ proving ownership without revealing the secret key itself.</p>
     <span class="k">let</span> <span class="nv">userKeyPair</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">KeyPair</span><span class="p">(</span><span class="nv">secretSeed</span><span class="p">:</span> <span class="s">"S..."</span><span class="p">)</span>
     <span class="k">let</span> <span class="nv">jwtResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">webAuth</span><span class="o">.</span><span class="nf">jwtToken</span><span class="p">(</span>
         <span class="nv">forUserAccount</span><span class="p">:</span> <span class="n">userKeyPair</span><span class="o">.</span><span class="n">accountId</span><span class="p">,</span>
-        <span class="nv">signers</span><span class="p">:</span> <span class="p">[</span><span class="n">userKeyPair</span><span class="p">],</span>
-        <span class="nv">homeDomain</span><span class="p">:</span> <span class="s">"testanchor.stellar.org"</span>
+        <span class="nv">signers</span><span class="p">:</span> <span class="p">[</span><span class="n">userKeyPair</span><span class="p">]</span>
     <span class="p">)</span>
 
     <span class="k">switch</span> <span class="n">jwtResult</span> <span class="p">{</span>
@@ -13938,10 +13959,9 @@ proving ownership without revealing the secret key itself.</p>
 </code></pre>
 
 <p><strong>Muxed Accounts:</strong></p>
-<pre class="highlight swift"><code><span class="c1">// For muxed accounts starting with M, provide memo</span>
+<pre class="highlight swift"><code><span class="c1">// A muxed account starting with M carries its id, pass no memo with it</span>
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">webAuth</span><span class="o">.</span><span class="nf">jwtToken</span><span class="p">(</span>
     <span class="nv">forUserAccount</span><span class="p">:</span> <span class="s">"M..."</span><span class="p">,</span>
-    <span class="nv">memo</span><span class="p">:</span> <span class="mi">12345</span><span class="p">,</span>
     <span class="nv">signers</span><span class="p">:</span> <span class="p">[</span><span class="n">keyPair</span><span class="p">]</span>
 <span class="p">)</span>
 </code></pre>
@@ -13979,16 +13999,21 @@ proving ownership without revealing the secret key itself.</p>
 <span class="k">switch</span> <span class="n">result</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">token</span><span class="p">):</span>
     <span class="c1">// Use token</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="k">switch</span> <span class="n">error</span> <span class="p">{</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">requestError</span><span class="p">(</span><span class="k">let</span> <span class="nv">horizonError</span><span class="p">):</span>
         <span class="c1">// Network or server error</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">validationErrorError</span><span class="p">(</span><span class="k">let</span> <span class="nv">validationError</span><span class="p">):</span>
         <span class="c1">// Challenge validation failed</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nv">signingError</span><span class="p">:</span>
         <span class="c1">// Transaction signing failed</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">parsingError</span><span class="p">(</span><span class="k">let</span> <span class="nv">parseError</span><span class="p">):</span>
         <span class="c1">// Response parsing failed</span>
+        <span class="k">break</span>
     <span class="p">}</span>
 <span class="p">}</span>
 </code></pre>
@@ -14020,7 +14045,7 @@ proving ownership without revealing the secret key itself.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L237-L607">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L242-L615">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -14135,7 +14160,7 @@ authentication logic in their __check_auth function.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L99-L950">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L99-L964">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

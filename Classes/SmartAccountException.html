@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2392,10 +2398,11 @@ stable numeric <code><a href="../Enums/SmartAccountErrorCode.html">SmartAccountE
 
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="k">do</span> <span class="p">{</span>
-    <span class="k">try</span> <span class="k">await</span> <span class="n">kit</span><span class="o">.</span><span class="nf">createWallet</span><span class="p">(</span><span class="nv">name</span><span class="p">:</span> <span class="s">"My Wallet"</span><span class="p">)</span>
+    <span class="k">let</span> <span class="nv">wallet</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">kit</span><span class="o">.</span><span class="n">walletOperations</span><span class="o">.</span><span class="nf">createWallet</span><span class="p">(</span><span class="nv">userName</span><span class="p">:</span> <span class="s">"My Wallet"</span><span class="p">,</span> <span class="nv">autoSubmit</span><span class="p">:</span> <span class="kc">true</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Wallet created: </span><span class="se">\(</span><span class="n">wallet</span><span class="o">.</span><span class="n">contractId</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span> <span class="k">catch</span> <span class="k">let</span> <span class="nv">error</span> <span class="k">as</span> <span class="kt">WebAuthnException</span><span class="o">.</span><span class="kt">Cancelled</span> <span class="p">{</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"User cancelled authentication"</span><span class="p">)</span>
-<span class="p">}</span> <span class="k">catch</span> <span class="k">let</span> <span class="nv">error</span> <span class="k">as</span> <span class="kt">SmartAccountCredentialException</span><span class="o">.</span><span class="kt">DeploymentFailed</span> <span class="p">{</span>
+<span class="p">}</span> <span class="k">catch</span> <span class="k">let</span> <span class="nv">error</span> <span class="k">as</span> <span class="kt">SmartAccountTransactionException</span><span class="o">.</span><span class="kt">SubmissionFailed</span> <span class="p">{</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Deployment failed: </span><span class="se">\(</span><span class="n">error</span><span class="o">.</span><span class="n">message</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span> <span class="k">catch</span> <span class="k">let</span> <span class="nv">error</span> <span class="k">as</span> <span class="kt">SmartAccountException</span> <span class="p">{</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Smart account error </span><span class="se">\(</span><span class="n">error</span><span class="o">.</span><span class="n">code</span><span class="o">.</span><span class="n">code</span><span class="se">)</span><span class="s">: </span><span class="se">\(</span><span class="n">error</span><span class="o">.</span><span class="n">message</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
@@ -2403,7 +2410,7 @@ stable numeric <code><a href="../Enums/SmartAccountErrorCode.html">SmartAccountE
 </code></pre>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L132-L266">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L133-L267">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2437,7 +2444,7 @@ stable numeric <code><a href="../Enums/SmartAccountErrorCode.html">SmartAccountE
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L135">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L136">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2467,7 +2474,7 @@ stable numeric <code><a href="../Enums/SmartAccountErrorCode.html">SmartAccountE
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L138">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L139">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2497,7 +2504,7 @@ stable numeric <code><a href="../Enums/SmartAccountErrorCode.html">SmartAccountE
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L141">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L142">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2528,7 +2535,7 @@ message when one is present.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L157-L163">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L158-L164">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2602,7 +2609,7 @@ error. Defaults to <code>.invalidInput</code>.</p>
                         <p>A <code>SmartAccountException</code> representing the original error.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L177-L251">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/smartaccount/core/SmartAccountErrors.swift#L178-L252">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

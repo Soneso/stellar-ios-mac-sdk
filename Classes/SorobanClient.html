@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2418,7 +2424,7 @@ For more control over transaction construction, use AssembledTransaction directl
 <span class="c1">// Invoke a read-only method</span>
 <span class="k">let</span> <span class="nv">balance</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="nf">invokeMethod</span><span class="p">(</span>
     <span class="nv">name</span><span class="p">:</span> <span class="s">"balance"</span><span class="p">,</span>
-    <span class="nv">args</span><span class="p">:</span> <span class="p">[</span><span class="k">try</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="n">userAddress</span><span class="p">)]</span>
+    <span class="nv">args</span><span class="p">:</span> <span class="p">[</span><span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="n">userAddress</span><span class="p">)]</span>
 <span class="p">)</span>
 
 <span class="c1">// Invoke a write method</span>
@@ -2438,7 +2444,7 @@ For more control over transaction construction, use AssembledTransaction directl
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L57-L505">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L57-L508">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2705,20 +2711,22 @@ when the contract is loaded by its id instead; SorobanClientError if deployment 
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="c1">// First install the contract</span>
 <span class="k">let</span> <span class="nv">installRequest</span> <span class="o">=</span> <span class="kt">InstallRequest</span><span class="p">(</span>
+    <span class="nv">rpcUrl</span><span class="p">:</span> <span class="s">"https://soroban-testnet.stellar.org"</span><span class="p">,</span>
+    <span class="nv">network</span><span class="p">:</span> <span class="kt">Network</span><span class="o">.</span><span class="n">testnet</span><span class="p">,</span>
     <span class="nv">sourceAccountKeyPair</span><span class="p">:</span> <span class="n">keyPair</span><span class="p">,</span>
     <span class="nv">wasmBytes</span><span class="p">:</span> <span class="n">contractWasmBytes</span><span class="p">,</span>
-    <span class="nv">network</span><span class="p">:</span> <span class="kt">Network</span><span class="o">.</span><span class="n">testnet</span><span class="p">,</span>
-    <span class="nv">rpcUrl</span><span class="p">:</span> <span class="s">"https://soroban-testnet.stellar.org"</span>
+    <span class="nv">enableServerLogging</span><span class="p">:</span> <span class="kc">false</span>
 <span class="p">)</span>
 <span class="k">let</span> <span class="nv">wasmHash</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="kt">SorobanClient</span><span class="o">.</span><span class="nf">install</span><span class="p">(</span><span class="nv">installRequest</span><span class="p">:</span> <span class="n">installRequest</span><span class="p">)</span>
 
 <span class="c1">// Then deploy it</span>
 <span class="k">let</span> <span class="nv">deployRequest</span> <span class="o">=</span> <span class="kt">DeployRequest</span><span class="p">(</span>
+    <span class="nv">rpcUrl</span><span class="p">:</span> <span class="s">"https://soroban-testnet.stellar.org"</span><span class="p">,</span>
+    <span class="nv">network</span><span class="p">:</span> <span class="kt">Network</span><span class="o">.</span><span class="n">testnet</span><span class="p">,</span>
     <span class="nv">sourceAccountKeyPair</span><span class="p">:</span> <span class="n">keyPair</span><span class="p">,</span>
     <span class="nv">wasmHash</span><span class="p">:</span> <span class="n">wasmHash</span><span class="p">,</span>
-    <span class="nv">network</span><span class="p">:</span> <span class="kt">Network</span><span class="o">.</span><span class="n">testnet</span><span class="p">,</span>
-    <span class="nv">rpcUrl</span><span class="p">:</span> <span class="s">"https://soroban-testnet.stellar.org"</span><span class="p">,</span>
-    <span class="nv">constructorArgs</span><span class="p">:</span> <span class="p">[</span><span class="n">arg1</span><span class="p">,</span> <span class="n">arg2</span><span class="p">]</span>  <span class="c1">// Constructor arguments if needed</span>
+    <span class="nv">constructorArgs</span><span class="p">:</span> <span class="p">[</span><span class="n">arg1</span><span class="p">,</span> <span class="n">arg2</span><span class="p">],</span>  <span class="c1">// Constructor arguments if needed</span>
+    <span class="nv">enableServerLogging</span><span class="p">:</span> <span class="kc">false</span>
 <span class="p">)</span>
 <span class="k">let</span> <span class="nv">client</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="kt">SorobanClient</span><span class="o">.</span><span class="nf">deploy</span><span class="p">(</span><span class="nv">deployRequest</span><span class="p">:</span> <span class="n">deployRequest</span><span class="p">)</span>
 <span class="nf">print</span><span class="p">(</span><span class="s">"Contract deployed at: </span><span class="se">\(</span><span class="n">client</span><span class="o">.</span><span class="n">contractId</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
@@ -2764,7 +2772,7 @@ when the contract is loaded by its id instead; SorobanClientError if deployment 
                         <p>SorobanClient instance connected to the newly deployed contract</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L204-L254">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L206-L256">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2853,7 +2861,7 @@ resolve or deployment fails
                         <p>The client for the newly deployed contract</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L289-L360">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L291-L362">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2901,10 +2909,11 @@ and can return the existing hash without submitting a transaction (unless force 
 
 <span class="c1">// Install the contract</span>
 <span class="k">let</span> <span class="nv">installRequest</span> <span class="o">=</span> <span class="kt">InstallRequest</span><span class="p">(</span>
+    <span class="nv">rpcUrl</span><span class="p">:</span> <span class="s">"https://soroban-testnet.stellar.org"</span><span class="p">,</span>
+    <span class="nv">network</span><span class="p">:</span> <span class="kt">Network</span><span class="o">.</span><span class="n">testnet</span><span class="p">,</span>
     <span class="nv">sourceAccountKeyPair</span><span class="p">:</span> <span class="n">keyPair</span><span class="p">,</span>
     <span class="nv">wasmBytes</span><span class="p">:</span> <span class="n">wasmBytes</span><span class="p">,</span>
-    <span class="nv">network</span><span class="p">:</span> <span class="kt">Network</span><span class="o">.</span><span class="n">testnet</span><span class="p">,</span>
-    <span class="nv">rpcUrl</span><span class="p">:</span> <span class="s">"https://soroban-testnet.stellar.org"</span>
+    <span class="nv">enableServerLogging</span><span class="p">:</span> <span class="kc">false</span>
 <span class="p">)</span>
 <span class="k">let</span> <span class="nv">wasmHash</span> <span class="o">=</span> <span class="k">try</span> <span class="k">await</span> <span class="kt">SorobanClient</span><span class="o">.</span><span class="nf">install</span><span class="p">(</span><span class="nv">installRequest</span><span class="p">:</span> <span class="n">installRequest</span><span class="p">)</span>
 <span class="nf">print</span><span class="p">(</span><span class="s">"Contract code installed with hash: </span><span class="se">\(</span><span class="n">wasmHash</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
@@ -2964,7 +2973,7 @@ and can return the existing hash without submitting a transaction (unless force 
                         <p>Hex-encoded hash of the installed WASM code</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L402-L431">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L405-L434">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2994,7 +3003,7 @@ and can return the existing hash without submitting a transaction (unless force 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L434-L436">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L437-L439">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3085,7 +3094,7 @@ The contract id must be a C&hellip; strkey or the 64 hexadecimal characters of t
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L449-L467">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L452-L470">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3163,7 +3172,7 @@ The contract id must be a C&hellip; strkey or the 64 hexadecimal characters of t
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L478-L491">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L481-L494">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3197,7 +3206,7 @@ The contract id must be a C&hellip; strkey or the 64 hexadecimal characters of t
                         <p>Array of SCSpecEntryXDR objects</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L495-L497">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L498-L500">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3231,7 +3240,7 @@ The contract id must be a C&hellip; strkey or the 64 hexadecimal characters of t
                         <p>ContractSpec instance that can be used for type conversions</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L501-L503">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/SorobanClient.swift#L504-L506">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

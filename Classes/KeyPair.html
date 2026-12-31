@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2393,7 +2399,7 @@ on the Stellar network. A keypair can be created with or without a private key:<
 </ul>
 
 <p>The public key is encoded as a Stellar account ID starting with &lsquo;G&rsquo;.
-The private key (seed) is encoded as a secret seed starting with &lsquo;S&rsquo;.</p>
+The seed is encoded as a secret seed starting with &lsquo;S&rsquo;.</p>
 
 <p>Security considerations:</p>
 
@@ -2431,7 +2437,7 @@ The private key (seed) is encoded as a secret seed starting with &lsquo;S&rsquo;
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L51-L350">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L51-L385">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2577,7 +2583,7 @@ The private key (seed) is encoded as a secret seed starting with &lsquo;S&rsquo;
                       <div class="abstract">
                         <p>Human readable Stellar secret seed (S-address).</p>
 
-<p>This is the base32-encoded private key with version byte and checksum.
+<p>This is the base32-encoded seed with version byte and checksum.
 Returns nil if this keypair was created without a seed.</p>
 
 <p>Warning: Keep secret seeds secure. Never expose them in logs or transmit them insecurely.</p>
@@ -2662,6 +2668,9 @@ creating new Stellar accounts. The keypair includes both public and private keys
                       <div class="abstract">
                         <p>Creates a new KeyPair from the given public and private keys.</p>
 
+<p>A private key that does not belong to the public key is not kept: <code><a href="../Classes/KeyPair.html#/s:10stellarsdk7KeyPairC07privateB0AA07PrivateB0CSgvp">privateKey</a></code> is nil and the
+keypair cannot sign. <code>init(publicKey:privateKey:)</code> with byte arrays throws in this case.</p>
+
                       </div>
                       <div class="declaration">
                         <h4>Declaration</h4>
@@ -2703,7 +2712,7 @@ creating new Stellar accounts. The keypair includes both public and private keys
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L109-L112">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L112-L119">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2761,7 +2770,7 @@ addresses (M-addresses) are not accepted.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L122-L125">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L136-L139">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2820,7 +2829,7 @@ secret seed (S-address). This keypair can sign transactions.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L136-L139">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L150-L153">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2869,7 +2878,7 @@ secret seed (S-address). This keypair can sign transactions.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L145-L148">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L159-L162">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2918,7 +2927,7 @@ secret seed (S-address). This keypair can sign transactions.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L154-L173">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L168-L186">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2939,11 +2948,15 @@ secret seed (S-address). This keypair can sign transactions.</p>
                         <p>Creates a new Stellar keypair from a public key byte array and a private key byte array.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
-    <p>Throws Ed25519Error.invalidPublicKeyLength if the lenght of the given byte array != 32</p>
+    <p>Throws Ed25519Error.invalidPublicKeyLength if the length of the given byte array != 32</p>
 
 </div><div class="aside aside-throws">
     <p class="aside-title">Throws</p>
-    <p>Throws Ed25519Error.invalidPrivateKeyLength if the lenght of the given byte array != 64</p>
+    <p>Throws Ed25519Error.invalidPrivateKeyLength if the length of the given byte array != 64</p>
+
+</div><div class="aside aside-throws">
+    <p class="aside-title">Throws</p>
+    <p>Throws Ed25519Error.invalidPrivateKey if the private key does not belong to the public key</p>
 
 </div>
 
@@ -2968,7 +2981,7 @@ secret seed (S-address). This keypair can sign transactions.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>the public key byte array. Must have a lenght of 32.</p>
+                                  <p>the public key byte array. Must have a length of 32.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2980,7 +2993,8 @@ secret seed (S-address). This keypair can sign transactions.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>the private key byte array. Must have a lenght of 64.</p>
+                                  <p>the private key byte array. Must have a length of 64: the secret scalar (32 bytes)
+and the prefix that the signature&rsquo;s nonce is derived from (32 bytes).</p>
                                 </div>
                               </td>
                             </tr>
@@ -2988,7 +3002,7 @@ secret seed (S-address). This keypair can sign transactions.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L183-L187">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L198-L205">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3046,7 +3060,7 @@ does not have a private key, returns an empty signature (all zeros).</p>
                         <p>The 64-byte Ed25519 signature, or 64 zero bytes if no private key</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L198-L219">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L233-L254">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3095,7 +3109,7 @@ does not have a private key, returns an empty signature (all zeros).</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L227-L235">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L262-L270">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3145,7 +3159,7 @@ Per the <a href="https://github.com/stellar/stellar-protocol/blob/master/core/ca
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L244-L259">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L279-L294">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3202,7 +3216,7 @@ revealing the full public key or payload.</p>
                         <p>A DecoratedSignatureXDR with XOR-ed hint and Ed25519 signature</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L269-L271">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L304-L306">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3272,7 +3286,7 @@ revealing the full public key or payload.</p>
                         <p>True if they match, false otherwise.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L282-L284">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L317-L319">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3347,7 +3361,7 @@ and the digest is signed with this keypair&rsquo;s Ed25519 private key.</p>
                         <p>A 64-byte Ed25519 signature.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L308-L314">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L343-L349">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3406,7 +3420,7 @@ and the digest is signed with this keypair&rsquo;s Ed25519 private key.</p>
                         <p>A 64-byte Ed25519 signature.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L322-L324">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L357-L359">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3477,7 +3491,7 @@ and the digest is signed with this keypair&rsquo;s Ed25519 private key.</p>
                         <p><code>true</code> if the signature is valid, <code>false</code> otherwise.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L334-L337">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L369-L372">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3548,7 +3562,7 @@ and the digest is signed with this keypair&rsquo;s Ed25519 private key.</p>
                         <p><code>true</code> if the signature is valid, <code>false</code> otherwise.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L347-L349">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/KeyPair.swift#L382-L384">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

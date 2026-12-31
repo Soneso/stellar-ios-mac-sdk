@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2415,7 +2421,7 @@ or run your own RPC server. For production, always use a reliable RPC provider.<
 <span class="k">let</span> <span class="nv">simResponse</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">simulateTransaction</span><span class="p">(</span><span class="nv">simulateTxRequest</span><span class="p">:</span> <span class="n">simulateRequest</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">simResponse</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">simulation</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Resource cost: </span><span class="se">\(</span><span class="n">simulation</span><span class="o">.</span><span class="n">cost</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Minimum resource fee: </span><span class="se">\(</span><span class="n">simulation</span><span class="o">.</span><span class="n">minResourceFee</span> <span class="p">??</span> <span class="mi">0</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Simulation failed: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
@@ -2430,7 +2436,7 @@ or run your own RPC server. For production, always use a reliable RPC provider.<
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L243-L1313">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L243-L1321">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2876,6 +2882,10 @@ The getLedgers method return a detailed list of ledgers starting from
 the user specified starting point that you can paginate as long as the pages
 fall within the history retention of their corresponding RPC provider.</p>
 
+<p>The first page needs <code>startLedger</code>. Each further page needs the cursor of the previous
+response in <code>paginationOptions</code>, for example
+<code>getLedgers(paginationOptions: PaginationOptions(cursor: cursor, limit: 5))</code>.</p>
+
 <p>See: <a href="https://developers.stellar.org">Stellar developer docs</a></p>
 
                       </div>
@@ -2883,7 +2893,7 @@ fall within the history retention of their corresponding RPC provider.</p>
                         <h4>Declaration</h4>
                         <div class="language">
                           <p class="aside-title">Swift</p>
-                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">func</span> <span class="nf">getLedgers</span><span class="p">(</span><span class="nv">startLedger</span><span class="p">:</span> <span class="kt">UInt32</span><span class="p">,</span> <span class="nv">paginationOptions</span><span class="p">:</span> <span class="kt"><a href="../Classes/PaginationOptions.html">PaginationOptions</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span> <span class="nv">format</span><span class="p">:</span> <span class="kt">String</span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">)</span> <span class="k">async</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Enums/GetLedgersResponseEnum.html">GetLedgersResponseEnum</a></span></code></pre>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">func</span> <span class="nf">getLedgers</span><span class="p">(</span><span class="nv">startLedger</span><span class="p">:</span> <span class="kt">UInt32</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="nv">paginationOptions</span><span class="p">:</span> <span class="kt"><a href="../Classes/PaginationOptions.html">PaginationOptions</a></span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">,</span> <span class="nv">format</span><span class="p">:</span> <span class="kt">String</span><span class="p">?</span> <span class="o">=</span> <span class="kc">nil</span><span class="p">)</span> <span class="k">async</span> <span class="o">-&gt;</span> <span class="kt"><a href="../Enums/GetLedgersResponseEnum.html">GetLedgersResponseEnum</a></span></code></pre>
 
                         </div>
                       </div>
@@ -2899,7 +2909,7 @@ fall within the history retention of their corresponding RPC provider.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>Starting ledger sequence number</p>
+                                  <p>Sequence number of the first ledger. Not sent when <code>paginationOptions</code> has a cursor, because the RPC server refuses a request with both.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2935,7 +2945,7 @@ fall within the history retention of their corresponding RPC provider.</p>
                         <p>List of ledger details within the requested range</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L525-L549">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L529-L553">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2991,7 +3001,7 @@ fall within the history retention of their corresponding RPC provider.</p>
                         <p>Contract code entry containing the WASM bytecode</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L555-L585">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L559-L589">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3054,7 +3064,7 @@ string fails before the request with a message naming the kind of address given<
                         <p>Contract code entry containing the WASM bytecode</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L598-L643">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L602-L647">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3122,7 +3132,7 @@ hash. RPC transport errors are propagated unchanged.</p>
                         <p>The 32-byte wasm hash on success</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L661-L689">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L665-L693">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3180,7 +3190,7 @@ string fails before the request with a message naming the kind of address given<
                         <p>Parsed contract information including spec entries</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L697-L712">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L701-L716">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3237,7 +3247,7 @@ the information (Environment Meta, Contract Spec, Contract Meta).</p>
                         <p>Parsed contract information including spec entries</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L719-L734">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L723-L738">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3294,7 +3304,7 @@ number for the account, so you can build a successful transaction. Fails if the 
                         <p>Account object with current sequence number</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L741-L768">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L745-L772">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3376,7 +3386,7 @@ muxed contract (W&hellip;) address at any depth fails before the request</p>
                         <p>Current value of the contract data entry</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L778-L807">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L782-L811">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3416,10 +3426,10 @@ and to obtain the correct resource limits and footprint.</p>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">simulateTransaction</span><span class="p">(</span><span class="nv">simulateTxRequest</span><span class="p">:</span> <span class="n">request</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">simulation</span><span class="p">):</span>
-    <span class="k">if</span> <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="n">simulation</span><span class="o">.</span><span class="n">results</span><span class="p">?</span><span class="o">.</span><span class="n">first</span> <span class="p">{</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Contract returned: </span><span class="se">\(</span><span class="n">result</span><span class="o">.</span><span class="n">returnValue</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="k">let</span> <span class="nv">value</span> <span class="o">=</span> <span class="n">simulation</span><span class="o">.</span><span class="n">results</span><span class="p">?</span><span class="o">.</span><span class="n">first</span><span class="p">?</span><span class="o">.</span><span class="n">value</span> <span class="p">{</span>
+        <span class="nf">print</span><span class="p">(</span><span class="s">"Contract returned: </span><span class="se">\(</span><span class="n">value</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="p">}</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Cost: </span><span class="se">\(</span><span class="n">simulation</span><span class="o">.</span><span class="n">cost</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Minimum resource fee: </span><span class="se">\(</span><span class="n">simulation</span><span class="o">.</span><span class="n">minResourceFee</span> <span class="p">??</span> <span class="mi">0</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Simulation error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
@@ -3464,7 +3474,7 @@ and to obtain the correct resource limits and footprint.</p>
                         <p>SimulateTransactionResponseEnum with simulation results or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L840-L864">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L844-L868">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3504,7 +3514,7 @@ to poll for completion status.</p>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">sendTransaction</span><span class="p">(</span><span class="nv">transaction</span><span class="p">:</span> <span class="n">signedTransaction</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">result</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction hash: </span><span class="se">\(</span><span class="n">result</span><span class="o">.</span><span class="n">hash</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction hash: </span><span class="se">\(</span><span class="n">result</span><span class="o">.</span><span class="n">transactionId</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Status: </span><span class="se">\(</span><span class="n">result</span><span class="o">.</span><span class="n">status</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="c1">// Poll for completion</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
@@ -3552,7 +3562,7 @@ to poll for completion status.</p>
                         <p>SendTransactionResponseEnum with submission result or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L897-L921">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L901-L925">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3590,26 +3600,24 @@ if the transaction has been included in a ledger and whether it succeeded or fai
 <p>Poll this endpoint until status is SUCCESS or FAILED. Typical polling interval is 1-2 seconds.</p>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="kd">func</span> <span class="nf">pollTransaction</span><span class="p">(</span><span class="nv">hash</span><span class="p">:</span> <span class="kt">String</span><span class="p">)</span> <span class="k">async</span> <span class="p">{</span>
-    <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getTransaction</span><span class="p">(</span><span class="nv">transactionHash</span><span class="p">:</span> <span class="n">hash</span><span class="p">)</span>
-    <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
-    <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">txInfo</span><span class="p">):</span>
-        <span class="k">switch</span> <span class="n">txInfo</span><span class="o">.</span><span class="n">status</span> <span class="p">{</span>
-        <span class="k">case</span> <span class="kt">GetTransactionResponse</span><span class="o">.</span><span class="kt">STATUS_SUCCESS</span><span class="p">:</span>
-            <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction succeeded!"</span><span class="p">)</span>
-            <span class="k">if</span> <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="n">txInfo</span><span class="o">.</span><span class="n">resultValue</span> <span class="p">{</span>
-                <span class="nf">print</span><span class="p">(</span><span class="s">"Return value: </span><span class="se">\(</span><span class="n">result</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-            <span class="p">}</span>
-        <span class="k">case</span> <span class="kt">GetTransactionResponse</span><span class="o">.</span><span class="kt">STATUS_FAILED</span><span class="p">:</span>
-            <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction failed: </span><span class="se">\(</span><span class="n">txInfo</span><span class="o">.</span><span class="n">resultXdr</span> <span class="p">??</span> <span class="s">""</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-        <span class="k">default</span><span class="p">:</span>
-            <span class="c1">// Still pending, poll again</span>
-            <span class="k">try</span><span class="p">?</span> <span class="k">await</span> <span class="kt">Task</span><span class="o">.</span><span class="nf">sleep</span><span class="p">(</span><span class="nv">nanoseconds</span><span class="p">:</span> <span class="mi">1_000_000_000</span><span class="p">)</span>
-            <span class="k">await</span> <span class="nf">pollTransaction</span><span class="p">(</span><span class="nv">hash</span><span class="p">:</span> <span class="n">hash</span><span class="p">)</span>
+<pre class="highlight swift"><code><span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getTransaction</span><span class="p">(</span><span class="nv">transactionHash</span><span class="p">:</span> <span class="n">txHash</span><span class="p">)</span>
+<span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
+<span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">txInfo</span><span class="p">):</span>
+    <span class="k">switch</span> <span class="n">txInfo</span><span class="o">.</span><span class="n">status</span> <span class="p">{</span>
+    <span class="k">case</span> <span class="kt">GetTransactionResponse</span><span class="o">.</span><span class="kt">STATUS_SUCCESS</span><span class="p">:</span>
+        <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction succeeded!"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="n">txInfo</span><span class="o">.</span><span class="n">resultValue</span> <span class="p">{</span>
+            <span class="nf">print</span><span class="p">(</span><span class="s">"Return value: </span><span class="se">\(</span><span class="n">result</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
         <span class="p">}</span>
-    <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="k">case</span> <span class="kt">GetTransactionResponse</span><span class="o">.</span><span class="kt">STATUS_FAILED</span><span class="p">:</span>
+        <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction failed: </span><span class="se">\(</span><span class="n">txInfo</span><span class="o">.</span><span class="n">resultXdr</span> <span class="p">??</span> <span class="s">""</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="k">default</span><span class="p">:</span>
+        <span class="c1">// The server does not have the transaction yet or no longer,</span>
+        <span class="c1">// pollTransaction(hash:) waits for it</span>
+        <span class="nf">print</span><span class="p">(</span><span class="s">"Transaction not found"</span><span class="p">)</span>
     <span class="p">}</span>
+<span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 </code></pre>
 
@@ -3652,7 +3660,7 @@ if the transaction has been included in a ledger and whether it succeeded or fai
                         <p>GetTransactionResponseEnum with transaction status or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L966-L990">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L968-L992">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3695,7 +3703,7 @@ than a thrown error.</p>
 <pre class="highlight swift"><code><span class="c1">// Poll with defaults (30 attempts, 1 second each).</span>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">pollTransaction</span><span class="p">(</span><span class="nv">hash</span><span class="p">:</span> <span class="n">txHash</span><span class="p">)</span>
 
-<span class="c1">// Custom polling strategy with exponential-style backoff.</span>
+<span class="c1">// Custom polling strategy with a linearly growing delay.</span>
 <span class="k">let</span> <span class="nv">custom</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">pollTransaction</span><span class="p">(</span>
     <span class="nv">hash</span><span class="p">:</span> <span class="n">txHash</span><span class="p">,</span>
     <span class="nv">maxAttempts</span><span class="p">:</span> <span class="mi">60</span><span class="p">,</span>
@@ -3766,7 +3774,7 @@ seconds. Defaults to a constant <code>1.0</code> second per attempt.</p>
 response or an <code>.failure</code> describing why polling could not complete.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L1030-L1076">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L1032-L1078">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3838,7 +3846,7 @@ fall within the history retention of their corresponding RPC provider.</p>
                         <p>List of transactions within the requested range</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L1087-L1111">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L1089-L1113">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3885,8 +3893,11 @@ queried by off-chain applications. Use this method to:</p>
     <span class="nv">type</span><span class="p">:</span> <span class="s">"contract"</span><span class="p">,</span>
     <span class="nv">contractIds</span><span class="p">:</span> <span class="p">[</span><span class="s">"CCONTRACT123..."</span><span class="p">]</span>
 <span class="p">)</span>
+
+<span class="c1">// Query events of the last 1,000 ledgers with filter</span>
+<span class="k">guard</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">latest</span><span class="p">)</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getLatestLedger</span><span class="p">()</span> <span class="k">else</span> <span class="p">{</span> <span class="k">return</span> <span class="p">}</span>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">server</span><span class="o">.</span><span class="nf">getEvents</span><span class="p">(</span>
-    <span class="nv">startLedger</span><span class="p">:</span> <span class="mi">1000000</span><span class="p">,</span>
+    <span class="nv">startLedger</span><span class="p">:</span> <span class="kt">Int</span><span class="p">(</span><span class="n">latest</span><span class="o">.</span><span class="n">sequence</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1000</span><span class="p">,</span>
     <span class="nv">eventFilters</span><span class="p">:</span> <span class="p">[</span><span class="n">filter</span><span class="p">],</span>
     <span class="nv">paginationOptions</span><span class="p">:</span> <span class="kt">PaginationOptions</span><span class="p">(</span><span class="nv">limit</span><span class="p">:</span> <span class="mi">100</span><span class="p">)</span>
 <span class="p">)</span>
@@ -3977,7 +3988,7 @@ queried by off-chain applications. Use this method to:</p>
                         <p>GetEventsResponseEnum with events or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L1159-L1183">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SorobanServer.swift#L1164-L1188">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

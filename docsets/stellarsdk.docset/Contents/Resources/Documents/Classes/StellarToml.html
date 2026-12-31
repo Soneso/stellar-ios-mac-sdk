@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2432,7 +2438,7 @@ to discover anchor services, validator information, and asset metadata from a do
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L133-L243">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L136-L246">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2466,7 +2472,7 @@ to discover anchor services, validator information, and asset metadata from a do
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L136">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L139">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2496,7 +2502,7 @@ to discover anchor services, validator information, and asset metadata from a do
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L138">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L141">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2526,7 +2532,7 @@ to discover anchor services, validator information, and asset metadata from a do
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L140">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L143">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2556,7 +2562,7 @@ to discover anchor services, validator information, and asset metadata from a do
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L142">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L145">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2586,7 +2592,7 @@ to discover anchor services, validator information, and asset metadata from a do
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L144">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L147">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2640,7 +2646,7 @@ to discover anchor services, validator information, and asset metadata from a do
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L150-L195">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L153-L198">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2664,9 +2670,9 @@ to discover anchor services, validator information, and asset metadata from a do
                         <p>Loads and parses stellar.toml file from a domain per SEP-0001.</p>
 
 <p>Fetches the stellar.toml file from <code>https://{domain}/.well-known/stellar.toml</code>
-(or <code>http://</code> if secure is false) and parses its contents. The load returns <code>.invalidToml</code>
-after 30 seconds, for an HTTP status outside 200 to 299, for a file larger than 100 KB (the
-SEP-1 limit) and for a file that is not UTF-8.</p>
+(or <code>http://</code> if secure is false) and parses its contents. The load ignores the local
+cache and returns <code>.invalidToml</code> after 30 seconds, for an HTTP status outside 200 to 299, for a
+file larger than 100 KB (the SEP-1 limit) and for a file that is not UTF-8.</p>
 
                       </div>
                       <div class="declaration">
@@ -2713,7 +2719,7 @@ SEP-1 limit) and for a file that is not UTF-8.</p>
                         <p>TomlForDomainEnum with the parsed StellarToml or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L207-L219">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L210-L222">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2773,7 +2779,7 @@ The load follows the rules of <code><a href="../Classes/StellarToml.html#/s:10st
                         <p>TomlCurrencyFromUrlEnum with the parsed CurrencyDocumentation or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L229-L242">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/toml/StellarToml.swift#L232-L245">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

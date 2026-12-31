@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2388,7 +2394,7 @@
 related to Ed25519 keypairs used in Stellar.</p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L13-L82">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L13-L84">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2624,7 +2630,8 @@ to create a PublicKey from a byte array of any other length.</p>
                       <div class="abstract">
                         <p>The provided private key is invalid.</p>
 
-<p>This indicates that the private key material is malformed or unusable.</p>
+<p>Thrown when attempting to create a KeyPair from a public key byte array and a private key
+byte array that does not belong to it.</p>
 
                       </div>
                       <div class="declaration">
@@ -2636,7 +2643,7 @@ to create a PublicKey from a byte array of any other length.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L62">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L63">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2656,7 +2663,8 @@ to create a PublicKey from a byte array of any other length.</p>
                       <div class="abstract">
                         <p>The private key byte array has an incorrect length.</p>
 
-<p>Private keys must be exactly 64 bytes (32 bytes secret scalar + 32 bytes public key).
+<p>Private keys must be exactly 64 bytes (32 bytes secret scalar + 32 bytes prefix that the
+signature&rsquo;s nonce is derived from).
 This error is thrown when attempting to create a PrivateKey from a byte array
 of any other length.</p>
 
@@ -2670,7 +2678,7 @@ of any other length.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L69">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L71">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2703,7 +2711,7 @@ attempting to verify a signature that doesn&rsquo;t match the expected length.</
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L75">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L77">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2736,7 +2744,7 @@ Create the keypair from a secret seed or generate a new keypair to sign.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L81">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/Ed25519Error.swift#L83">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

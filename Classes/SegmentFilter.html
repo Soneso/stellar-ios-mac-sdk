@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2382,10 +2388,11 @@
 
                 </div>
               </div>
-            <p>Filter for matching individual segments within contract event topics.</p>
+            <p>Filter for matching individual segments within contract event topics. No API takes
+this type: to match a position of an event topic, pass a wildcard or the
+base64-encoded XDR of the value to [TopicFilter].</p>
 
-<p>SegmentFilter is used as part of TopicFilter to match specific positions
-in event topic arrays. Each segment can be matched either by:</p>
+<p>Each segment can be matched either by:</p>
 
 <ul>
 <li>Wildcard string (e.g., &ldquo;*&rdquo; to match any value)</li>
@@ -2404,31 +2411,24 @@ you to specify matching criteria for a single position in that array.</p>
 </ul>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="c1">// Match any value at this position</span>
-<span class="k">let</span> <span class="nv">anySegment</span> <span class="o">=</span> <span class="kt">SegmentFilter</span><span class="p">(</span><span class="nv">wildcard</span><span class="p">:</span> <span class="s">"*"</span><span class="p">)</span>
-
-<span class="c1">// Match specific account address</span>
-<span class="k">let</span> <span class="nv">address</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">SCAddressXDR</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GADDR..."</span><span class="p">)</span>
-<span class="k">let</span> <span class="nv">addressVal</span> <span class="o">=</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
-<span class="k">let</span> <span class="nv">specificSegment</span> <span class="o">=</span> <span class="kt">SegmentFilter</span><span class="p">(</span><span class="nv">scval</span><span class="p">:</span> <span class="p">[</span><span class="n">addressVal</span><span class="p">])</span>
-
-<span class="c1">// Use in topic filter</span>
+<pre class="highlight swift"><code><span class="c1">// Match any event name with a specific account address</span>
+<span class="k">let</span> <span class="nv">address</span> <span class="o">=</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="k">try</span> <span class="kt">SCAddressXDR</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GADDR..."</span><span class="p">))</span>
 <span class="k">let</span> <span class="nv">topicFilter</span> <span class="o">=</span> <span class="kt">TopicFilter</span><span class="p">(</span><span class="nv">segmentMatchers</span><span class="p">:</span> <span class="p">[</span>
-    <span class="kt">SegmentFilter</span><span class="p">(</span><span class="nv">wildcard</span><span class="p">:</span> <span class="s">"*"</span><span class="p">),</span>           <span class="c1">// Any event name</span>
-    <span class="kt">SegmentFilter</span><span class="p">(</span><span class="nv">scval</span><span class="p">:</span> <span class="p">[</span><span class="n">addressVal</span><span class="p">])</span>      <span class="c1">// Specific address</span>
+    <span class="s">"*"</span><span class="p">,</span>                    <span class="c1">// Topic 0: any event name</span>
+    <span class="n">address</span><span class="o">.</span><span class="n">xdrEncoded</span><span class="o">!</span>     <span class="c1">// Topic 1: specific address</span>
 <span class="p">])</span>
 </code></pre>
 
 <p>See also:</p>
 
 <ul>
-<li>[TopicFilter] for combining segment filters</li>
+<li>[TopicFilter] for matching the topics of an event</li>
 <li>[EventFilter] for filtering contract events</li>
 <li>[SCValXDR] for Soroban value types</li>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L47-L99">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L41-L93">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2465,7 +2465,7 @@ when you want to ignore certain positions in the topic array.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L53">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L47">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2498,7 +2498,7 @@ in this array. Values are compared after XDR encoding.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L59">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L53">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2562,7 +2562,7 @@ the RPC server behavior is implementation-dependent.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L69-L72">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L63-L66">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2599,7 +2599,7 @@ SCVal values are XDR-encoded as base64 strings.</p>
                         <p>Dictionary containing wildcard and/or scval parameters</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L80-L98">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/SegmentFilter.swift#L74-L92">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

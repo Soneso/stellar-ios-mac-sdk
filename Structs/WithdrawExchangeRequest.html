@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2400,7 +2406,7 @@ conversions (where the exchange rate is guaranteed if payment is made before quo
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L16-L138">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L16-L146">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2520,7 +2526,9 @@ is necessary to collect. Should be equal to quote.sell_amount if a quote_id was 
                       <div class="abstract">
                         <p>Type of withdrawal.
 Can be: crypto, bank_account, cash, mobile, bill_payment or other custom values.
-This field may be necessary for the anchor to determine what KYC information is necessary to collect.</p>
+This field may be necessary for the anchor to determine what KYC information is necessary to collect.
+SEP-6 deprecates this field in favor of <code>funding_method</code>. Every request still sends it, because
+an older anchor may read only <code>type</code>.</p>
 
                       </div>
                       <div class="declaration">
@@ -2532,7 +2540,39 @@ This field may be necessary for the anchor to determine what KYC information is 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L36">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L38">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk23WithdrawExchangeRequestV13fundingMethodSSSgvp"></a>
+                    <a name="//apple_ref/swift/Property/fundingMethod" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk23WithdrawExchangeRequestV13fundingMethodSSSgvp">fundingMethod</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Method of transferring or settling the asset for the withdrawal, for example bank_account or cash.
+SEP-6 requires it, because the anchor derives from it which KYC information to collect.
+Must be one of the <code>fundingMethods</code> of the asset in the /info response.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">var</span> <span class="nv">fundingMethod</span><span class="p">:</span> <span class="kt">String</span><span class="p">?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L43">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2562,7 +2602,7 @@ This field may be necessary for the anchor to determine what KYC information is 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L39">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L46">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2583,8 +2623,9 @@ This field may be necessary for the anchor to determine what KYC information is 
                         <p>The id returned from a SEP-38 POST /quote response.
 If this parameter is provided and the Stellar transaction used to send the asset to the anchor
 has a created_at timestamp earlier than the quote&rsquo;s expires_at attribute, the anchor should
-respect the conversion rate agreed in that quote. If the values of destination_asset, source_asset
-and amount conflict with the ones used to create the SEP-38 quote, this request should be rejected with a 400.</p>
+respect the conversion rate agreed in that quote. If the values of destination_asset, source_asset,
+amount and funding_method conflict with the ones used to create the SEP-38 quote, this request should be
+rejected with a 400.</p>
 
                       </div>
                       <div class="declaration">
@@ -2596,7 +2637,7 @@ and amount conflict with the ones used to create the SEP-38 quote, this request 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L46">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L54">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2628,7 +2669,7 @@ Deprecated: Anchors should use SEP-12 to collect this information.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L51">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L59">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2661,7 +2702,7 @@ Deprecated: Anchors should use SEP-12 to collect this information.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L57">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L65">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2694,7 +2735,7 @@ Note that the account specified in this request could differ from the account au
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L63">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L71">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2726,7 +2767,7 @@ is supported, the anchor should use the sub value included in the decoded SEP-10
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L68">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L76">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2757,7 +2798,7 @@ Deprecated because memos used to identify users of the same Stellar account shou
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L72">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L80">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2789,7 +2830,7 @@ and sub value of JWT (for custodial) to determine wallet information.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L77">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L85">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2821,7 +2862,7 @@ to determine wallet information.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L82">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L90">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2852,7 +2893,7 @@ Error fields and other human readable messages in the response should be in this
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L86">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L94">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2886,7 +2927,7 @@ to the callback signature specification.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L93">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L101">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2917,7 +2958,7 @@ This field may be necessary for the anchor to determine what KYC information is 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L97">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L105">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2949,7 +2990,7 @@ If specified, refund_memo_type must also be specified.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L102">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L110">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2980,7 +3021,7 @@ If specified, refund_memo must also be specified.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L106">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L114">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3014,7 +3055,7 @@ to the anchor.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L113">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L121">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3044,7 +3085,7 @@ to the anchor.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L116">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L124">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3075,7 +3116,7 @@ For example, required fields from the /info endpoint that are not covered by the
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L120">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L128">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3172,7 +3213,7 @@ For example, required fields from the /info endpoint that are not covered by the
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L130-L136">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L138-L144">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

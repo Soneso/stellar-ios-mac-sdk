@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2386,7 +2392,7 @@
 These errors represent failures when executing the authentication flow to obtain a JWT token.</p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L71-L88">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L71-L91">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2408,7 +2414,8 @@ These errors represent failures when executing the authentication flow to obtain
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Network or server request failed during SEP-45 authentication flow.</p>
+                        <p>A request to the authentication server got no answer, or an HTTP error status that has no case
+of its own, or the request for the latest ledger to the Soroban RPC server failed.</p>
 
                       </div>
                       <div class="declaration">
@@ -2420,7 +2427,7 @@ These errors represent failures when executing the authentication flow to obtain
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L73">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L74">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2438,7 +2445,8 @@ These errors represent failures when executing the authentication flow to obtain
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Failed to request challenge from the authentication server.</p>
+                        <p>The authentication server refused the challenge request with HTTP 400, or sent an error in
+place of a challenge. The message is the server&rsquo;s error text.</p>
 
                       </div>
                       <div class="declaration">
@@ -2450,7 +2458,7 @@ These errors represent failures when executing the authentication flow to obtain
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L75">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L77">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2468,7 +2476,8 @@ These errors represent failures when executing the authentication flow to obtain
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Failed to submit signed challenge to the authentication server.</p>
+                        <p>The authentication server refused the signed challenge with HTTP 400, or sent an error in
+place of a token. The message is the server&rsquo;s error text.</p>
 
                       </div>
                       <div class="declaration">
@@ -2480,7 +2489,7 @@ These errors represent failures when executing the authentication flow to obtain
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L77">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L80">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2510,7 +2519,7 @@ These errors represent failures when executing the authentication flow to obtain
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L79">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L82">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2540,7 +2549,7 @@ These errors represent failures when executing the authentication flow to obtain
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L81">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L84">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2570,7 +2579,7 @@ These errors represent failures when executing the authentication flow to obtain
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L83">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L86">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2600,7 +2609,7 @@ These errors represent failures when executing the authentication flow to obtain
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L85">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L88">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2630,7 +2639,7 @@ These errors represent failures when executing the authentication flow to obtain
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L87">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContractsError.swift#L90">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

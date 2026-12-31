@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2384,8 +2390,14 @@
               </div>
             <p>Represents the possible responses from a Server-Sent Events (SSE) stream connection.</p>
 
+<p>A stream goes on after an error: it reconnects by itself until the app calls <code>closeStream()</code> or
+releases the stream item.
+Show the state of the stream to the user and do not open a second stream because of an error.
+Only a request that the SDK refuses before it connects, such as one with a secret seed in place
+of an account ID, gives its error once and never connects.</p>
+
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L12-L22">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L18-L32">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2407,7 +2419,8 @@
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Stream connection established successfully.</p>
+                        <p>Horizon accepted a connection. Comes again after each reconnect, also without an error in
+between, because Horizon ends every connection after some time.</p>
 
                       </div>
                       <div class="declaration">
@@ -2419,7 +2432,7 @@
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L14">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L21">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2449,7 +2462,7 @@
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L16">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L23">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2467,7 +2480,10 @@
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Error occurred during streaming.</p>
+                        <p>A <code><a href="../Enums/HorizonRequestError.html">HorizonRequestError</a></code>: the case for the HTTP status when Horizon refuses a connection, such
+as <code>.notFound</code> or <code>.rateLimitExceeded</code>; <code>.errorOnStreamReceive</code> when a connection fails or
+Horizon stops the stream with an error; <code>.parsingResponseFailed</code> for a record that cannot be
+decoded.</p>
 
                       </div>
                       <div class="declaration">
@@ -2479,7 +2495,7 @@
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L18">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L28">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2509,7 +2525,7 @@
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L21">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/TransactionsStreamItem.swift#L31">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

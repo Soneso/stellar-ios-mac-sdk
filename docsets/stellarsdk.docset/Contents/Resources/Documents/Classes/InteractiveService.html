@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2412,17 +2418,14 @@ bank account details, or complete email verification.</p>
 <span class="c1">// Step 2: Check what assets are supported</span>
 <span class="k">let</span> <span class="nv">infoResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">info</span><span class="p">()</span>
 <span class="k">guard</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">info</span><span class="p">)</span> <span class="o">=</span> <span class="n">infoResult</span> <span class="k">else</span> <span class="p">{</span> <span class="k">return</span> <span class="p">}</span>
-<span class="nf">print</span><span class="p">(</span><span class="s">"Supported assets: </span><span class="se">\(</span><span class="n">info</span><span class="o">.</span><span class="n">deposit</span><span class="o">.</span><span class="n">keys</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+<span class="nf">print</span><span class="p">(</span><span class="s">"Supported assets: </span><span class="se">\(</span><span class="n">info</span><span class="o">.</span><span class="n">depositAssets</span><span class="p">?</span><span class="o">.</span><span class="n">keys</span><span class="o">.</span><span class="nf">sorted</span><span class="p">()</span> <span class="p">??</span> <span class="p">[]</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 
 <span class="c1">// Step 3: Get JWT token (using SEP-0010)</span>
 <span class="k">let</span> <span class="nv">jwtToken</span> <span class="o">=</span> <span class="s">"..."</span> <span class="c1">// Obtained from WebAuthenticator</span>
 
 <span class="c1">// Step 4: Initiate deposit</span>
-<span class="k">let</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">Sep24DepositRequest</span><span class="p">(</span>
-    <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">userAccountId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<span class="k">var</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">Sep24DepositRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">,</span> <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">)</span>
+<span class="n">depositRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
 <span class="k">let</span> <span class="nv">depositResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">deposit</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">depositRequest</span><span class="p">)</span>
 
 <span class="k">switch</span> <span class="n">depositResult</span> <span class="p">{</span>
@@ -2432,23 +2435,17 @@ bank account details, or complete email verification.</p>
     <span class="c1">// User completes KYC and provides deposit information</span>
 
     <span class="c1">// Step 6: Monitor transaction status</span>
-    <span class="k">let</span> <span class="nv">txRequest</span> <span class="o">=</span> <span class="kt">Sep24TransactionRequest</span><span class="p">(</span>
-        <span class="nv">id</span><span class="p">:</span> <span class="n">response</span><span class="o">.</span><span class="n">id</span><span class="p">,</span>
-        <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-    <span class="p">)</span>
+    <span class="k">var</span> <span class="nv">txRequest</span> <span class="o">=</span> <span class="kt">Sep24TransactionRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+    <span class="n">txRequest</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">id</span>
     <span class="k">let</span> <span class="nv">statusResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">getTransaction</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">txRequest</span><span class="p">)</span>
-    <span class="c1">// Check response.transaction.status</span>
+    <span class="c1">// Check the status in statusResult</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Deposit initiation failed: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 </code></pre>
 <h2 id='example-withdraw-flow' class='heading'>Example: Withdraw Flow</h2>
-<pre class="highlight swift"><code><span class="k">let</span> <span class="nv">withdrawRequest</span> <span class="o">=</span> <span class="kt">Sep24WithdrawRequest</span><span class="p">(</span>
-    <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
-    <span class="nv">dest</span><span class="p">:</span> <span class="s">"bank_account"</span><span class="p">,</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">userAccountId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<pre class="highlight swift"><code><span class="k">var</span> <span class="nv">withdrawRequest</span> <span class="o">=</span> <span class="kt">Sep24WithdrawRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">,</span> <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">)</span>
+<span class="n">withdrawRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
 
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">withdraw</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">withdrawRequest</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">result</span> <span class="p">{</span>
@@ -2464,24 +2461,27 @@ bank account details, or complete email verification.</p>
 </code></pre>
 <h2 id='transaction-status-monitoring' class='heading'>Transaction Status Monitoring</h2>
 <pre class="highlight swift"><code><span class="c1">// Poll for transaction status updates</span>
-<span class="k">let</span> <span class="nv">txRequest</span> <span class="o">=</span> <span class="kt">Sep24TransactionRequest</span><span class="p">(</span>
-    <span class="nv">id</span><span class="p">:</span> <span class="n">transactionId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<span class="k">var</span> <span class="nv">txRequest</span> <span class="o">=</span> <span class="kt">Sep24TransactionRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="n">txRequest</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="n">transactionId</span>
 
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">getTransaction</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">txRequest</span><span class="p">)</span>
 <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">)</span> <span class="o">=</span> <span class="n">result</span> <span class="p">{</span>
     <span class="k">switch</span> <span class="n">response</span><span class="o">.</span><span class="n">transaction</span><span class="o">.</span><span class="n">status</span> <span class="p">{</span>
     <span class="k">case</span> <span class="s">"incomplete"</span><span class="p">:</span>
         <span class="c1">// User needs to complete interactive flow</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"pending_user_transfer_start"</span><span class="p">:</span>
         <span class="c1">// Waiting for user to send funds</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"pending_anchor"</span><span class="p">:</span>
         <span class="c1">// Anchor is processing</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"completed"</span><span class="p">:</span>
         <span class="c1">// Transaction complete</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"error"</span><span class="p">:</span>
         <span class="c1">// Transaction failed</span>
+        <span class="k">break</span>
     <span class="k">default</span><span class="p">:</span>
         <span class="k">break</span>
     <span class="p">}</span>
@@ -2491,7 +2491,7 @@ bank account details, or complete email verification.</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">feeRequest</span> <span class="o">=</span> <span class="kt">Sep24FeeRequest</span><span class="p">(</span>
     <span class="nv">operation</span><span class="p">:</span> <span class="s">"deposit"</span><span class="p">,</span>
     <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
-    <span class="nv">amount</span><span class="p">:</span> <span class="s">"100"</span><span class="p">,</span>
+    <span class="nv">amount</span><span class="p">:</span> <span class="mi">100</span><span class="p">,</span>
     <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
 <span class="p">)</span>
 
@@ -2505,16 +2505,24 @@ bank account details, or complete email verification.</p>
 <span class="k">switch</span> <span class="n">result</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Handle success</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="k">switch</span> <span class="n">error</span> <span class="p">{</span>
     <span class="k">case</span> <span class="o">.</span><span class="nv">authenticationRequired</span><span class="p">:</span>
         <span class="c1">// JWT token missing or expired, re-authenticate with SEP-10</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">anchorError</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// Anchor-specific error (e.g., unsupported asset, amount too large)</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">parsingResponseFailed</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// Response parsing error</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">horizonError</span><span class="p">(</span><span class="k">let</span> <span class="nv">horizonError</span><span class="p">):</span>
         <span class="c1">// Network or HTTP error</span>
+        <span class="k">break</span>
+    <span class="k">default</span><span class="p">:</span>
+        <span class="c1">// Other errors, see InteractiveServiceError</span>
+        <span class="k">break</span>
     <span class="p">}</span>
 <span class="p">}</span>
 </code></pre>
@@ -2546,7 +2554,7 @@ bank account details, or complete email verification.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L221-L502">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L223-L504">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2580,7 +2588,7 @@ bank account details, or complete email verification.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L224">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L226">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2629,7 +2637,7 @@ bank account details, or complete email verification.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L231-L235">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L233-L237">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2689,7 +2697,7 @@ when it fails.</p>
                         <p>InteractiveServiceForDomainEnum with the service instance, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L245-L265">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L247-L267">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2747,7 +2755,7 @@ when it fails.</p>
                         <p>Sep24InfoResponseEnum with anchor capabilities, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L274-L293">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L276-L295">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2807,7 +2815,7 @@ then an anchor will not implement this endpoint.</p>
                         <p>Sep24FeeResponseEnum with fee amount, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L303-L323">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L305-L325">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2865,7 +2873,7 @@ then an anchor will not implement this endpoint.</p>
                         <p>Sep24InteractiveResponseEnum with interactive URL and transaction ID, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L331-L346">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L333-L348">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2923,7 +2931,7 @@ then an anchor will not implement this endpoint.</p>
                         <p>Sep24InteractiveResponseEnum with interactive URL and transaction ID, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L354-L369">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L356-L371">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2981,7 +2989,7 @@ then an anchor will not implement this endpoint.</p>
                         <p>Sep24TransactionsResponseEnum with list of transactions, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L377-L409">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L379-L411">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3039,7 +3047,7 @@ then an anchor will not implement this endpoint.</p>
                         <p>Sep24TransactionResponseEnum with transaction details and status, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L417-L458">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/InteractiveService.swift#L419-L460">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2396,7 +2402,7 @@ the equivalent Stellar asset.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L12-L172">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L12-L183">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2880,7 +2886,8 @@ returned for this transaction should be in this language.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>One or more of the KYC fields for financial accounts as listed in SEP-9.</p>
+                        <p>One or more of the KYC fields for financial accounts as listed in SEP-9, for an account that
+belongs to a natural person.</p>
 
                       </div>
                       <div class="declaration">
@@ -2892,7 +2899,38 @@ returned for this transaction should be in this language.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L72">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L73">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk19Sep24DepositRequestV37kycOrganizationFinancialAccountFieldsSayAA012KYCFinancialhI4EnumOGSgvp"></a>
+                    <a name="//apple_ref/swift/Property/kycOrganizationFinancialAccountFields" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk19Sep24DepositRequestV37kycOrganizationFinancialAccountFieldsSayAA012KYCFinancialhI4EnumOGSgvp">kycOrganizationFinancialAccountFields</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>One or more of the KYC fields for financial accounts as listed in SEP-9, for an account that
+belongs to an organization. They are sent with the prefix <code>organization.</code>.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">var</span> <span class="nv">kycOrganizationFinancialAccountFields</span><span class="p">:</span> <span class="p">[</span><span class="kt"><a href="../Enums/KYCFinancialAccountFieldsEnum.html">KYCFinancialAccountFieldsEnum</a></span><span class="p">]?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L77">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2922,7 +2960,7 @@ returned for this transaction should be in this language.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L75">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L80">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2952,7 +2990,7 @@ returned for this transaction should be in this language.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L78">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L83">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3013,7 +3051,7 @@ returned for this transaction should be in this language.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L85-L88">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L90-L93">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3047,7 +3085,7 @@ returned for this transaction should be in this language.</p>
                         <p>Dictionary mapping parameter names to their Data representations</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L93-L171">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L98-L182">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

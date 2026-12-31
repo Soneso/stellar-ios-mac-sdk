@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2406,13 +2412,13 @@
                       <div class="abstract">
                         <p>Shared ISO 8601 date formatter with full date, time, timezone, and fractional seconds.</p>
 
-<p>Configured to parse and format dates with maximum precision including microseconds.
+<p>Reads and writes fractional seconds with a precision of one millisecond.
 This format is used by some Horizon API endpoints that require high-precision timestamps.</p>
 
 <p>Example:</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">dateString</span> <span class="o">=</span> <span class="s">"2024-01-15T10:30:45.123456Z"</span>
 <span class="k">if</span> <span class="k">let</span> <span class="nv">date</span> <span class="o">=</span> <span class="kt">ISO8601DateFormatter</span><span class="o">.</span><span class="n">full</span><span class="o">.</span><span class="nf">date</span><span class="p">(</span><span class="nv">from</span><span class="p">:</span> <span class="n">dateString</span><span class="p">)</span> <span class="p">{</span>
-    <span class="c1">// Use parsed date with microsecond precision</span>
+    <span class="c1">// Use parsed date with millisecond precision</span>
 <span class="p">}</span>
 </code></pre>
 

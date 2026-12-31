@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2415,7 +2421,7 @@ filter accounts by various criteria, and create test accounts on testnet and fut
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L64-L506">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L64-L496">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2674,10 +2680,13 @@ This is useful for testing and development. Only works on testnet, not on the pu
                       </div>
                       <div>
                         <h4>Return Value</h4>
-                        <p>CreateTestAccountResponseEnum with success or error</p>
+                        <p><code>.success</code> with Friendbot&rsquo;s JSON answer when it funded the account, otherwise <code>.failure</code>.
+       The error&rsquo;s message is the text of Friendbot&rsquo;s refusal, and <code>horizonErrorResponse</code> has
+       its title and detail when that text is a problem document. Friendbot also refuses an
+       account that already holds the starting balance, with <code>.badRequest</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L209-L229">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L212-L214">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2751,10 +2760,13 @@ This method creates and funds new accounts on futurenet for early testing.</p>
                       </div>
                       <div>
                         <h4>Return Value</h4>
-                        <p>CreateTestAccountResponseEnum with success or error</p>
+                        <p><code>.success</code> with Friendbot&rsquo;s JSON answer when it funded the account, otherwise <code>.failure</code>.
+       The error&rsquo;s message is the text of Friendbot&rsquo;s refusal, and <code>horizonErrorResponse</code> has
+       its title and detail when that text is a problem document. Friendbot also refuses an
+       account that already holds the starting balance, with <code>.badRequest</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L255-L275">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L243-L245">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2930,7 +2942,7 @@ Results are returned as a paginated list.</p>
                         <p>PageResponse containing matching accounts or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L335-L361">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L323-L349">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3002,7 +3014,7 @@ links (e.g., next, prev) to navigate paginated results.</p>
                         <p>PageResponse containing accounts or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L382-L395">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L370-L383">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3020,11 +3032,13 @@ links (e.g., next, prev) to navigate paginated results.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Streams real-time updates for a single Stellar account using Server-Sent Events (SSE).</p>
+                        <p>Streams the state of a single Stellar account using Server-Sent Events (SSE).</p>
 
-<p>Creates a persistent connection to Horizon that delivers account state changes as they occur
-on the Stellar network. Each update contains the complete current state of the account including
-balances, signers, thresholds, sequence number, and other properties.</p>
+<p>Horizon sends the complete current state of the account, including balances, signers, thresholds,
+sequence number, and other properties, when a connection starts and again after each reconnect,
+about once a minute with Horizon&rsquo;s default connection timeout. Changes in between are not
+delivered one by one. An app that needs them at once streams the payments or the effects of the
+account with <code><a href="../Classes/PaymentsService.html#/s:10stellarsdk15PaymentsServiceC6stream3forAA20OperationsStreamItemCAA0B6ChangeO_tF">PaymentsService.stream(for:)</a></code> or <code><a href="../Classes/EffectsService.html#/s:10stellarsdk14EffectsServiceC6stream3forAA0B10StreamItemCAA0B6ChangeO_tF">EffectsService.stream(for:)</a></code>.</p>
 
 <p>The stream automatically reconnects if the connection is lost. Use the returned AccountStreamItem
 to receive updates via the onReceive callback and close the stream when finished.</p>
@@ -3046,8 +3060,8 @@ to receive updates via the onReceive callback and close the stream when finished
     <span class="p">}</span>
 <span class="p">}</span>
 
-<span class="c1">// Close when done</span>
-<span class="n">accountStream</span><span class="o">.</span><span class="nf">closeStream</span><span class="p">()</span>
+<span class="c1">// Keep accountStream in a property: events arrive only as long as your app holds it.</span>
+<span class="c1">// Call accountStream.closeStream() when your app no longer needs the updates.</span>
 </code></pre>
 
 <p>See also:</p>
@@ -3093,7 +3107,7 @@ to receive updates via the onReceive callback and close the stream when finished
                         <p>AccountStreamItem for receiving account updates and controlling the stream</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L438-L448">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L428-L438">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3143,8 +3157,8 @@ to receive updates via the onReceive callback and close the stream when finished
     <span class="p">}</span>
 <span class="p">}</span>
 
-<span class="c1">// Close when done</span>
-<span class="n">dataStream</span><span class="o">.</span><span class="nf">closeStream</span><span class="p">()</span>
+<span class="c1">// Keep dataStream in a property: events arrive only as long as your app holds it.</span>
+<span class="c1">// Call dataStream.closeStream() when your app no longer needs the updates.</span>
 </code></pre>
 
 <p>See also:</p>
@@ -3201,7 +3215,7 @@ to receive updates via the onReceive callback and close the stream when finished
                         <p>AccountDataStreamItem for receiving data updates and controlling the stream</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L498-L505">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/AccountService.swift#L488-L495">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

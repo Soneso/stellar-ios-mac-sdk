@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2406,20 +2412,36 @@ specialized service objects for different resource types.</p>
 <span class="k">let</span> <span class="nv">customSdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">(</span><span class="nv">withHorizonUrl</span><span class="p">:</span> <span class="s">"https://custom-horizon.example.com"</span><span class="p">)</span>
 
 <span class="c1">// Query account information</span>
-<span class="n">sdk</span><span class="o">.</span><span class="n">accounts</span><span class="o">.</span><span class="nf">getAccountDetails</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">)</span> <span class="p">{</span> <span class="n">response</span> <span class="k">in</span>
-    <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
-    <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">account</span><span class="p">):</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Balances: </span><span class="se">\(</span><span class="n">account</span><span class="o">.</span><span class="n">balances</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="p">}</span>
+<span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">accounts</span><span class="o">.</span><span class="nf">getAccountDetails</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">)</span>
+<span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
+<span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">account</span><span class="p">):</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Balances: </span><span class="se">\(</span><span class="n">account</span><span class="o">.</span><span class="n">balances</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+<span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 
-<span class="c1">// Stream payment events</span>
-<span class="n">sdk</span><span class="o">.</span><span class="n">payments</span><span class="o">.</span><span class="nf">stream</span><span class="p">(</span><span class="nv">for</span><span class="p">:</span> <span class="o">.</span><span class="nf">paymentsForAccount</span><span class="p">(</span><span class="nv">account</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">,</span> <span class="nv">cursor</span><span class="p">:</span> <span class="kc">nil</span><span class="p">))</span>
-    <span class="o">.</span><span class="n">onReceive</span> <span class="p">{</span> <span class="n">payment</span> <span class="k">in</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Payment received: </span><span class="se">\(</span><span class="n">payment</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+<span class="c1">// Stream payment events, which arrive as long as the app holds the stream</span>
+<span class="kd">final</span> <span class="kd">class</span> <span class="kt">PaymentsModel</span> <span class="p">{</span>
+    <span class="kd">private</span> <span class="k">let</span> <span class="nv">sdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">()</span>
+    <span class="kd">private</span> <span class="k">var</span> <span class="nv">paymentStream</span><span class="p">:</span> <span class="kt">OperationsStreamItem</span><span class="p">?</span>
+
+    <span class="c1">// Call when the screen appears</span>
+    <span class="kd">func</span> <span class="nf">start</span><span class="p">()</span> <span class="p">{</span>
+        <span class="k">let</span> <span class="nv">stream</span> <span class="o">=</span> <span class="n">sdk</span><span class="o">.</span><span class="n">payments</span><span class="o">.</span><span class="nf">stream</span><span class="p">(</span><span class="nv">for</span><span class="p">:</span> <span class="o">.</span><span class="nf">paymentsForAccount</span><span class="p">(</span><span class="nv">account</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">,</span> <span class="nv">cursor</span><span class="p">:</span> <span class="kc">nil</span><span class="p">))</span>
+        <span class="n">stream</span><span class="o">.</span><span class="n">onReceive</span> <span class="p">{</span> <span class="n">response</span> <span class="k">in</span>
+            <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">response</span><span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="k">let</span> <span class="nv">payment</span><span class="p">)</span> <span class="o">=</span> <span class="n">response</span> <span class="p">{</span>
+                <span class="nf">print</span><span class="p">(</span><span class="s">"Payment received: </span><span class="se">\(</span><span class="n">payment</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+            <span class="p">}</span>
+        <span class="p">}</span>
+        <span class="n">paymentStream</span> <span class="o">=</span> <span class="n">stream</span>
     <span class="p">}</span>
+
+    <span class="c1">// Call when the screen goes away</span>
+    <span class="kd">func</span> <span class="nf">stop</span><span class="p">()</span> <span class="p">{</span>
+        <span class="n">paymentStream</span><span class="p">?</span><span class="o">.</span><span class="nf">closeStream</span><span class="p">()</span>
+        <span class="n">paymentStream</span> <span class="o">=</span> <span class="kc">nil</span>
+    <span class="p">}</span>
+<span class="p">}</span>
 </code></pre>
 
 <p>See also:</p>
@@ -2431,7 +2453,7 @@ specialized service objects for different resource types.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L56-L193">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L72-L209">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2465,7 +2487,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L59">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L75">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2495,7 +2517,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L62">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L78">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2525,7 +2547,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L65">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L81">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2555,7 +2577,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L68">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L84">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2585,7 +2607,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L71">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L87">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2615,7 +2637,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L74">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L90">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2645,7 +2667,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L77">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L93">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2675,7 +2697,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L80">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L96">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2705,7 +2727,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L83">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L99">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2735,7 +2757,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L86">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L102">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2765,7 +2787,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L89">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L105">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2795,7 +2817,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L92">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L108">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2825,7 +2847,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L95">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L111">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2855,7 +2877,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L98">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L114">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2885,7 +2907,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L101">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L117">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2915,7 +2937,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L104">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L120">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2945,7 +2967,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L107">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L123">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2975,7 +2997,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L110">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L126">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3005,7 +3027,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L113">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L129">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3035,7 +3057,7 @@ specialized service objects for different resource types.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L116">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L132">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3068,7 +3090,7 @@ at <a href="https://horizon-testnet.stellar.org">https://horizon-testnet.stellar
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L122-L141">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L138-L157">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3120,7 +3142,7 @@ a private network or a local development instance.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L149-L168">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L165-L184">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3154,7 +3176,7 @@ a private network or a local development instance.</p>
                         <p>An SDK instance configured for the public network at <a href="https://horizon.stellar.org">https://horizon.stellar.org</a></p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L173-L175">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L189-L191">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3188,7 +3210,7 @@ a private network or a local development instance.</p>
                         <p>An SDK instance configured for the test network at <a href="https://horizon-testnet.stellar.org">https://horizon-testnet.stellar.org</a></p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L180-L182">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L196-L198">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3225,7 +3247,7 @@ are deployed to testnet or the public network.</p>
                         <p>An SDK instance configured for the future network at <a href="https://horizon-futurenet.stellar.org">https://horizon-futurenet.stellar.org</a></p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L190-L192">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/StellarSDK.swift#L206-L208">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

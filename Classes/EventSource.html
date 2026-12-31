@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2421,17 +2427,17 @@ Key features include:</p>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Connection error: </span><span class="se">\(</span><span class="n">error</span><span class="p">?</span><span class="o">.</span><span class="n">localizedDescription</span> <span class="p">??</span> <span class="s">"unknown"</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 
-<span class="c1">// Close when done</span>
-<span class="n">eventSource</span><span class="o">.</span><span class="nf">close</span><span class="p">()</span>
+<span class="c1">// Keep eventSource in a property: releasing it does not end the connection.</span>
+<span class="c1">// Call eventSource.close() when your app no longer needs the updates.</span>
 </code></pre>
 <h2 id='event-handlers' class='heading'>Event Handlers</h2>
 
 <p>The EventSource supports three types of callbacks:</p>
 
 <ul>
-<li><code>onOpen</code>: Called when connection is established</li>
+<li><code>onOpen</code>: Called when the server answers a connection with a 2xx status</li>
 <li><code>onMessage</code>: Called for each message received</li>
-<li><code>onError</code>: Called when errors occur</li>
+<li><code>onError</code>: Called once for each connection that fails</li>
 </ul>
 
 <p>Additionally, named event listeners can be registered for specific event types:</p>
@@ -2441,10 +2447,13 @@ Key features include:</p>
 </code></pre>
 <h2 id='automatic-reconnection' class='heading'>Automatic Reconnection</h2>
 
-<p>Until <code>close()</code> is called, the EventSource reconnects whenever a connection ends.
+<p>Until <code>close()</code> is called or the server answers with status 204, the EventSource reconnects
+whenever a connection ends.
 Before each reconnect it waits the delay that the server sent with its last <code>retry:</code>
 field, or 3,000 milliseconds when the server has sent none. After a failed connection,
-one that ended with an error or without a 2xx response, it waits at least 1 second.</p>
+one that ended with an error or without a 2xx response, it waits at least 1 second. The
+orderly end of a connection after a 2xx response is the normal course of a stream and is
+not reported.</p>
 <h2 id='last-event-id' class='heading'>Last Event ID</h2>
 
 <p>To support reliable streaming, the last received event ID is persisted and
@@ -2460,7 +2469,7 @@ the server to resume streaming from where it left off.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L102-L619">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L110-L697">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2494,7 +2503,7 @@ the server to resume streaming from where it left off.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L113">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L123">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2525,7 +2534,7 @@ After a failed connection the wait is at least 1 second (<code>minimumRetryTimeA
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L116">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L126">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2596,7 +2605,7 @@ server. Custom headers can be provided for authentication or other purposes.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L157-L178">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L174-L179">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2615,7 +2624,9 @@ server. Custom headers can be provided for authentication or other purposes.</p>
                       <div class="pointer"></div>
                       <div class="abstract">
                         <p>Closes the Server-Sent Events connection and prevents automatic reconnection. A closed
-EventSource stays closed: a reconnect scheduled before the call does not open it again.</p>
+EventSource stays closed: a reconnect scheduled before the call does not open it again.
+The streams of <code><a href="../Classes/EventSource.html#/s:10stellarsdk11EventSourceC11eventStreamScSySSSg2id_AE0D0AE4datatGyF">eventStream()</a></code> end. When the call cancels a connection, <code>onError</code> gets the
+cancellation, an error with the code <code>NSURLErrorCancelled</code>.</p>
 
                       </div>
                       <div class="declaration">
@@ -2627,7 +2638,7 @@ EventSource stays closed: a reconnect scheduled before the call does not open it
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L223-L230">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L234-L247">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2647,8 +2658,10 @@ EventSource stays closed: a reconnect scheduled before the call does not open it
                       <div class="abstract">
                         <p>Registers a callback to be invoked when the connection opens.</p>
 
-<p>The callback is called on the main thread when the Server-Sent Events connection
-is successfully established and transitions to the <code>open</code> state.</p>
+<p>The callback is called on the main thread each time the server answers a connection with a
+2xx status other than 204, after a reconnect too. 204 closes the EventSource without a
+callback. URLSession follows redirects, so the callback gets the response they lead to. Any
+other status goes to <code>onError</code>.</p>
 <h2 id='example' class='heading'>Example</h2>
 <pre class="highlight swift"><code><span class="n">eventSource</span><span class="o">.</span><span class="n">onOpen</span> <span class="p">{</span> <span class="n">response</span> <span class="k">in</span>
     <span class="k">if</span> <span class="k">let</span> <span class="nv">statusCode</span> <span class="o">=</span> <span class="n">response</span><span class="p">?</span><span class="o">.</span><span class="n">statusCode</span> <span class="p">{</span>
@@ -2686,7 +2699,7 @@ is successfully established and transitions to the <code>open</code> state.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L262-L264">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L269-L273">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2706,19 +2719,18 @@ is successfully established and transitions to the <code>open</code> state.</p>
                       <div class="abstract">
                         <p>Registers a callback to be invoked when an error occurs.</p>
 
-<p>The callback is called on the main thread when connection errors occur, including
-network failures, timeouts, or server errors. If an error occurred before this
-callback was registered, it will be immediately invoked with that error.</p>
+<p>The callback is called on the main thread once for each connection that fails: the server
+is not reachable, the connection breaks, or the server answers with a status that is not
+2xx. If connections failed before a callback was registered, the callback gets the error of
+the last one.</p>
 <h2 id='example' class='heading'>Example</h2>
 <pre class="highlight swift"><code><span class="n">eventSource</span><span class="o">.</span><span class="n">onError</span> <span class="p">{</span> <span class="n">error</span> <span class="k">in</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Connection error: </span><span class="se">\(</span><span class="n">error</span><span class="p">?</span><span class="o">.</span><span class="n">localizedDescription</span> <span class="p">??</span> <span class="s">"unknown"</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="c1">// Handle reconnection or cleanup</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Not connected: </span><span class="se">\(</span><span class="n">error</span><span class="p">?</span><span class="o">.</span><span class="n">localizedDescription</span> <span class="p">??</span> <span class="s">"unknown"</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 </code></pre>
 <div class="aside aside-note">
     <p class="aside-title">Note</p>
-    The EventSource automatically attempts to reconnect after errors
-    unless explicitly closed.
+    The EventSource reconnects by itself after an error until it is closed.
 
 </div>
 
@@ -2743,7 +2755,7 @@ callback was registered, it will be immediately invoked with that error.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>Closure called when errors occur.</p>
+                                  <p>Closure called when a connection fails.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2751,7 +2763,7 @@ callback was registered, it will be immediately invoked with that error.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L288-L297">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L299-L309">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2776,11 +2788,13 @@ received from the server. Messages without an explicit event type are dispatched
 to this handler with event type &ldquo;message&rdquo;.</p>
 <h2 id='example' class='heading'>Example</h2>
 <pre class="highlight swift"><code><span class="n">eventSource</span><span class="o">.</span><span class="n">onMessage</span> <span class="p">{</span> <span class="n">id</span><span class="p">,</span> <span class="n">event</span><span class="p">,</span> <span class="n">data</span> <span class="k">in</span>
+    <span class="k">let</span> <span class="nv">decoder</span> <span class="o">=</span> <span class="kt">JSONDecoder</span><span class="p">()</span>
+    <span class="n">decoder</span><span class="o">.</span><span class="n">dateDecodingStrategy</span> <span class="o">=</span> <span class="o">.</span><span class="nf">formatted</span><span class="p">(</span><span class="kt">DateFormatter</span><span class="o">.</span><span class="n">iso8601</span><span class="p">)</span>
     <span class="k">guard</span> <span class="k">let</span> <span class="nv">jsonData</span> <span class="o">=</span> <span class="n">data</span><span class="p">?</span><span class="o">.</span><span class="nf">data</span><span class="p">(</span><span class="nv">using</span><span class="p">:</span> <span class="o">.</span><span class="n">utf8</span><span class="p">),</span>
-          <span class="k">let</span> <span class="nv">ledger</span> <span class="o">=</span> <span class="k">try</span><span class="p">?</span> <span class="kt">JSONDecoder</span><span class="p">()</span><span class="o">.</span><span class="nf">decode</span><span class="p">(</span><span class="kt">LedgerResponse</span><span class="o">.</span><span class="k">self</span><span class="p">,</span> <span class="nv">from</span><span class="p">:</span> <span class="n">jsonData</span><span class="p">)</span> <span class="k">else</span> <span class="p">{</span>
+          <span class="k">let</span> <span class="nv">ledger</span> <span class="o">=</span> <span class="k">try</span><span class="p">?</span> <span class="n">decoder</span><span class="o">.</span><span class="nf">decode</span><span class="p">(</span><span class="kt">LedgerResponse</span><span class="o">.</span><span class="k">self</span><span class="p">,</span> <span class="nv">from</span><span class="p">:</span> <span class="n">jsonData</span><span class="p">)</span> <span class="k">else</span> <span class="p">{</span>
         <span class="k">return</span>
     <span class="p">}</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Received ledger: </span><span class="se">\(</span><span class="n">ledger</span><span class="o">.</span><span class="n">sequence</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Received ledger: </span><span class="se">\(</span><span class="n">ledger</span><span class="o">.</span><span class="n">sequenceNumber</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 </code></pre>
 
@@ -2813,7 +2827,7 @@ to this handler with event type &ldquo;message&rdquo;.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L323-L325">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L352-L356">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2894,7 +2908,7 @@ that can be handled separately.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L356-L358">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L387-L391">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2946,7 +2960,7 @@ to a handler.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L366-L368">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L399-L403">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2981,7 +2995,7 @@ to a handler.</p>
       Does not include the default &ldquo;message&rdquo; event type handled by <code>onMessage</code>.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L374-L376">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L409-L413">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3011,7 +3025,7 @@ to a handler.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L379-L392">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L416-L428">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3041,7 +3055,7 @@ to a handler.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L395-L407">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L431-L465">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3071,7 +3085,7 @@ to a handler.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L410-L447">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L477-L505">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3107,7 +3121,9 @@ Use this when you prefer structured concurrency over callbacks.</p>
 </code></pre>
 <div class="aside aside-note">
     <p class="aside-title">Note</p>
-    The stream will continue until the EventSource is closed or an error occurs.
+    The stream ends when the EventSource is closed, by <code><a href="../Classes/EventSource.html#/s:10stellarsdk11EventSourceC5closeyyF">close()</a></code> or by a 204 answer of
+    the server. It goes on after a failed connection, which <code>onError</code> reports. Ending
+    the iteration closes the EventSource.
     Only one AsyncStream should be active per EventSource instance.
 
 </div>
@@ -3126,7 +3142,7 @@ Use this when you prefer structured concurrency over callbacks.</p>
                         <p>An AsyncStream that yields tuples of (id, event, data) for each message</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L587-L603">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L659-L681">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3191,7 +3207,7 @@ Use this when you prefer structured concurrency over callbacks.</p>
                         <p>A properly formatted &ldquo;Basic {base64}&rdquo; authentication header value</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L610-L618">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/utils/EventSource.swift#L688-L696">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

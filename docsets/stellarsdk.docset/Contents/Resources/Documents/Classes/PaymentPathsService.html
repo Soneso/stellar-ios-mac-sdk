@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2400,7 +2406,7 @@ and their costs for path payment operations.</p>
 <span class="p">)</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">paths</span><span class="p">):</span>
-    <span class="k">for</span> <span class="n">path</span> <span class="k">in</span> <span class="n">paths</span><span class="o">.</span><span class="n">paths</span> <span class="p">{</span>
+    <span class="k">for</span> <span class="n">path</span> <span class="k">in</span> <span class="n">paths</span><span class="o">.</span><span class="n">records</span> <span class="p">{</span>
         <span class="nf">print</span><span class="p">(</span><span class="s">"Source amount: </span><span class="se">\(</span><span class="n">path</span><span class="o">.</span><span class="n">sourceAmount</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
         <span class="nf">print</span><span class="p">(</span><span class="s">"Path length: </span><span class="se">\(</span><span class="n">path</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">count</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="p">}</span>

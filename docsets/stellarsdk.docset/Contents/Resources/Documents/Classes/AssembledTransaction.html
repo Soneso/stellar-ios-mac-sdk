@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2445,9 +2451,9 @@ argument when calling <code>invokeMethod</code> or <code>buildInvokeMethodTx</co
 
 <p>Since we&rsquo;ve skipped simulation, we can now edit the <code>raw</code> transaction builder and
 then manually call <code>simulate</code>:</p>
-<pre class="highlight swift"><code><span class="n">tx</span><span class="o">.</span><span class="n">raw</span><span class="p">?</span><span class="o">.</span><span class="nf">setMemo</span><span class="p">(</span><span class="nv">memo</span><span class="p">:</span> <span class="kt">Memo</span><span class="o">.</span><span class="nf">text</span><span class="p">(</span><span class="s">"Hello"</span><span class="p">))</span>
+<pre class="highlight swift"><code><span class="k">let</span> <span class="nv">timeBounds</span> <span class="o">=</span> <span class="kt">TimeBounds</span><span class="p">(</span><span class="nv">minTime</span><span class="p">:</span> <span class="n">opensAt</span><span class="p">,</span> <span class="nv">maxTime</span><span class="p">:</span> <span class="n">closesAt</span><span class="p">)</span>
+<span class="n">tx</span><span class="o">.</span><span class="n">raw</span><span class="p">?</span><span class="o">.</span><span class="nf">setPreconditions</span><span class="p">(</span><span class="nv">preconditions</span><span class="p">:</span> <span class="kt">TransactionPreconditions</span><span class="p">(</span><span class="nv">timeBounds</span><span class="p">:</span> <span class="n">timeBounds</span><span class="p">))</span>
 <span class="k">try</span> <span class="k">await</span> <span class="n">tx</span><span class="o">.</span><span class="nf">simulate</span><span class="p">()</span>
-
 </code></pre>
 
 <p>If you need to inspect the simulation later, you can access it with
@@ -2524,7 +2530,7 @@ you can provide a callback function for signing the auth entry:</p>
 transaction is invoked by yet another party, check out in the SorobanClientTest.atomicSwapTest()</p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L178-L835">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L178-L853">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2805,6 +2811,13 @@ address kind throws <code>StellarSDKError.invalidArgument</code> before the sour
                       <div class="abstract">
                         <p>Simulates the transaction to calculate resource requirements and validate execution.</p>
 
+<p>The fee of <code><a href="../Classes/AssembledTransaction.html#/s:10stellarsdk20AssembledTransactionC2txAA0C0CSgvp">tx</a></code> becomes its inclusion fee plus the <code>minResourceFee</code> of the response. The
+inclusion fee is the fee <code><a href="../Classes/AssembledTransaction.html#/s:10stellarsdk20AssembledTransactionC2txAA0C0CSgvp">tx</a></code> has, less the <code>resourceFee</code> of the Soroban data it carries
+when the fee covers it, so a repeated call replaces the resource fee of the previous
+simulation. A fee set with <code><a href="../Classes/Transaction.html#/s:10stellarsdk11TransactionC6setFee3feeys6UInt32V_tF">Transaction.setFee(fee:)</a></code> is the total fee: a resource fee it
+covers is taken off it. A failed simulation and a response without <code>minResourceFee</code> leave
+the fee as it is.</p>
+
 <p>A simulation error response without a restore preamble throws
 <code>AssembledTransactionError.simulationFailed</code> with &ldquo;Simulation failed with error: &rdquo; and the
 RPC&rsquo;s error text. When that text masks a contract error as <code>Error(Context, ...)</code> or
@@ -2818,10 +2831,9 @@ response carries a restore preamble, a restore transaction is signed and sent wi
 <code>options.clientOptions.sourceAccountKeyPair</code>. After its success the transaction is rebuilt
 on the current sequence number of its own source account, with its operations, memo,
 preconditions, Soroban data and inclusion fee, and simulated again with the same <code>restore</code>
-decision. The inclusion fee is the fee less the <code>resourceFee</code> of the Soroban data the
-transaction carries, when the fee covers it. The rebuilt transaction carries that data with
-the <code>resourceFee</code> 0, so every further restore keeps the inclusion fee, and it is simulated
-again without its auth entries. <code>AssembledTransactionError.automaticRestoreFailed</code> is thrown
+decision. The rebuilt transaction carries that data with the <code>resourceFee</code> 0, so every
+further restore keeps the inclusion fee, and it is simulated again without its auth
+entries. <code>AssembledTransactionError.automaticRestoreFailed</code> is thrown
 when the restore transaction ends with a status other than success; other errors of the
 restore (transport, signing, simulation) propagate unchanged.</p>
 
@@ -2839,7 +2851,7 @@ before any further request.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L269-L319">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L275-L327">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2861,6 +2873,9 @@ before any further request.</p>
                       <div class="pointer"></div>
                       <div class="abstract">
                         <p>Restores expired contract state using the restore preamble from simulation.</p>
+
+<p>The fee of the restore transaction is <code>options.methodOptions.fee</code> plus the resource fee
+of its own simulation.</p>
 <div class="aside aside-throws">
     <p class="aside-title">Throws</p>
     <code>AssembledTransactionError.missingPrivateKey</code> naming the source account,
@@ -2879,7 +2894,7 @@ restore is signed and submitted by the source account.
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L326-L332">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L337-L343">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2921,7 +2936,7 @@ errors first, as in <code><a href="../Classes/AssembledTransaction.html#/s:10ste
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L341-L346">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L352-L357">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2962,7 +2977,7 @@ errors first.
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L357-L388">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L368-L399">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3009,7 +3024,7 @@ request and before <code><a href="../Classes/AssembledTransaction.html#/s:10stel
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L402-L437">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L413-L448">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3071,7 +3086,7 @@ signature. Defaults to <code>false</code>.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L455-L458">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L466-L469">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3102,7 +3117,7 @@ Returns true if the call has no auth entries and writes no ledger data.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L522-L527">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L533-L538">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3138,7 +3153,7 @@ when the response has neither an error nor transaction data.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L536-L565">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L547-L576">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3200,7 +3215,7 @@ to <code>authorizeEntryCallback</code>.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L597-L664">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/contract/AssembledTransaction.swift#L608-L675">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

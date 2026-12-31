@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2382,11 +2388,13 @@
 
                 </div>
               </div>
-            <p>Streams account data from the Horizon API using Server-Sent Events (SSE) for real-time updates.</p>
+            <p>Streams the state of a single account from the Horizon API using Server-Sent Events (SSE).</p>
 
-<p>This stream provides live updates for a single account, delivering changes as they occur on the
-Stellar network. Each update contains the complete current state of the account including balances,
-signers, thresholds, and other account properties.</p>
+<p>Horizon sends the complete current state of the account, including balances, signers, thresholds,
+and other account properties, when a connection starts and again after each reconnect, about once a
+minute with Horizon&rsquo;s default connection timeout. Changes in between are not delivered one by one.
+An app that needs them at once streams the payments or the effects of the account with
+<code><a href="../Classes/PaymentsService.html#/s:10stellarsdk15PaymentsServiceC6stream3forAA20OperationsStreamItemCAA0B6ChangeO_tF">PaymentsService.stream(for:)</a></code> or <code><a href="../Classes/EffectsService.html#/s:10stellarsdk14EffectsServiceC6stream3forAA0B10StreamItemCAA0B6ChangeO_tF">EffectsService.stream(for:)</a></code>.</p>
 
 <p>Example usage:</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">sdk</span> <span class="o">=</span> <span class="kt">StellarSDK</span><span class="p">()</span>
@@ -2406,8 +2414,8 @@ signers, thresholds, and other account properties.</p>
     <span class="p">}</span>
 <span class="p">}</span>
 
-<span class="c1">// Close stream when done</span>
-<span class="n">accountStream</span><span class="o">.</span><span class="nf">closeStream</span><span class="p">()</span>
+<span class="c1">// Keep accountStream in a property: events arrive only as long as your app holds it.</span>
+<span class="c1">// Call accountStream.closeStream() when your app no longer needs the updates.</span>
 </code></pre>
 
 <p>See also:</p>
@@ -2418,7 +2426,7 @@ signers, thresholds, and other account properties.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L43-L123">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L45-L127">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2471,7 +2479,7 @@ signers, thresholds, and other account properties.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L53-L57">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L55-L59">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2494,9 +2502,10 @@ signers, thresholds, and other account properties.</p>
 <p>The response closure is called multiple times:</p>
 
 <ul>
-<li>Once with .open when the connection is established</li>
-<li>Each time with .response when an account update is received</li>
-<li><p>With .error if any error occurs during streaming</p></li>
+<li>With .open each time a connection is established, after a reconnect too</li>
+<li>With .response each time Horizon sends the state of the account</li>
+<li><p>With .error for each failed connection and each record that cannot be decoded; the stream
+goes on afterwards, see <code><a href="../Enums/StreamResponseEnum.html">StreamResponseEnum</a></code></p></li>
 </ul>
 
                       </div>
@@ -2520,7 +2529,7 @@ signers, thresholds, and other account properties.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>Closure called with stream events. Called on a background thread.</p>
+                                  <p>Closure called with stream events. Called on the main queue.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2528,7 +2537,7 @@ signers, thresholds, and other account properties.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L81-L113">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L84-L116">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2546,7 +2555,8 @@ signers, thresholds, and other account properties.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Closes the event stream and releases resources.</p>
+                        <p>Closes every connection that <code>onReceive</code> opened, as releasing the stream item does; a later
+<code>onReceive</code> opens none.</p>
 
 <p>Call this method when you no longer need to receive updates for the account.
 After closing, the stream cannot be reopened - create a new AccountStreamItem instead.</p>
@@ -2561,7 +2571,7 @@ After closing, the stream cannot be reopened - create a new AccountStreamItem in
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L119-L121">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/service/Streaming/AccountStreamItem.swift#L123-L125">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

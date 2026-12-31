@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2391,16 +2397,18 @@ and key parameters.</p>
 <p>Topic matching:</p>
 
 <ul>
-<li>Use exact values to match specific topics (e.g., &ldquo;transfer&rdquo;)</li>
+<li>Use exact values to match specific topics (base64-encoded SCVal XDR)</li>
 <li>Use &ldquo;*&rdquo; as a wildcard to match any value at that position</li>
 </ul>
 
 <p>Example:</p>
-<pre class="highlight swift"><code><span class="c1">// Match transfer events to a specific address</span>
+<pre class="highlight swift"><code><span class="c1">// Match transfer events of an asset contract to a specific recipient</span>
+<span class="k">let</span> <span class="nv">recipient</span> <span class="o">=</span> <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">address</span><span class="p">(</span><span class="k">try</span> <span class="kt">SCAddressXDR</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GADDR..."</span><span class="p">))</span>
 <span class="k">let</span> <span class="nv">topicFilter</span> <span class="o">=</span> <span class="kt">TopicFilter</span><span class="p">(</span><span class="nv">segmentMatchers</span><span class="p">:</span> <span class="p">[</span>
-    <span class="s">"transfer"</span><span class="p">,</span>    <span class="c1">// Topic 0: event name</span>
-    <span class="s">"*"</span><span class="p">,</span>          <span class="c1">// Topic 1: any sender</span>
-    <span class="s">"GADDR..."</span>    <span class="c1">// Topic 2: specific recipient</span>
+    <span class="kt">SCValXDR</span><span class="o">.</span><span class="nf">symbol</span><span class="p">(</span><span class="s">"transfer"</span><span class="p">)</span><span class="o">.</span><span class="n">xdrEncoded</span><span class="o">!</span><span class="p">,</span>  <span class="c1">// Topic 0: event name</span>
+    <span class="s">"*"</span><span class="p">,</span>                                      <span class="c1">// Topic 1: any sender</span>
+    <span class="n">recipient</span><span class="o">.</span><span class="n">xdrEncoded</span><span class="o">!</span><span class="p">,</span>                    <span class="c1">// Topic 2: specific recipient</span>
+    <span class="s">"*"</span>                                       <span class="c1">// Topic 3: any asset</span>
 <span class="p">])</span>
 
 <span class="k">let</span> <span class="nv">eventFilter</span> <span class="o">=</span> <span class="kt">EventFilter</span><span class="p">(</span>
@@ -2418,7 +2426,7 @@ and key parameters.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/TopicFilter.swift#L40-L49">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/TopicFilter.swift#L42-L51">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2452,7 +2460,7 @@ and key parameters.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/TopicFilter.swift#L43">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/TopicFilter.swift#L45">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2482,7 +2490,7 @@ and key parameters.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/TopicFilter.swift#L46-L48">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/soroban/TopicFilter.swift#L48-L50">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

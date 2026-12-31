@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2415,10 +2421,16 @@ transfers, ensuring compliance with securities regulations and KYC/AML requireme
     <span class="k">let</span> <span class="nv">revisedTx</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">Transaction</span><span class="p">(</span><span class="nv">envelopeXdr</span><span class="p">:</span> <span class="n">response</span><span class="o">.</span><span class="n">tx</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">pending</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Approval pending, retry later</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">actionRequired</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// User action needed (e.g., complete KYC)</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">rejected</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Transaction rejected</span>
+    <span class="k">break</span>
+<span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
+    <span class="c1">// Request failed</span>
+    <span class="k">break</span>
 <span class="p">}</span>
 </code></pre>
 
@@ -2430,7 +2442,7 @@ transfers, ensuring compliance with securities regulations and KYC/AML requireme
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L109-L316">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L115-L322">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2464,7 +2476,7 @@ transfers, ensuring compliance with securities regulations and KYC/AML requireme
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L112">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L118">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2494,7 +2506,7 @@ transfers, ensuring compliance with securities regulations and KYC/AML requireme
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L115">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L121">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2524,7 +2536,7 @@ transfers, ensuring compliance with securities regulations and KYC/AML requireme
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L118">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L124">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2554,7 +2566,7 @@ transfers, ensuring compliance with securities regulations and KYC/AML requireme
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L121">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L127">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2632,7 +2644,7 @@ transfers, ensuring compliance with securities regulations and KYC/AML requireme
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L131-L177">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L137-L183">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2716,7 +2728,7 @@ when it fails.</p>
                         <p>RegulatedAssetsServiceForDomainEnum with the service instance, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L189-L205">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L195-L211">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2774,7 +2786,7 @@ when it fails.</p>
                         <p><code><a href="../Enums/AuthorizationRequiredEnum.html">AuthorizationRequiredEnum</a></code> indicating whether authorization is required or if the check failed.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L213-L226">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L219-L232">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2845,7 +2857,7 @@ revise, reject, or request additional action from the user.</p>
                         <p>PostSep08TransactionEnum with the approval result (success, revised, pending, actionRequired, or rejected)</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L236-L281">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L242-L287">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2916,7 +2928,7 @@ to provide additional information before transaction approval can proceed.</p>
                         <p><code><a href="../Enums/PostSep08ActionEnum.html">PostSep08ActionEnum</a></code> indicating the result of the action submission.</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L291-L314">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L297-L320">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

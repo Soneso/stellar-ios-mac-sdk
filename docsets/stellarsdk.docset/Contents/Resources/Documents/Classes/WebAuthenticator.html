@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2401,7 +2407,7 @@ proving ownership without revealing the secret key itself.</p>
 <h2 id='example-usage' class='heading'>Example Usage</h2>
 <pre class="highlight swift"><code><span class="c1">// Step 1: Create WebAuthenticator from anchor domain</span>
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="kt">WebAuthenticator</span><span class="o">.</span><span class="nf">from</span><span class="p">(</span>
-    <span class="nv">domain</span><span class="p">:</span> <span class="s">"https://testanchor.stellar.org"</span><span class="p">,</span>
+    <span class="nv">domain</span><span class="p">:</span> <span class="s">"testanchor.stellar.org"</span><span class="p">,</span>
     <span class="nv">network</span><span class="p">:</span> <span class="o">.</span><span class="n">testnet</span>
 <span class="p">)</span>
 
@@ -2411,8 +2417,7 @@ proving ownership without revealing the secret key itself.</p>
     <span class="k">let</span> <span class="nv">userKeyPair</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">KeyPair</span><span class="p">(</span><span class="nv">secretSeed</span><span class="p">:</span> <span class="s">"S..."</span><span class="p">)</span>
     <span class="k">let</span> <span class="nv">jwtResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">webAuth</span><span class="o">.</span><span class="nf">jwtToken</span><span class="p">(</span>
         <span class="nv">forUserAccount</span><span class="p">:</span> <span class="n">userKeyPair</span><span class="o">.</span><span class="n">accountId</span><span class="p">,</span>
-        <span class="nv">signers</span><span class="p">:</span> <span class="p">[</span><span class="n">userKeyPair</span><span class="p">],</span>
-        <span class="nv">homeDomain</span><span class="p">:</span> <span class="s">"testanchor.stellar.org"</span>
+        <span class="nv">signers</span><span class="p">:</span> <span class="p">[</span><span class="n">userKeyPair</span><span class="p">]</span>
     <span class="p">)</span>
 
     <span class="k">switch</span> <span class="n">jwtResult</span> <span class="p">{</span>
@@ -2438,10 +2443,9 @@ proving ownership without revealing the secret key itself.</p>
 </code></pre>
 
 <p><strong>Muxed Accounts:</strong></p>
-<pre class="highlight swift"><code><span class="c1">// For muxed accounts starting with M, provide memo</span>
+<pre class="highlight swift"><code><span class="c1">// A muxed account starting with M carries its id, pass no memo with it</span>
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">webAuth</span><span class="o">.</span><span class="nf">jwtToken</span><span class="p">(</span>
     <span class="nv">forUserAccount</span><span class="p">:</span> <span class="s">"M..."</span><span class="p">,</span>
-    <span class="nv">memo</span><span class="p">:</span> <span class="mi">12345</span><span class="p">,</span>
     <span class="nv">signers</span><span class="p">:</span> <span class="p">[</span><span class="n">keyPair</span><span class="p">]</span>
 <span class="p">)</span>
 </code></pre>
@@ -2479,16 +2483,21 @@ proving ownership without revealing the secret key itself.</p>
 <span class="k">switch</span> <span class="n">result</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">token</span><span class="p">):</span>
     <span class="c1">// Use token</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="k">switch</span> <span class="n">error</span> <span class="p">{</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">requestError</span><span class="p">(</span><span class="k">let</span> <span class="nv">horizonError</span><span class="p">):</span>
         <span class="c1">// Network or server error</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">validationErrorError</span><span class="p">(</span><span class="k">let</span> <span class="nv">validationError</span><span class="p">):</span>
         <span class="c1">// Challenge validation failed</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nv">signingError</span><span class="p">:</span>
         <span class="c1">// Transaction signing failed</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">parsingError</span><span class="p">(</span><span class="k">let</span> <span class="nv">parseError</span><span class="p">):</span>
         <span class="c1">// Response parsing failed</span>
+        <span class="k">break</span>
     <span class="p">}</span>
 <span class="p">}</span>
 </code></pre>
@@ -2510,7 +2519,7 @@ proving ownership without revealing the secret key itself.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L237-L607">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L242-L615">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2544,7 +2553,7 @@ proving ownership without revealing the secret key itself.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L239">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L244">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2574,7 +2583,7 @@ proving ownership without revealing the secret key itself.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L241">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L246">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2604,7 +2613,7 @@ proving ownership without revealing the secret key itself.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L244">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L249">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2634,7 +2643,7 @@ proving ownership without revealing the secret key itself.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L246">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L251">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2664,7 +2673,7 @@ proving ownership without revealing the secret key itself.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L248">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L253">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2754,7 +2763,7 @@ authentication endpoint and server signing key from the anchor&rsquo;s stellar.t
                         <p>WebAuthenticatorForDomainEnum indicating success with WebAuthenticator instance or failure with error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L267-L284">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L272-L289">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2839,7 +2848,7 @@ authentication endpoint and server signing key from the anchor&rsquo;s stellar.t
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L293-L299">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L298-L304">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2870,8 +2879,7 @@ The returned token can be used for authenticating with SEP-6, SEP-12, SEP-24, SE
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">userKeyPair</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">KeyPair</span><span class="p">(</span><span class="nv">secretSeed</span><span class="p">:</span> <span class="s">"S..."</span><span class="p">)</span>
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">webAuth</span><span class="o">.</span><span class="nf">jwtToken</span><span class="p">(</span>
     <span class="nv">forUserAccount</span><span class="p">:</span> <span class="n">userKeyPair</span><span class="o">.</span><span class="n">accountId</span><span class="p">,</span>
-    <span class="nv">signers</span><span class="p">:</span> <span class="p">[</span><span class="n">userKeyPair</span><span class="p">],</span>
-    <span class="nv">homeDomain</span><span class="p">:</span> <span class="s">"testanchor.stellar.org"</span>
+    <span class="nv">signers</span><span class="p">:</span> <span class="p">[</span><span class="n">userKeyPair</span><span class="p">]</span>
 <span class="p">)</span>
 </code></pre>
 
@@ -2920,7 +2928,7 @@ The returned token can be used for authenticating with SEP-6, SEP-12, SEP-24, SE
                               </td>
                               <td>
                                 <div>
-                                  <p>Array of KeyPair objects with secret keys for signing the challenge. For multi-sig accounts, include all required signers</p>
+                                  <p>Array of KeyPair objects with secret keys for signing the challenge. For multi-sig accounts, include all required signers. A signer without a private key fails the login with <code>.signingError</code></p>
                                 </div>
                               </td>
                             </tr>
@@ -2932,7 +2940,7 @@ The returned token can be used for authenticating with SEP-6, SEP-12, SEP-24, SE
                               </td>
                               <td>
                                 <div>
-                                  <p>The anchor&rsquo;s domain hosting the stellar.toml file. Optional but recommended</p>
+                                  <p>Normally left out, the SDK then sends <code><a href="../Classes/WebAuthenticator.html#/s:10stellarsdk16WebAuthenticatorC16serverHomeDomainSSvp">serverHomeDomain</a></code>. To log in at another domain, create a WebAuthenticator for that domain, because an answer for any other domain than <code><a href="../Classes/WebAuthenticator.html#/s:10stellarsdk16WebAuthenticatorC16serverHomeDomainSSvp">serverHomeDomain</a></code> fails the validation with <code>.invalidHomeDomain</code></p>
                                 </div>
                               </td>
                             </tr>
@@ -2980,7 +2988,7 @@ The returned token can be used for authenticating with SEP-6, SEP-12, SEP-24, SE
                         <p>GetJWTTokenResponseEnum with JWT token on success or error details on failure</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L325-L370">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L329-L374">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3048,7 +3056,7 @@ The returned token can be used for authenticating with SEP-6, SEP-12, SEP-24, SE
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional anchor domain for verification</p>
+                                  <p>Normally left out, the SDK then sends <code><a href="../Classes/WebAuthenticator.html#/s:10stellarsdk16WebAuthenticatorC16serverHomeDomainSSvp">serverHomeDomain</a></code>. To log in at another domain, create a WebAuthenticator for that domain, because an answer for any other domain than <code><a href="../Classes/WebAuthenticator.html#/s:10stellarsdk16WebAuthenticatorC16serverHomeDomainSSvp">serverHomeDomain</a></code> fails the validation with <code>.invalidHomeDomain</code></p>
                                 </div>
                               </td>
                             </tr>
@@ -3072,7 +3080,7 @@ The returned token can be used for authenticating with SEP-6, SEP-12, SEP-24, SE
                         <p>ChallengeResponseEnum with base64-encoded challenge transaction or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L378-L411">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L382-L415">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3185,7 +3193,7 @@ The returned token can be used for authenticating with SEP-6, SEP-12, SEP-24, SE
                         <p>ChallengeValidationResponseEnum indicating success or specific validation error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L421-L549">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L425-L553">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3247,10 +3255,10 @@ The returned token can be used for authenticating with SEP-6, SEP-12, SEP-24, SE
                       </div>
                       <div>
                         <h4>Return Value</h4>
-                        <p>Base64-encoded signed transaction XDR, or nil if signing fails</p>
+                        <p>Base64-encoded signed transaction XDR, or nil if signing fails. When a keypair has no private key, the result is nil and the envelope gets no signature</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L555-L580">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L559-L588">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3306,7 +3314,7 @@ The returned token can be used for authenticating with SEP-6, SEP-12, SEP-24, SE
                         <p>SendChallengeResponseEnum with JWT token on success or error details on failure</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L585-L606">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication/WebAuthenticator.swift#L593-L614">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

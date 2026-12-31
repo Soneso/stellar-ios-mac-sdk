@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2404,14 +2410,14 @@ must have a trustline established for that asset.</p>
 <span class="k">let</span> <span class="nv">payment</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">PaymentOperation</span><span class="p">(</span>
     <span class="nv">sourceAccountId</span><span class="p">:</span> <span class="kc">nil</span><span class="p">,</span>
     <span class="nv">destinationAccountId</span><span class="p">:</span> <span class="s">"GDEST..."</span><span class="p">,</span>
-    <span class="nv">asset</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">),</span>
+    <span class="nv">asset</span><span class="p">:</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_NATIVE</span><span class="p">)</span><span class="o">!</span><span class="p">,</span>
     <span class="nv">amount</span><span class="p">:</span> <span class="mf">100.0</span>
 <span class="p">)</span>
 
 <span class="c1">// Send 50 USD (issued asset)</span>
 <span class="k">let</span> <span class="nv">usd</span> <span class="o">=</span> <span class="kt">Asset</span><span class="p">(</span><span class="nv">type</span><span class="p">:</span> <span class="kt">AssetType</span><span class="o">.</span><span class="kt">ASSET_TYPE_CREDIT_ALPHANUM4</span><span class="p">,</span>
                 <span class="nv">code</span><span class="p">:</span> <span class="s">"USD"</span><span class="p">,</span>
-                <span class="nv">issuer</span><span class="p">:</span> <span class="s">"GISSUER..."</span><span class="p">)</span><span class="o">!</span>
+                <span class="nv">issuer</span><span class="p">:</span> <span class="k">try</span> <span class="kt">KeyPair</span><span class="p">(</span><span class="nv">accountId</span><span class="p">:</span> <span class="s">"GISSUER..."</span><span class="p">))</span><span class="o">!</span>
 <span class="k">let</span> <span class="nv">usdPayment</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">PaymentOperation</span><span class="p">(</span>
     <span class="nv">sourceAccountId</span><span class="p">:</span> <span class="kc">nil</span><span class="p">,</span>
     <span class="nv">destinationAccountId</span><span class="p">:</span> <span class="s">"GDEST..."</span><span class="p">,</span>

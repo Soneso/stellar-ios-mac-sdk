@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2141,6 +2141,12 @@
                 <a class="nav-group-task-link" href="Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2592,13 +2598,13 @@ addresses like &ldquo;alice*example.com&rdquo; to account IDs and optional memo 
 <p>Federation servers return this response when successfully resolving addresses through name lookup,
 account ID reverse lookup, transaction ID lookup, or forward lookup requests.</p>
 <h2 id='example-response' class='heading'>Example Response</h2>
-<pre class="highlight swift"><code><span class="p">{</span>
-    <span class="s">"stellar_address"</span><span class="p">:</span> <span class="s">"alice*testanchor.stellar.org"</span><span class="p">,</span>
-    <span class="s">"account_id"</span><span class="p">:</span> <span class="s">"GACCOUNT..."</span><span class="p">,</span>
-    <span class="s">"memo_type"</span><span class="p">:</span> <span class="s">"id"</span><span class="p">,</span>
-    <span class="s">"memo"</span><span class="p">:</span> <span class="s">"12345"</span>
-<span class="p">}</span>
-</code></pre>
+<pre class="highlight json"><code><span class="p">{</span><span class="w">
+    </span><span class="nl">"stellar_address"</span><span class="p">:</span><span class="w"> </span><span class="s2">"alice*testanchor.stellar.org"</span><span class="p">,</span><span class="w">
+    </span><span class="nl">"account_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"GACCOUNT..."</span><span class="p">,</span><span class="w">
+    </span><span class="nl">"memo_type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"id"</span><span class="p">,</span><span class="w">
+    </span><span class="nl">"memo"</span><span class="p">:</span><span class="w"> </span><span class="s2">"12345"</span><span class="w">
+</span><span class="p">}</span><span class="w">
+</span></code></pre>
 <h2 id='usage' class='heading'>Usage</h2>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="kt">Federation</span><span class="o">.</span><span class="nf">resolve</span><span class="p">(</span><span class="nv">stellarAddress</span><span class="p">:</span> <span class="s">"alice*example.com"</span><span class="p">)</span>
 <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">)</span> <span class="o">=</span> <span class="n">result</span> <span class="p">{</span>
@@ -2698,7 +2704,7 @@ the equivalent Stellar asset.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L12-L172">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24DepositRequest.swift#L12-L183">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2864,7 +2870,7 @@ assets (e.g., fiat currency).</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24WithdrawRequest.swift#L12-L182">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/requests/Sep24WithdrawRequest.swift#L12-L193">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3241,7 +3247,7 @@ for both on-chain and off-chain components of the transaction.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/responses/Sep24TransactionResponse.swift#L62-L265">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/responses/Sep24TransactionResponse.swift#L62-L273">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3282,7 +3288,7 @@ for transactions that have been partially or fully refunded.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/responses/Sep24TransactionResponse.swift#L275-L304">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/responses/Sep24TransactionResponse.swift#L283-L312">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3322,7 +3328,89 @@ for transactions that have been partially or fully refunded.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/responses/Sep24TransactionResponse.swift#L313-L348">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/responses/Sep24TransactionResponse.swift#L321-L356">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk15Sep24FeeDetailsV"></a>
+                    <a name="//apple_ref/swift/Struct/Sep24FeeDetails" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk15Sep24FeeDetailsV">Sep24FeeDetails</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Detailed breakdown of fees charged for a transaction.</p>
+
+<p>Provides the total fee amount, the asset in which fees are charged, and an optional
+itemized breakdown of individual fee components.</p>
+
+<p>See also:</p>
+
+<ul>
+<li>[Sep24Transaction] for the parent transaction</li>
+<li><a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0024.md">SEP-0024</a></li>
+</ul>
+
+                        <a href="Structs/Sep24FeeDetails.html" class="slightly-smaller">See more</a>
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">struct</span> <span class="kt">Sep24FeeDetails</span> <span class="p">:</span> <span class="kt">Decodable</span><span class="p">,</span> <span class="kt">Sendable</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/responses/Sep24TransactionResponse.swift#L366-L399">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk24Sep24FeeDetailsBreakdownV"></a>
+                    <a name="//apple_ref/swift/Struct/Sep24FeeDetailsBreakdown" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk24Sep24FeeDetailsBreakdownV">Sep24FeeDetailsBreakdown</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Individual fee component in a transaction fee breakdown.</p>
+
+<p>Represents a single fee item within <code><a href="Structs/Sep24FeeDetails.html">Sep24FeeDetails</a></code>, allowing anchors to show
+itemized pricing to users.</p>
+
+<p>See also:</p>
+
+<ul>
+<li>[Sep24FeeDetails] for the parent fee details object</li>
+<li><a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0024.md">SEP-0024</a></li>
+</ul>
+
+                        <a href="Structs/Sep24FeeDetailsBreakdown.html" class="slightly-smaller">See more</a>
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="kd">struct</span> <span class="kt">Sep24FeeDetailsBreakdown</span> <span class="p">:</span> <span class="kt">Decodable</span><span class="p">,</span> <span class="kt">Sendable</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/interactive/responses/Sep24TransactionResponse.swift#L409-L435">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3457,7 +3545,7 @@ require this for proper stream processing.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/requests/PutCustomerInfoRequest.swift#L17-L173">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/requests/PutCustomerInfoRequest.swift#L17-L184">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -4561,7 +4649,7 @@ submit it to the Stellar network.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L374-L395">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L380-L401">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -4595,7 +4683,7 @@ and signed it. The client should submit the revised transaction to the network.<
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L401-L422">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L407-L428">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -4629,7 +4717,7 @@ The client should wait and retry after the specified timeout.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L428-L451">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L434-L457">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -4663,7 +4751,7 @@ The client should collect the required information and POST it to the action URL
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L457-L492">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L463-L498">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -4696,7 +4784,7 @@ The client should collect the required information and POST it to the action URL
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L497-L514">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L503-L520">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -4729,7 +4817,7 @@ The client should collect the required information and POST it to the action URL
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L519-L536">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L525-L542">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -4762,7 +4850,7 @@ The client should collect the required information and POST it to the action URL
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L541-L558">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L547-L564">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -4795,7 +4883,7 @@ The client should collect the required information and POST it to the action URL
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L563-L584">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/regulated_assets/RegulatedAssetsService.swift#L569-L590">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -5662,12 +5750,11 @@ fill in with values, or they may be direct URLs ready to use.</p>
 <pre class="highlight swift"><code><span class="k">let</span> <span class="nv">account</span><span class="p">:</span> <span class="kt">AccountResponse</span> <span class="o">=</span> <span class="c1">// ... get account</span>
 
 <span class="c1">// Direct link (not templated)</span>
-<span class="k">if</span> <span class="k">let</span> <span class="nv">transactionsURL</span> <span class="o">=</span> <span class="n">account</span><span class="o">.</span><span class="n">links</span><span class="o">.</span><span class="n">transactions</span><span class="p">?</span><span class="o">.</span><span class="n">href</span> <span class="p">{</span>
-    <span class="c1">// Use URL directly to fetch transactions</span>
-<span class="p">}</span>
+<span class="k">let</span> <span class="nv">accountURL</span> <span class="o">=</span> <span class="n">account</span><span class="o">.</span><span class="n">links</span><span class="o">.</span><span class="n">selflink</span><span class="o">.</span><span class="n">href</span>
+<span class="c1">// Use URL directly to fetch the account</span>
 
 <span class="c1">// Templated link - requires parameter substitution</span>
-<span class="k">if</span> <span class="k">let</span> <span class="nv">templated</span> <span class="o">=</span> <span class="n">account</span><span class="o">.</span><span class="n">links</span><span class="o">.</span><span class="n">transactions</span><span class="p">?</span><span class="o">.</span><span class="n">templated</span><span class="p">,</span> <span class="n">templated</span> <span class="p">{</span>
+<span class="k">if</span> <span class="k">let</span> <span class="nv">templated</span> <span class="o">=</span> <span class="n">account</span><span class="o">.</span><span class="n">links</span><span class="o">.</span><span class="n">transactions</span><span class="o">.</span><span class="n">templated</span><span class="p">,</span> <span class="n">templated</span> <span class="p">{</span>
     <span class="c1">// Link contains placeholders like {cursor}, {limit}, {order}</span>
     <span class="c1">// Need to substitute values before using</span>
 <span class="p">}</span>
@@ -5691,7 +5778,7 @@ fill in with values, or they may be direct URLs ready to use.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/links/LinkResponse.swift#L39-L64">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/links/LinkResponse.swift#L38-L63">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -6102,7 +6189,7 @@ See <a href="https://developers.stellar.org">Stellar developer docs</a></p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/liquidity_pool_responses/LiquidityPoolTradesResponse.swift#L14-L49">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/liquidity_pool_responses/LiquidityPoolTradesResponse.swift#L14-L77">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -6373,7 +6460,7 @@ Results are ordered by the specified sort order (ascending or descending).</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/page_responeses/PageResponse.swift#L56-L245">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/page_responeses/PageResponse.swift#L56-L186">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9420,8 +9507,8 @@ host error names it directly.</p>
     <span class="p">}</span>
 
     <span class="c1">// For write calls, use simulation data</span>
-    <span class="n">transaction</span><span class="o">.</span><span class="nf">setSorobanTransactionData</span><span class="p">(</span><span class="n">simulation</span><span class="o">.</span><span class="n">transactionData</span><span class="o">!</span><span class="p">)</span>
-    <span class="n">transaction</span><span class="o">.</span><span class="nf">addResourceFee</span><span class="p">(</span><span class="n">simulation</span><span class="o">.</span><span class="n">minResourceFee</span><span class="o">!</span><span class="p">)</span>
+    <span class="n">transaction</span><span class="o">.</span><span class="nf">setSorobanTransactionData</span><span class="p">(</span><span class="nv">data</span><span class="p">:</span> <span class="n">simulation</span><span class="o">.</span><span class="n">transactionData</span><span class="o">!</span><span class="p">)</span>
+    <span class="n">transaction</span><span class="o">.</span><span class="nf">addResourceFee</span><span class="p">(</span><span class="nv">resourceFee</span><span class="p">:</span> <span class="n">simulation</span><span class="o">.</span><span class="n">minResourceFee</span><span class="o">!</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"RPC error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
@@ -9855,7 +9942,7 @@ conversions (where the exchange rate is guaranteed if payment is made before exp
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositExchangeRequest.swift#L16-L126">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositExchangeRequest.swift#L16-L133">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9902,7 +9989,7 @@ success, the wallet should display the deposit information to the user including
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L17-L110">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/DepositRequest.swift#L17-L117">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -9995,7 +10082,7 @@ conversions (where the exchange rate is guaranteed if payment is made before quo
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L16-L138">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawExchangeRequest.swift#L16-L146">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10043,7 +10130,7 @@ the withdrawn amount adjusted accordingly.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawRequest.swift#L18-L122">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/requests/WithdrawRequest.swift#L18-L129">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10155,7 +10242,7 @@ authentication requirements, and any required fields for deposit transactions.</
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L81-L136">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L81-L143">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10191,7 +10278,7 @@ Allows users to deposit one off-chain asset and receive a different on-chain Ste
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L144-L177">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L151-L191">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10227,7 +10314,7 @@ authentication requirements, and supported withdrawal types with their required 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L185-L248">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L199-L270">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10263,7 +10350,7 @@ Allows users to exchange one on-chain Stellar asset and withdraw a different off
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L256-L298">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L278-L328">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10299,7 +10386,7 @@ Anchors should use SEP-9 financial account fields where possible but can define 
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L306-L333">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L336-L363">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10335,7 +10422,7 @@ field requirements. This structure specifies which fields are needed for a parti
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L341-L360">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L371-L390">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10371,7 +10458,7 @@ and if authentication is required to access it.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L368-L391">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L398-L421">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10407,7 +10494,7 @@ and if authentication is required to access it.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L399-L422">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L429-L452">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10443,7 +10530,7 @@ and if authentication is required to access it.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L430-L459">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L460-L489">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10479,7 +10566,7 @@ SEP-6 requirements, such as account creation and claimable balance support.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L467-L491">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L497-L521">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10515,7 +10602,7 @@ of transactions for the authenticated user.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L76-L95">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L78-L97">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10551,7 +10638,7 @@ about a specific transaction.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L103-L122">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L105-L124">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10588,7 +10675,7 @@ transaction responses.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L131-L358">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L133-L360">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10624,7 +10711,7 @@ additional information is required to proceed.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L366-L385">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L368-L387">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10660,7 +10747,7 @@ the asset in which fees are charged, and optional itemized details.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L393-L424">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L395-L426">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10696,7 +10783,7 @@ itemized pricing to users.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L432-L463">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L434-L465">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10732,7 +10819,7 @@ including the total refunded amount and individual refund payments.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L471-L500">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L473-L502">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10768,7 +10855,7 @@ via Stellar or off-chain through an external payment system.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L508-L545">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorTransactionsResponse.swift#L510-L547">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10914,7 +11001,8 @@ for updates.</p>
 
 <p>This response is returned by GET /deposit and GET /deposit-exchange requests in SEP-6.
 It provides instructions for how to complete the deposit, including where to send the
-off-chain funds and any additional information needed.</p>
+off-chain funds and any additional information needed, if the anchor has them already.
+Otherwise they come with GET /transaction.</p>
 
 <p>The wallet should use the transaction ID to query the GET /transaction endpoint to check
 the status of the deposit.</p>
@@ -10932,7 +11020,7 @@ the status of the deposit.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L21-L82">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L22-L84">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -10968,7 +11056,7 @@ Each instruction provides a value and description for a specific field.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L90-L117">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L92-L119">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -11003,7 +11091,7 @@ Each instruction provides a value and description for a specific field.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L125-L145">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L127-L147">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

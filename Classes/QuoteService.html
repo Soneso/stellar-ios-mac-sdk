@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2400,24 +2406,24 @@ Essential for cross-asset deposit/withdrawal operations.</p>
 <span class="p">)</span>
 
 <span class="c1">// Request firm quote</span>
-<span class="k">let</span> <span class="nv">quoteRequest</span> <span class="o">=</span> <span class="kt">Sep38PostQuoteRequest</span><span class="p">(</span>
+<span class="k">var</span> <span class="nv">quoteRequest</span> <span class="o">=</span> <span class="kt">Sep38PostQuoteRequest</span><span class="p">(</span>
     <span class="nv">context</span><span class="p">:</span> <span class="s">"sep6"</span><span class="p">,</span>
     <span class="nv">sellAsset</span><span class="p">:</span> <span class="s">"iso4217:USD"</span><span class="p">,</span>
-    <span class="nv">buyAsset</span><span class="p">:</span> <span class="s">"stellar:USDC:G..."</span><span class="p">,</span>
-    <span class="nv">sellAmount</span><span class="p">:</span> <span class="s">"100"</span>
+    <span class="nv">buyAsset</span><span class="p">:</span> <span class="s">"stellar:USDC:G..."</span>
 <span class="p">)</span>
+<span class="n">quoteRequest</span><span class="o">.</span><span class="n">sellAmount</span> <span class="o">=</span> <span class="s">"100"</span>
 <span class="k">let</span> <span class="nv">quoteResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">postQuote</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">quoteRequest</span><span class="p">,</span> <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
 
 <span class="c1">// Use quote in SEP-6 deposit-exchange</span>
 <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">quote</span><span class="p">)</span> <span class="o">=</span> <span class="n">quoteResult</span> <span class="p">{</span>
-    <span class="k">let</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">DepositExchangeRequest</span><span class="p">(</span>
-        <span class="nv">destinationAsset</span><span class="p">:</span> <span class="n">quote</span><span class="o">.</span><span class="n">buyAsset</span><span class="p">,</span>
+    <span class="k">var</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">DepositExchangeRequest</span><span class="p">(</span>
+        <span class="nv">destinationAsset</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
         <span class="nv">sourceAsset</span><span class="p">:</span> <span class="n">quote</span><span class="o">.</span><span class="n">sellAsset</span><span class="p">,</span>
         <span class="nv">amount</span><span class="p">:</span> <span class="n">quote</span><span class="o">.</span><span class="n">sellAmount</span><span class="p">,</span>
-        <span class="nv">quoteId</span><span class="p">:</span> <span class="n">quote</span><span class="o">.</span><span class="n">id</span><span class="p">,</span>
         <span class="nv">account</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
         <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
     <span class="p">)</span>
+    <span class="n">depositRequest</span><span class="o">.</span><span class="n">quoteId</span> <span class="o">=</span> <span class="n">quote</span><span class="o">.</span><span class="n">id</span>
     <span class="c1">// Submit to TransferServerService</span>
 <span class="p">}</span>
 </code></pre>
@@ -2431,7 +2437,7 @@ Essential for cross-asset deposit/withdrawal operations.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/quote/QuoteService.swift#L90-L318">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/quote/QuoteService.swift#L90-L305">Show on GitHub</a>
               </div>
           </div>
         </section>

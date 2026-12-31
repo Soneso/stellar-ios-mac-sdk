@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2386,7 +2392,8 @@
 
 <p>This response is returned by GET /deposit and GET /deposit-exchange requests in SEP-6.
 It provides instructions for how to complete the deposit, including where to send the
-off-chain funds and any additional information needed.</p>
+off-chain funds and any additional information needed, if the anchor has them already.
+Otherwise they come with GET /transaction.</p>
 
 <p>The wallet should use the transaction ID to query the GET /transaction endpoint to check
 the status of the deposit.</p>
@@ -2394,7 +2401,7 @@ the status of the deposit.</p>
 <p>See <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0006.md#deposit-2">SEP-6 Deposit</a></p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L21-L82">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L22-L84">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2416,7 +2423,8 @@ the status of the deposit.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>(Deprecated, use instructions instead) Terse but complete instructions for how to deposit the asset. In the case of most cryptocurrencies it is just an address to which the deposit should be sent.</p>
+                        <p>(Deprecated, use instructions instead) Terse but complete instructions for how to deposit the asset. In the case of most cryptocurrencies it is just an address to which the deposit should be sent.
+Empty if the anchor does not send it.</p>
 
                       </div>
                       <div class="declaration">
@@ -2428,7 +2436,7 @@ the status of the deposit.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L24">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L26">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2459,7 +2467,7 @@ If the anchor cannot provide this information in the response, the wallet should
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L28">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L30">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2489,7 +2497,7 @@ If the anchor cannot provide this information in the response, the wallet should
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L31">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L33">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2519,7 +2527,7 @@ If the anchor cannot provide this information in the response, the wallet should
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L34">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L36">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2549,7 +2557,7 @@ If the anchor cannot provide this information in the response, the wallet should
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L37">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L39">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2579,7 +2587,7 @@ If the anchor cannot provide this information in the response, the wallet should
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L40">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L42">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2609,7 +2617,7 @@ If the anchor cannot provide this information in the response, the wallet should
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L43">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L45">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2639,7 +2647,7 @@ If the anchor cannot provide this information in the response, the wallet should
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L46">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L48">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2669,7 +2677,7 @@ If the anchor cannot provide this information in the response, the wallet should
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L49">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L51">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2718,7 +2726,7 @@ If the anchor cannot provide this information in the response, the wallet should
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L69-L80">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/DepositResponse.swift#L71-L82">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

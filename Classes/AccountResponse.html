@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2416,8 +2422,7 @@ querying account details from Horizon.</p>
     <span class="k">let</span> <span class="nv">transaction</span> <span class="o">=</span> <span class="k">try</span> <span class="kt">Transaction</span><span class="p">(</span>
         <span class="nv">sourceAccount</span><span class="p">:</span> <span class="n">account</span><span class="p">,</span>
         <span class="nv">operations</span><span class="p">:</span> <span class="p">[</span><span class="cm">/* ... */</span><span class="p">],</span>
-        <span class="nv">memo</span><span class="p">:</span> <span class="kt">Memo</span><span class="o">.</span><span class="k">none</span><span class="p">,</span>
-        <span class="nv">timeBounds</span><span class="p">:</span> <span class="kc">nil</span>
+        <span class="nv">memo</span><span class="p">:</span> <span class="kt">Memo</span><span class="o">.</span><span class="k">none</span>
     <span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
@@ -2432,7 +2437,7 @@ querying account details from Horizon.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L57-L210">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L56-L209">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2466,7 +2471,7 @@ querying account details from Horizon.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L60">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L59">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2496,7 +2501,7 @@ querying account details from Horizon.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L63">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L62">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2526,7 +2531,7 @@ querying account details from Horizon.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L66">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L65">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2556,7 +2561,7 @@ querying account details from Horizon.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L69-L73">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L68-L72">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2587,7 +2592,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L79">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L78">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2617,7 +2622,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L82">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L81">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2647,7 +2652,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L85">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L84">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2677,7 +2682,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L88">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L87">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2707,7 +2712,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L91">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L90">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2737,7 +2742,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L94">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L93">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2767,7 +2772,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L97">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L96">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2797,7 +2802,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L100">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L99">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2827,7 +2832,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L103">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L102">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2857,7 +2862,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L106">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L105">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2887,7 +2892,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L109">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L108">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2917,7 +2922,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L112">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L111">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2947,7 +2952,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L115">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L114">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2977,7 +2982,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L118">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L117">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3007,7 +3012,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L121">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L120">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3037,7 +3042,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L124">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L123">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3086,7 +3091,7 @@ Affects the minimum balance requirement.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L154-L189">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L153-L188">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3116,7 +3121,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L192-L196">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L191-L195">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3146,7 +3151,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L199-L203">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L198-L202">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3175,7 +3180,7 @@ Affects the minimum balance requirement.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L205-L209">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/responses/account_responses/AccountResponse.swift#L204-L208">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

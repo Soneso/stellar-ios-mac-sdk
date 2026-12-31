@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2411,35 +2417,34 @@ to enable regulated on/off-ramp operations that require customer identity verifi
 <span class="k">let</span> <span class="nv">jwtToken</span> <span class="o">=</span> <span class="s">"..."</span> <span class="c1">// Obtained from WebAuthenticator</span>
 
 <span class="c1">// Step 3: Check what fields are required</span>
-<span class="k">let</span> <span class="nv">getRequest</span> <span class="o">=</span> <span class="kt">GetCustomerInfoRequest</span><span class="p">(</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">userAccountId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<span class="k">var</span> <span class="nv">getRequest</span> <span class="o">=</span> <span class="kt">GetCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="n">getRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
 
 <span class="k">let</span> <span class="nv">getResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">getCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">getRequest</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">getResult</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="k">if</span> <span class="n">response</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="s">"NEEDS_INFO"</span> <span class="p">{</span>
         <span class="c1">// Check response.fields to see what's required</span>
-        <span class="nf">print</span><span class="p">(</span><span class="s">"Required fields: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">fields</span><span class="p">?</span><span class="o">.</span><span class="n">keys</span> <span class="p">??</span> <span class="p">[]</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+        <span class="nf">print</span><span class="p">(</span><span class="s">"Required fields: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">fields</span><span class="p">?</span><span class="o">.</span><span class="n">keys</span><span class="o">.</span><span class="nf">sorted</span><span class="p">()</span> <span class="p">??</span> <span class="p">[]</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="p">}</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
 
 <span class="c1">// Step 4: Upload customer information</span>
-<span class="k">let</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="k">var</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
 <span class="n">putRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">firstName</span> <span class="o">=</span> <span class="s">"John"</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">lastName</span> <span class="o">=</span> <span class="s">"Doe"</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">emailAddress</span> <span class="o">=</span> <span class="s">"john@example.com"</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">birthDate</span> <span class="o">=</span> <span class="s">"1990-01-01"</span>
+<span class="n">putRequest</span><span class="o">.</span><span class="n">fields</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="o">.</span><span class="nf">firstName</span><span class="p">(</span><span class="s">"John"</span><span class="p">),</span>
+    <span class="o">.</span><span class="nf">lastName</span><span class="p">(</span><span class="s">"Doe"</span><span class="p">),</span>
+    <span class="o">.</span><span class="nf">emailAddress</span><span class="p">(</span><span class="s">"john@example.com"</span><span class="p">),</span>
+    <span class="o">.</span><span class="nf">birthDate</span><span class="p">(</span><span class="kt">DateFormatter</span><span class="o">.</span><span class="n">iso8601</span><span class="o">.</span><span class="nf">date</span><span class="p">(</span><span class="nv">from</span><span class="p">:</span> <span class="s">"1990-01-01T00:00:00Z"</span><span class="p">)</span><span class="o">!</span><span class="p">)</span>
+<span class="p">]</span>
 
 <span class="k">let</span> <span class="nv">putResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">putRequest</span><span class="p">)</span>
 <span class="k">switch</span> <span class="n">putResult</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Customer ID: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">id</span> <span class="p">??</span> <span class="s">""</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Status: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">status</span> <span class="p">??</span> <span class="s">""</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Customer ID: </span><span class="se">\(</span><span class="n">response</span><span class="o">.</span><span class="n">id</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Upload failed: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="p">}</span>
@@ -2455,11 +2460,11 @@ to enable regulated on/off-ramp operations that require customer identity verifi
 <span class="k">switch</span> <span class="n">fileResult</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Use file ID in PUT /customer request</span>
-    <span class="k">let</span> <span class="nv">fileId</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">id</span>
+    <span class="k">let</span> <span class="nv">fileId</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">fileId</span>
 
-    <span class="k">let</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+    <span class="k">var</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
     <span class="n">putRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
-    <span class="n">putRequest</span><span class="o">.</span><span class="n">photoIdFrontFileId</span> <span class="o">=</span> <span class="n">fileId</span>
+    <span class="n">putRequest</span><span class="o">.</span><span class="n">extraFields</span> <span class="o">=</span> <span class="p">[</span><span class="s">"photo_id_front_file_id"</span><span class="p">:</span> <span class="n">fileId</span><span class="p">]</span>
 
     <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">putRequest</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
@@ -2469,38 +2474,39 @@ to enable regulated on/off-ramp operations that require customer identity verifi
 <h2 id='example-verify-email-phone' class='heading'>Example: Verify Email/Phone</h2>
 <pre class="highlight swift"><code><span class="c1">// Some anchors require verification of email or phone</span>
 <span class="c1">// First, submit the contact info</span>
-<span class="k">let</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="k">var</span> <span class="nv">putRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
 <span class="n">putRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
-<span class="n">putRequest</span><span class="o">.</span><span class="n">emailAddress</span> <span class="o">=</span> <span class="s">"user@example.com"</span>
-<span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">putRequest</span><span class="p">)</span>
+<span class="n">putRequest</span><span class="o">.</span><span class="n">fields</span> <span class="o">=</span> <span class="p">[</span><span class="o">.</span><span class="nf">emailAddress</span><span class="p">(</span><span class="s">"user@example.com"</span><span class="p">)]</span>
+<span class="k">let</span> <span class="nv">putResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">putRequest</span><span class="p">)</span>
+<span class="k">guard</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">customer</span><span class="p">)</span> <span class="o">=</span> <span class="n">putResult</span> <span class="k">else</span> <span class="p">{</span> <span class="k">return</span> <span class="p">}</span>
 
 <span class="c1">// User receives verification code via email</span>
 <span class="c1">// Submit the verification code</span>
-<span class="k">let</span> <span class="nv">verifyRequest</span> <span class="o">=</span> <span class="kt">PutCustomerVerificationRequest</span><span class="p">(</span>
-    <span class="nv">id</span><span class="p">:</span> <span class="n">customerId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
-<span class="n">verifyRequest</span><span class="o">.</span><span class="n">emailAddressVerification</span> <span class="o">=</span> <span class="s">"123456"</span> <span class="c1">// Code from email</span>
+<span class="k">var</span> <span class="nv">verifyRequest</span> <span class="o">=</span> <span class="kt">PutCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="n">verifyRequest</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="n">customer</span><span class="o">.</span><span class="n">id</span>
+<span class="n">verifyRequest</span><span class="o">.</span><span class="n">extraFields</span> <span class="o">=</span> <span class="p">[</span><span class="s">"email_address_verification"</span><span class="p">:</span> <span class="s">"123456"</span><span class="p">]</span> <span class="c1">// Code from email</span>
 
-<span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerVerification</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">verifyRequest</span><span class="p">)</span>
+<span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">putCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">verifyRequest</span><span class="p">)</span>
 </code></pre>
 <h2 id='example-check-kyc-status' class='heading'>Example: Check KYC Status</h2>
-<pre class="highlight swift"><code><span class="k">let</span> <span class="nv">getRequest</span> <span class="o">=</span> <span class="kt">GetCustomerInfoRequest</span><span class="p">(</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">userAccountId</span><span class="p">,</span>
-    <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
-<span class="p">)</span>
+<pre class="highlight swift"><code><span class="k">var</span> <span class="nv">getRequest</span> <span class="o">=</span> <span class="kt">GetCustomerInfoRequest</span><span class="p">(</span><span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span><span class="p">)</span>
+<span class="n">getRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">userAccountId</span>
 
 <span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">kycService</span><span class="o">.</span><span class="nf">getCustomerInfo</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">getRequest</span><span class="p">)</span>
 <span class="k">if</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">)</span> <span class="o">=</span> <span class="n">result</span> <span class="p">{</span>
     <span class="k">switch</span> <span class="n">response</span><span class="o">.</span><span class="n">status</span> <span class="p">{</span>
     <span class="k">case</span> <span class="s">"ACCEPTED"</span><span class="p">:</span>
         <span class="c1">// KYC approved, can proceed with transactions</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"PROCESSING"</span><span class="p">:</span>
         <span class="c1">// KYC under review</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"NEEDS_INFO"</span><span class="p">:</span>
         <span class="c1">// Additional information required</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="s">"REJECTED"</span><span class="p">:</span>
         <span class="c1">// KYC rejected</span>
+        <span class="k">break</span>
     <span class="k">default</span><span class="p">:</span>
         <span class="k">break</span>
     <span class="p">}</span>
@@ -2527,18 +2533,27 @@ to enable regulated on/off-ramp operations that require customer identity verifi
 <span class="k">switch</span> <span class="n">result</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">response</span><span class="p">):</span>
     <span class="c1">// Handle success</span>
+    <span class="k">break</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="k">switch</span> <span class="n">error</span> <span class="p">{</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">badRequest</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// Invalid field values or missing required fields</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">unauthorized</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// JWT token invalid or expired</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">notFound</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// Customer not found</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">payloadTooLarge</span><span class="p">(</span><span class="k">let</span> <span class="nv">message</span><span class="p">):</span>
         <span class="c1">// File too large</span>
+        <span class="k">break</span>
     <span class="k">case</span> <span class="o">.</span><span class="nf">horizonError</span><span class="p">(</span><span class="k">let</span> <span class="nv">horizonError</span><span class="p">):</span>
         <span class="c1">// Network or server error</span>
+        <span class="k">break</span>
+    <span class="k">default</span><span class="p">:</span>
+        <span class="c1">// Other errors, see KycServiceError</span>
+        <span class="k">break</span>
     <span class="p">}</span>
 <span class="p">}</span>
 </code></pre>
@@ -2572,7 +2587,7 @@ to enable regulated on/off-ramp operations that require customer identity verifi
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L270-L574">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L279-L583">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2606,7 +2621,7 @@ to enable regulated on/off-ramp operations that require customer identity verifi
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L273">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L282">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2655,7 +2670,7 @@ to enable regulated on/off-ramp operations that require customer identity verifi
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L280-L284">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L289-L293">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2716,7 +2731,7 @@ when it fails.</p>
                         <p>KycServiceForDomainEnum with the service instance, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L295-L316">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L304-L325">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2781,7 +2796,7 @@ when it fails.</p>
                         <p>GetCustomerInfoResponseEnum with customer status and required/provided fields, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L328-L370">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L337-L379">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2839,7 +2854,7 @@ when it fails.</p>
                         <p>PutCustomerInfoResponseEnum with customer ID and status, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L378-L393">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L387-L402">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2900,7 +2915,7 @@ a previously provided field via PUT /customer, such as mobile_number or email_ad
                         <p>GetCustomerInfoResponseEnum with updated customer status, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L404-L419">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L413-L428">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2971,7 +2986,7 @@ Useful for GDPR compliance.</p>
                         <p>DeleteCustomerResponseEnum indicating success or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L429-L439">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L438-L448">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3032,7 +3047,7 @@ Useful for GDPR compliance.</p>
                         <p>PutCustomerCallbackResponseEnum indicating success or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L450-L460">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L459-L469">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3111,7 +3126,7 @@ photo_id_front_file_id in PUT /customer.</p>
                         <p>PostCustomerFileResponseEnum with file ID, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L478-L494">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L487-L503">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3193,7 +3208,7 @@ photo_id_front_file_id in PUT /customer.</p>
                         <p>GetCustomerFilesResponseEnum with file information, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L504-L531">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/kyc/KycService.swift#L513-L540">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

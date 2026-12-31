@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2385,7 +2391,8 @@
             <p>Represents a Stellar Ed25519 private key.</p>
 
 <p>A private key is a 64-byte value that represents the private component of an Ed25519 keypair.
-The first 32 bytes are the secret scalar, and the last 32 bytes are the precomputed public key.
+The first 32 bytes are the secret scalar, and the last 32 bytes are the prefix that the
+signature&rsquo;s nonce is derived from.
 Private keys are used to sign transactions and messages on the Stellar network.</p>
 
 <p>Security considerations:</p>
@@ -2403,7 +2410,7 @@ Private keys are used to sign transactions and messages on the Stellar network.<
 and can be encoded as a human-readable secret seed (S-address).</p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/PrivateKey.swift#L27-L60">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/PrivateKey.swift#L28-L61">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2461,7 +2468,7 @@ and can be encoded as a human-readable secret seed (S-address).</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/PrivateKey.swift#L36-L42">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/PrivateKey.swift#L37-L43">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2482,7 +2489,7 @@ and can be encoded as a human-readable secret seed (S-address).</p>
                         <p>The raw private key bytes (64 bytes).</p>
 
 <p>The first 32 bytes are the secret scalar, and the last 32 bytes are
-the precomputed public key for efficient signature operations.</p>
+the prefix that the signature&rsquo;s nonce is derived from.</p>
 
                       </div>
                       <div class="declaration">
@@ -2494,7 +2501,7 @@ the precomputed public key for efficient signature operations.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/PrivateKey.swift#L57-L59">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/crypto/PrivateKey.swift#L58-L60">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

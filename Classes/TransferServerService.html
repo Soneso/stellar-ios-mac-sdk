@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2395,28 +2401,30 @@ for automated workflows and server-to-server integrations.</p>
 </ul>
 <h2 id='typical-workflow' class='heading'>Typical Workflow</h2>
 <pre class="highlight swift"><code><span class="c1">// Initialize service</span>
-<span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="kt">TransferServerService</span><span class="o">.</span><span class="nf">forDomain</span><span class="p">(</span><span class="nv">domain</span><span class="p">:</span> <span class="s">"testanchor.stellar.org"</span><span class="p">)</span>
+<span class="k">let</span> <span class="nv">result</span> <span class="o">=</span> <span class="k">await</span> <span class="kt">TransferServerService</span><span class="o">.</span><span class="nf">forDomain</span><span class="p">(</span><span class="nv">domain</span><span class="p">:</span> <span class="s">"https://testanchor.stellar.org"</span><span class="p">)</span>
 <span class="k">guard</span> <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">service</span><span class="p">)</span> <span class="o">=</span> <span class="n">result</span> <span class="k">else</span> <span class="p">{</span> <span class="k">return</span> <span class="p">}</span>
 
 <span class="c1">// Get info about supported assets</span>
 <span class="k">let</span> <span class="nv">info</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">info</span><span class="p">()</span>
 
 <span class="c1">// Deposit flow</span>
-<span class="k">let</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">DepositRequest</span><span class="p">(</span>
+<span class="k">var</span> <span class="nv">depositRequest</span> <span class="o">=</span> <span class="kt">DepositRequest</span><span class="p">(</span>
     <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
     <span class="nv">account</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
     <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
 <span class="p">)</span>
+<span class="n">depositRequest</span><span class="o">.</span><span class="n">fundingMethod</span> <span class="o">=</span> <span class="s">"SEPA"</span> <span class="c1">// one of the asset's fundingMethods in info</span>
 <span class="k">let</span> <span class="nv">depositResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">deposit</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">depositRequest</span><span class="p">)</span>
 
 <span class="c1">// Withdraw flow</span>
-<span class="k">let</span> <span class="nv">withdrawRequest</span> <span class="o">=</span> <span class="kt">WithdrawRequest</span><span class="p">(</span>
+<span class="k">var</span> <span class="nv">withdrawRequest</span> <span class="o">=</span> <span class="kt">WithdrawRequest</span><span class="p">(</span>
     <span class="nv">type</span><span class="p">:</span> <span class="s">"bank_account"</span><span class="p">,</span>
     <span class="nv">assetCode</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
-    <span class="nv">account</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
-    <span class="nv">dest</span><span class="p">:</span> <span class="s">"123456789"</span><span class="p">,</span> <span class="c1">// Bank account number</span>
     <span class="nv">jwt</span><span class="p">:</span> <span class="n">jwtToken</span>
 <span class="p">)</span>
+<span class="n">withdrawRequest</span><span class="o">.</span><span class="n">fundingMethod</span> <span class="o">=</span> <span class="s">"bank_account"</span>
+<span class="n">withdrawRequest</span><span class="o">.</span><span class="n">account</span> <span class="o">=</span> <span class="n">accountId</span>
+<span class="n">withdrawRequest</span><span class="o">.</span><span class="n">dest</span> <span class="o">=</span> <span class="s">"123456789"</span> <span class="c1">// Bank account number</span>
 <span class="k">let</span> <span class="nv">withdrawResult</span> <span class="o">=</span> <span class="k">await</span> <span class="n">service</span><span class="o">.</span><span class="nf">withdraw</span><span class="p">(</span><span class="nv">request</span><span class="p">:</span> <span class="n">withdrawRequest</span><span class="p">)</span>
 </code></pre>
 <h2 id='exchange-operations' class='heading'>Exchange Operations</h2>
@@ -2424,7 +2432,7 @@ for automated workflows and server-to-server integrations.</p>
 <p>SEP-6 supports asset conversion during deposit/withdrawal using SEP-38 quotes:</p>
 <pre class="highlight swift"><code><span class="c1">// Deposit with exchange (e.g., receive BRL, send USDC to Stellar)</span>
 <span class="k">let</span> <span class="nv">exchangeRequest</span> <span class="o">=</span> <span class="kt">DepositExchangeRequest</span><span class="p">(</span>
-    <span class="nv">destinationAsset</span><span class="p">:</span> <span class="s">"stellar:USDC:G..."</span><span class="p">,</span>
+    <span class="nv">destinationAsset</span><span class="p">:</span> <span class="s">"USDC"</span><span class="p">,</span>
     <span class="nv">sourceAsset</span><span class="p">:</span> <span class="s">"iso4217:BRL"</span><span class="p">,</span>
     <span class="nv">amount</span><span class="p">:</span> <span class="s">"1000"</span><span class="p">,</span>
     <span class="nv">account</span><span class="p">:</span> <span class="n">accountId</span><span class="p">,</span>
@@ -2442,7 +2450,7 @@ for automated workflows and server-to-server integrations.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L127-L668">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L130-L692">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2476,7 +2484,7 @@ for automated workflows and server-to-server integrations.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L130">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L133">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2525,7 +2533,7 @@ for automated workflows and server-to-server integrations.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L137-L147">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L140-L150">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2585,7 +2593,7 @@ when it fails.</p>
                         <p>TransferServerServiceForDomainEnum with the service instance or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L157-L177">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L160-L180">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2638,10 +2646,11 @@ when it fails.</p>
                       </div>
                       <div>
                         <h4>Return Value</h4>
-                        <p>DepositResponseEnum with instructions for transferring external assets to the anchor, or an error</p>
+                        <p>DepositResponseEnum with instructions for transferring external assets to the anchor if it has them
+already (otherwise they come with <code>GET /transaction</code>), or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L183-L243">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L187-L250">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2694,10 +2703,11 @@ when it fails.</p>
                       </div>
                       <div>
                         <h4>Return Value</h4>
-                        <p>DepositResponseEnum with conversion details and instructions, or an error</p>
+                        <p>DepositResponseEnum with instructions for transferring external assets to the anchor if it has them
+already (otherwise they come with <code>GET /transaction</code>), or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L249-L309">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L257-L320">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2753,7 +2763,7 @@ when it fails.</p>
                         <p>WithdrawResponseEnum with instructions for receiving off-chain assets, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L315-L381">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L326-L395">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2809,7 +2819,7 @@ when it fails.</p>
                         <p>WithdrawResponseEnum with conversion details and instructions, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L387-L453">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L401-L470">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2877,7 +2887,7 @@ when it fails.</p>
                         <p>AnchorInfoResponseEnum with anchor capabilities and configuration, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L460-L479">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L477-L496">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2933,7 +2943,7 @@ when it fails.</p>
                         <p>AnchorFeeResponseEnum with calculated fee details for the specified operation, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L485-L505">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L502-L522">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2989,7 +2999,7 @@ when it fails.</p>
                         <p>AnchorTransactionsResponseEnum with list of deposit and withdrawal transactions, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L511-L543">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L528-L560">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3045,7 +3055,7 @@ when it fails.</p>
                         <p>AnchorTransactionResponseEnum with detailed transaction status and processing information, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L549-L591">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L566-L608">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3066,7 +3076,14 @@ when it fails.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Updates a SEP-6 transaction with additional customer information when requested by the anchor via pending_transaction_info_update status.</p>
+                        <p>Corrects values of a SEP-6 transaction that the wallet sent for the <code>fields</code> of the anchor&rsquo;s <code>/info</code>.</p>
+
+<p>SEP-6 deprecates these <code>fields</code>, so this method is for anchors that still use them. Call it when the
+transaction has the status <code>pending_transaction_info_update</code>; its <code>required_info_updates</code> names the
+values to correct. An anchor should reject an update that it did not ask for.</p>
+
+<p>Corrections of bank and personal data go through SEP-12 with <code><a href="../Classes/KycService.html#/s:10stellarsdk10KycServiceC15putCustomerInfo7requestAA03PuteF12ResponseEnumOAA0heF7RequestV_tYaF">KycService.putCustomerInfo(request:)</a></code>. The
+status for them is <code>pending_customer_info_update</code>.</p>
 
                       </div>
                       <div class="declaration">
@@ -3089,7 +3106,7 @@ when it fails.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>The anchor&rsquo;s transaction ID requiring additional information</p>
+                                  <p>The anchor&rsquo;s ID of the transaction</p>
                                 </div>
                               </td>
                             </tr>
@@ -3125,7 +3142,7 @@ when it fails.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>Encoded request data containing the required customer information updates</p>
+                                  <p>Encoded request body. For <code>application/json</code> it is an object with the member <code>transaction</code>, which holds the values by the names in <code>required_info_updates</code>, for example <code>{&quot;transaction&quot;: {&quot;dest&quot;: &quot;12345678901234&quot;}}</code></p>
                                 </div>
                               </td>
                             </tr>
@@ -3137,7 +3154,7 @@ when it fails.</p>
                         <p>AnchorTransactionResponseEnum with updated transaction details, or an error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L600-L616">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/TransferServerService.swift#L624-L640">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2390,7 +2396,7 @@ Allows users to exchange one on-chain Stellar asset and withdraw a different off
 <p>See <a href="https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0006.md#info">SEP-6 Info</a></p>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L256-L298">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L278-L328">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2424,7 +2430,7 @@ Allows users to exchange one on-chain Stellar asset and withdraw a different off
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L258">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L280">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2454,7 +2460,39 @@ Allows users to exchange one on-chain Stellar asset and withdraw a different off
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L261">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L283">Show on GitHub</a>
+                      </div>
+                    </section>
+                  </div>
+                </li>
+                <li class="item">
+                  <div>
+                    <code>
+                    <a name="/s:10stellarsdk21WithdrawExchangeAssetV14fundingMethodsSaySSGSgvp"></a>
+                    <a name="//apple_ref/swift/Property/fundingMethods" class="dashAnchor"></a>
+                    <a class="token" href="#/s:10stellarsdk21WithdrawExchangeAssetV14fundingMethodsSaySSGSgvp">fundingMethods</a>
+                    </code>
+                  </div>
+                  <div class="height-container">
+                    <div class="pointer-container"></div>
+                    <section class="section">
+                      <div class="pointer"></div>
+                      <div class="abstract">
+                        <p>Methods the anchor supports for transferring or settling the asset, for example bank_account, cash or crypto.
+The <code>fundingMethod</code> of the request must be one of them. Nil if the anchor does not send a list of
+strings; the rest of the /info response still loads.</p>
+
+                      </div>
+                      <div class="declaration">
+                        <h4>Declaration</h4>
+                        <div class="language">
+                          <p class="aside-title">Swift</p>
+                          <pre class="highlight swift"><code><span class="kd">public</span> <span class="k">let</span> <span class="nv">fundingMethods</span><span class="p">:</span> <span class="p">[</span><span class="kt">String</span><span class="p">]?</span></code></pre>
+
+                        </div>
+                      </div>
+                      <div class="slightly-smaller">
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L288">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2482,7 +2520,8 @@ the Anchor requires additional fields for a withdrawal, it should set the
 transaction status to pending_customer_info_update. The wallet can query
 the /transaction endpoint to get the fields needed to complete the
 transaction in required_customer_info_updates and then use SEP-12 to
-collect the information from the user.</p>
+collect the information from the user.
+SEP-6 deprecates this field in favor of <code>funding_methods</code>.</p>
 
                       </div>
                       <div class="declaration">
@@ -2494,7 +2533,7 @@ collect the information from the user.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L274">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L302">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2543,7 +2582,7 @@ collect the information from the user.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L288-L297">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/transfer_server_protocol/responses/AnchorInfoResponse.swift#L317-L327">Show on GitHub</a>
                       </div>
                     </section>
                   </div>

@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2393,8 +2399,8 @@ Use this to determine appropriate fee levels for transaction submission.</p>
 <span class="k">let</span> <span class="nv">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sdk</span><span class="o">.</span><span class="n">feeStats</span><span class="o">.</span><span class="nf">getFeeStats</span><span class="p">()</span>
 <span class="k">switch</span> <span class="n">response</span> <span class="p">{</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">success</span><span class="p">(</span><span class="k">let</span> <span class="nv">feeStats</span><span class="p">):</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Min fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">minAcceptedFee</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
-    <span class="nf">print</span><span class="p">(</span><span class="s">"Mode fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">modeAcceptedFee</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Min fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">feeCharged</span><span class="o">.</span><span class="n">min</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
+    <span class="nf">print</span><span class="p">(</span><span class="s">"Mode fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">feeCharged</span><span class="o">.</span><span class="n">mode</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"P90 fee: </span><span class="se">\(</span><span class="n">feeStats</span><span class="o">.</span><span class="n">feeCharged</span><span class="o">.</span><span class="n">p90</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>
 <span class="k">case</span> <span class="o">.</span><span class="nf">failure</span><span class="p">(</span><span class="k">let</span> <span class="nv">error</span><span class="p">):</span>
     <span class="nf">print</span><span class="p">(</span><span class="s">"Error: </span><span class="se">\(</span><span class="n">error</span><span class="se">)</span><span class="s">"</span><span class="p">)</span>

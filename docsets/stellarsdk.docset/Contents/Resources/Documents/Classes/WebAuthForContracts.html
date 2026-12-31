@@ -21,7 +21,7 @@
     <header class="header">
       <p class="header-col header-col--primary">
         <a class="header-link" href="../index.html">
-          stellarsdk 3.19.0 Docs
+          stellarsdk 3.20.0 Docs
         </a>
          (94% documented)
       </p>
@@ -2143,6 +2143,12 @@
                 <a class="nav-group-task-link" href="../Structs/Sep24FeatureFlags.html">Sep24FeatureFlags</a>
               </li>
               <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetails.html">Sep24FeeDetails</a>
+              </li>
+              <li class="nav-group-task">
+                <a class="nav-group-task-link" href="../Structs/Sep24FeeDetailsBreakdown.html">Sep24FeeDetailsBreakdown</a>
+              </li>
+              <li class="nav-group-task">
                 <a class="nav-group-task-link" href="../Structs/Sep24FeeEndpointInfo.html">Sep24FeeEndpointInfo</a>
               </li>
               <li class="nav-group-task">
@@ -2469,7 +2475,7 @@ authentication logic in their __check_auth function.</p>
 </ul>
 
               <div class="slightly-smaller">
-                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L99-L950">Show on GitHub</a>
+                <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L99-L964">Show on GitHub</a>
               </div>
           </div>
         </section>
@@ -2680,7 +2686,13 @@ authentication logic in their __check_auth function.</p>
                     <section class="section">
                       <div class="pointer"></div>
                       <div class="abstract">
-                        <p>Optional Soroban RPC URL for fetching current ledger (defaults based on network).</p>
+                        <p>The URL of the Soroban RPC server that <code>jwtToken</code> asks for the latest ledger when it gets no
+<code>signatureExpirationLedger</code>.</p>
+
+<p>Testnet has a default; on every other network the value is nil unless it is given to the
+initializer or set here, also on an instance from <code><a href="../Classes/WebAuthForContracts.html#/s:10stellarsdk19WebAuthForContractsC4from6domain7network6secureAA0bcdeD10DomainEnumOSS_AA7NetworkOSbtYaFZ">from(domain:network:secure:)</a></code>. A login
+with a <code>signatureExpirationLedger</code> needs no URL, nor does a login without signers when the
+web auth server set the expiration ledger of every entry.</p>
 
                       </div>
                       <div class="declaration">
@@ -2692,7 +2704,7 @@ authentication logic in their __check_auth function.</p>
                         </div>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L116">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L122">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2737,6 +2749,11 @@ configuration file.</p>
     <span class="nv">domain</span><span class="p">:</span> <span class="s">"testanchor.stellar.org"</span><span class="p">,</span>
     <span class="nv">network</span><span class="p">:</span> <span class="o">.</span><span class="n">testnet</span>
 <span class="p">)</span>
+</code></pre>
+
+<p>On a network other than testnet, set the RPC server of your provider on the instance if your
+logins need one. The property <code><a href="../Classes/WebAuthForContracts.html#/s:10stellarsdk19WebAuthForContractsC13sorobanRpcUrlSSSgvp">sorobanRpcUrl</a></code> says which logins do.</p>
+<pre class="highlight swift"><code><span class="n">webAuth</span><span class="o">.</span><span class="n">sorobanRpcUrl</span> <span class="o">=</span> <span class="s">"https://..."</span>
 </code></pre>
 
                       </div>
@@ -2796,7 +2813,7 @@ configuration file.</p>
                         <p>WebAuthForContractsForDomainEnum indicating success with instance or failure with error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L143-L179">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L155-L191">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -2909,7 +2926,7 @@ configuration file.</p>
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional Soroban RPC URL. Defaults based on network if not provided.</p>
+                                  <p>Optional Soroban RPC URL. Only testnet has a default; the property <code><a href="../Classes/WebAuthForContracts.html#/s:10stellarsdk19WebAuthForContractsC13sorobanRpcUrlSSSgvp">sorobanRpcUrl</a></code> says which logins need it.</p>
                                 </div>
                               </td>
                             </tr>
@@ -2917,7 +2934,7 @@ configuration file.</p>
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L190-L241">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L202-L250">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3069,7 +3086,7 @@ Can be empty for contracts whose __check_auth implementation does not require si
                               </td>
                               <td>
                                 <div>
-                                  <p>Optional expiration ledger for signatures. If nil and signers are provided, automatically set to current ledger + 10</p>
+                                  <p>Optional ledger at which the authorization entries of the client and the client domain expire, needed with and without signers. If nil, set to the latest ledger of the server at <code><a href="../Classes/WebAuthForContracts.html#/s:10stellarsdk19WebAuthForContractsC13sorobanRpcUrlSSSgvp">sorobanRpcUrl</a></code> + 10; without that URL the login fails with <code>.parsingError</code>, unless there are no signers and the web auth server set the ledger of every entry; the entries then keep these ledgers</p>
                                 </div>
                               </td>
                             </tr>
@@ -3081,7 +3098,7 @@ Can be empty for contracts whose __check_auth implementation does not require si
                         <p>GetContractJWTTokenResponseEnum with JWT token on success or error details on failure</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L271-L397">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L280-L408">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3165,7 +3182,7 @@ Can be empty for contracts whose __check_auth implementation does not require si
                         <p>GetContractChallengeResponseEnum with challenge response or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L405-L439">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L416-L453">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3271,7 +3288,7 @@ Can be empty for contracts whose __check_auth implementation does not require si
                         </table>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L456-L612">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L470-L626">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3414,7 +3431,7 @@ contract (W&hellip;) address; an error if signing fails
                         <p>Signed authorization entries</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L627-L698">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L641-L712">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3472,7 +3489,7 @@ contract (W&hellip;) address; an error if signing fails
                         <p>SubmitContractChallengeResponseEnum with JWT token or error</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L704-L755">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L718-L769">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
@@ -3530,7 +3547,7 @@ contract (W&hellip;) address; an error if signing fails
                         <p>Array of authorization entries</p>
                       </div>
                       <div class="slightly-smaller">
-                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L762-L783">Show on GitHub</a>
+                        <a href="https://github.com/Soneso/stellar-ios-mac-sdk/tree/master/stellarsdk/stellarsdk/web_authentication_contracts/WebAuthForContracts.swift#L776-L797">Show on GitHub</a>
                       </div>
                     </section>
                   </div>
