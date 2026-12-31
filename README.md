@@ -9,7 +9,7 @@ Build and sign Stellar transactions, query [Horizon](https://developers.stellar.
 Add the SDK with Swift Package Manager:
 
 ```swift
-.package(url: "https://github.com/Soneso/stellar-ios-mac-sdk.git", from: "3.19.0"),
+.package(url: "https://github.com/Soneso/stellar-ios-mac-sdk.git", from: "3.20.0"),
 ```
 
 Requires iOS 15+, macOS 12+, Xcode 16+ (Swift 6 toolchain). Your app can build in Swift 5 or Swift 6 language mode.

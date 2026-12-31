@@ -38,8 +38,10 @@ stellar-ios-mac-sdk/
     horizon_streaming.md  # SSE streaming patterns
     rpc.md                # Soroban RPC methods
     soroban_contracts.md  # Contract deploy/invoke/auth
+    smart_accounts*.md    # OpenZeppelin smart accounts, WebAuthn, policies
     xdr.md                # XDR encoding/decoding
     troubleshooting.md    # Error codes and solutions
+    common_pitfalls.md    # Common mistakes and their fixes
     advanced.md           # Multi-sig, sponsorship, pools
     security.md           # Security best practices
     api_reference.md      # Full API surface reference

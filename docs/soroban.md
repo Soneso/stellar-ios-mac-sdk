@@ -724,7 +724,7 @@ let futureContractId = try ContractIdUtils.deriveContractId(
 
 ## AssembledTransaction
 
-Fine-grained control over the transaction lifecycle. Use `buildInvokeMethodTx()` instead of `invokeMethod()` when you need to inspect simulation results, add memos, or handle multi-signature workflows.
+Fine-grained control over the transaction lifecycle. Use `buildInvokeMethodTx()` instead of `invokeMethod()` when you need to inspect simulation results, modify the transaction before you submit it, or handle multi-signature workflows.
 
 ### Building Without Submitting
 

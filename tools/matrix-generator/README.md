@@ -108,7 +108,7 @@ tools/matrix-generator/
       sep_0046_definition.json   # SEP-46 features (spec is prose, not field tables)
       sep_0047_definition.json   # SEP-47 features (spec is prose, not field tables)
       sep_0051_definition.json   # SEP-51 features (spec is prose, not field tables)
-  tests/                         # Unit tests for the RPC tools, the SEP-23 analyzer, and the failed-run checks (no network access)
+  tests/                         # Unit tests for the RPC, Horizon, and SEP tools (no network access)
 ```
 
 Output goes to:

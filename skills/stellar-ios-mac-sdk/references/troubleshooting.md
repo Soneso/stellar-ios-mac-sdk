@@ -541,7 +541,7 @@ func retryWithBackoff<T>(
 ## Getting Help
 
 When seeking support, provide:
-1. SDK version (3.19.0)
+1. SDK version (3.20.0)
 2. iOS/macOS version
 3. Complete error message and type
 4. Transaction XDR (from `transaction.encodedEnvelope()`)

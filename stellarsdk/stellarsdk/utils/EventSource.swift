@@ -120,7 +120,7 @@ open class EventSource: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     fileprivate var onMessageCallback: (@Sendable (_ id: String?, _ event: String?, _ data: String?) -> Void)?
 
     /// Current connection state (connecting, open, or closed) of the Server-Sent Events stream.
-    open internal(set) var readyState = EventSourceState.closed
+    open internal(set) var readyState: EventSourceState = .closed
     /// The reconnect delay in milliseconds that the server sent with its last `retry` field, 3000 before it sent one.
     /// After a failed connection the wait is at least 1 second (`minimumRetryTimeAfterFailure`).
     open fileprivate(set) var retryTime = 3000

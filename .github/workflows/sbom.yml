@@ -19,4 +19,4 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Fetch and submit SBOM
-        uses: SCF-Public-Goods-Maintenance/pg-atlas-sbom-action@e4b0185fffeaf046797dfca7dd64239d276d300a # v1.1.0
+        uses: SCF-Public-Goods-Maintenance/pg-atlas-sbom-action@5ded5b8b3a99bc2ffbae41dd970b16b45a8bd525 # v1.1.1
