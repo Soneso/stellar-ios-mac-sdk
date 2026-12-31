@@ -58,12 +58,14 @@ public enum Ed25519Error: Error, Sendable {
 
     /// The provided private key is invalid.
     ///
-    /// This indicates that the private key material is malformed or unusable.
+    /// Thrown when attempting to create a KeyPair from a public key byte array and a private key
+    /// byte array that does not belong to it.
     case invalidPrivateKey
 
     /// The private key byte array has an incorrect length.
     ///
-    /// Private keys must be exactly 64 bytes (32 bytes secret scalar + 32 bytes public key).
+    /// Private keys must be exactly 64 bytes (32 bytes secret scalar + 32 bytes prefix that the
+    /// signature's nonce is derived from).
     /// This error is thrown when attempting to create a PrivateKey from a byte array
     /// of any other length.
     case invalidPrivateKeyLength

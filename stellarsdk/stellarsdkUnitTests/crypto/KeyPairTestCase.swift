@@ -7,6 +7,7 @@
 //
 
 import XCTest
+import ed25519C
 import stellarsdk
 
 final class KeyPairTestCase: XCTestCase {
@@ -120,26 +121,108 @@ final class KeyPairTestCase: XCTestCase {
 
     // MARK: - Test 5: Create KeyPair from Raw Keys
 
+    /// Test vectors 1 to 3 of RFC 8032, section 7.1.
+    private let rfc8032Vectors = [
+        (seed: "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+         publicKey: "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+         message: "",
+         signature: "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
+        (seed: "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+         publicKey: "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+         message: "72",
+         signature: "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"),
+        (seed: "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+         publicKey: "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+         message: "af82",
+         signature: "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a")
+    ]
+
+    /// Creates a keypair from the same raw keys with each of the two initializers that take a private key.
+    private func keyPairsFromRawKeys(publicKey: [UInt8], privateKey: [UInt8]) throws -> [KeyPair] {
+        return [
+            try KeyPair(publicKey: publicKey, privateKey: privateKey),
+            KeyPair(publicKey: try PublicKey(publicKey), privateKey: try PrivateKey(privateKey))
+        ]
+    }
+
+    /// Raw keys of the right lengths whose private key does not belong to the public key.
+    private func mismatchedRawKeys() throws -> [(publicKey: [UInt8], privateKey: [UInt8], reason: String)] {
+        let keyPair = try KeyPair(secretSeed: testSecretSeed)
+        let publicKey = keyPair.publicKey.bytes
+        let privateKey = try XCTUnwrap(keyPair.privateKey?.bytes)
+        let seed = try XCTUnwrap(keyPair.seed?.bytes)
+        let foreignPublicKey = try PublicKey(accountId: testAccountId2).bytes
+
+        return [
+            (foreignPublicKey, privateKey, "the public key of another keypair"),
+            (publicKey, Array(privateKey.prefix(32)) + publicKey, "a private key of scalar and public key"),
+            (publicKey, seed + publicKey, "a private key of seed and public key")
+        ]
+    }
+
     func testKeyPairFromRawKeys() throws {
-        // First create a keypair from secret seed to get the raw keys
-        let referenceKeyPair = try KeyPair(secretSeed: testSecretSeed)
-        let publicKeyBytes = referenceKeyPair.publicKey.bytes
-        let privateKeyBytes = try XCTUnwrap(referenceKeyPair.privateKey?.bytes)
+        for vector in rfc8032Vectors {
+            let publicKey = hexToBytes(vector.publicKey)
+            let message = hexToBytes(vector.message)
+            let privateKey = try XCTUnwrap(KeyPair(seed: Seed(bytes: hexToBytes(vector.seed))).privateKey?.bytes)
 
-        // Create a new keypair from the raw keys
-        let keyPair = try KeyPair(publicKey: publicKeyBytes, privateKey: privateKeyBytes)
+            for keyPair in try keyPairsFromRawKeys(publicKey: publicKey, privateKey: privateKey) {
+                XCTAssertEqual(keyPair.publicKey.bytes, publicKey)
+                XCTAssertEqual(keyPair.privateKey?.bytes, privateKey)
+                XCTAssertNil(keyPair.seed)
+                XCTAssertNil(keyPair.secretSeed)
 
-        // Verify the keypair generates the correct account ID
-        XCTAssertEqual(keyPair.accountId, testAccountId)
+                let signature = keyPair.sign(message)
+                XCTAssertEqual(bytesToHex(signature), vector.signature)
+                XCTAssertTrue(try keyPair.verify(signature: signature, message: message))
+            }
+        }
+    }
 
-        // Verify keypair has both public and private keys
-        XCTAssertNotNil(keyPair.privateKey)
-        XCTAssertEqual(keyPair.publicKey.bytes.count, 32)
-        XCTAssertEqual(keyPair.privateKey?.bytes.count, 64)
+    func testKeyPairFromRawKeysWithAddedScalar() throws {
+        let keyPair = try KeyPair(secretSeed: testSecretSeed)
+        var publicKey = keyPair.publicKey.bytes
+        var privateKey = try XCTUnwrap(keyPair.privateKey?.bytes)
+        ed25519_add_scalar(&publicKey, &privateKey, [UInt8](1...32))
+        XCTAssertNotEqual(publicKey, keyPair.publicKey.bytes)
 
-        // Note: seed will be nil when created from raw keys
-        XCTAssertNil(keyPair.seed)
-        XCTAssertNil(keyPair.secretSeed)
+        let message = [UInt8]("Test message".utf8)
+        for derivedKeyPair in try keyPairsFromRawKeys(publicKey: publicKey, privateKey: privateKey) {
+            XCTAssertEqual(derivedKeyPair.privateKey?.bytes, privateKey)
+            XCTAssertTrue(try derivedKeyPair.verify(signature: derivedKeyPair.sign(message), message: message))
+        }
+    }
+
+    func testMismatchedKeyBytesThrow() throws {
+        for (publicKey, privateKey, reason) in try mismatchedRawKeys() {
+            XCTAssertThrowsError(try KeyPair(publicKey: publicKey, privateKey: privateKey),
+                                 "Expected \(reason) to be rejected") { error in
+                guard case Ed25519Error.invalidPrivateKey = error else {
+                    return XCTFail("Unexpected error type for \(reason): \(error)")
+                }
+            }
+        }
+    }
+
+    func testMismatchedKeyObjectsMakePublicOnlyKeyPair() throws {
+        for (publicKeyBytes, privateKeyBytes, reason) in try mismatchedRawKeys() {
+            let publicKey = try PublicKey(publicKeyBytes)
+            let keyPair = KeyPair(publicKey: publicKey, privateKey: try PrivateKey(privateKeyBytes))
+
+            XCTAssertNil(keyPair.privateKey, reason)
+            XCTAssertEqual(keyPair.accountId, publicKey.accountId, reason)
+
+            let transaction = try Transaction(sourceAccount: Account(keyPair: keyPair, sequenceNumber: 1),
+                                              operations: [BumpSequenceOperation(bumpTo: 10, sourceAccountId: nil)],
+                                              memo: nil)
+            XCTAssertThrowsError(try transaction.sign(keyPair: keyPair, network: .testnet), reason) { error in
+                guard case StellarSDKError.invalidArgument(let message) = error else {
+                    return XCTFail("Unexpected error type for \(reason): \(error)")
+                }
+                XCTAssertEqual(message, "KeyPair must contain the private key to be able to sign the transaction.")
+            }
+            XCTAssertTrue(transaction.transactionXDR.signatures.isEmpty, reason)
+        }
     }
 
     // MARK: - Test 6: Sign Message
@@ -394,16 +477,15 @@ final class KeyPairTestCase: XCTestCase {
     // MARK: - Additional Tests
 
     func testPublicOnlyKeyPairCannotSign() throws {
-        // Create a public-only keypair
-        let publicKeyPair = try KeyPair(accountId: testAccountId)
-        let message = "Test message".data(using: .utf8)!
+        let publicKeyPairs = [
+            try KeyPair(accountId: testAccountId),
+            KeyPair(publicKey: try PublicKey(accountId: testAccountId), privateKey: nil)
+        ]
 
-        // Signing with a public-only keypair should return all zeros
-        let signature = publicKeyPair.sign([UInt8](message))
-
-        // Verify signature is all zeros
-        let isAllZeros = signature.allSatisfy { $0 == 0 }
-        XCTAssertTrue(isAllZeros)
+        for publicKeyPair in publicKeyPairs {
+            XCTAssertNil(publicKeyPair.privateKey)
+            XCTAssertEqual(publicKeyPair.sign([UInt8]("Test message".utf8)), [UInt8](repeating: 0, count: 64))
+        }
     }
 
     func testDeterministicKeyGeneration() throws {

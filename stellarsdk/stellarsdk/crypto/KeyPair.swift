@@ -17,7 +17,7 @@ import ed25519C
 /// - Without private key: Used for verification only (public key only)
 ///
 /// The public key is encoded as a Stellar account ID starting with 'G'.
-/// The private key (seed) is encoded as a secret seed starting with 'S'.
+/// The seed is encoded as a secret seed starting with 'S'.
 ///
 /// Security considerations:
 /// - Never share or expose secret seeds
@@ -68,7 +68,7 @@ public final class KeyPair: @unchecked Sendable {
     }
     /// Human readable Stellar secret seed (S-address).
     ///
-    /// This is the base32-encoded private key with version byte and checksum.
+    /// This is the base32-encoded seed with version byte and checksum.
     /// Returns nil if this keypair was created without a seed.
     ///
     /// Warning: Keep secret seeds secure. Never expose them in logs or transmit them insecurely.
@@ -104,9 +104,23 @@ public final class KeyPair: @unchecked Sendable {
     
     /// Creates a new KeyPair from the given public and private keys.
     ///
+    /// A private key that does not belong to the public key is not kept: `privateKey` is nil and the
+    /// keypair cannot sign. `init(publicKey:privateKey:)` with byte arrays throws in this case.
+    ///
     /// - Parameter publicKey: The Ed25519 public key
     /// - Parameter privateKey: The Ed25519 private key. If nil, creates a public-only keypair that cannot sign.
     public init(publicKey: PublicKey, privateKey: PrivateKey?) {
+        self.publicKey = publicKey
+        if let privateKey, KeyPair.belongs(privateKey, to: publicKey) {
+            self.privateKey = privateKey
+        } else {
+            self.privateKey = nil
+        }
+    }
+
+    /// Creates a KeyPair from a seed and the two keys generated from it, which belong together.
+    private init(seed: Seed, publicKey: PublicKey, privateKey: PrivateKey) {
+        self.seed = seed
         self.publicKey = publicKey
         self.privateKey = privateKey
     }
@@ -166,24 +180,45 @@ public final class KeyPair: @unchecked Sendable {
             }
         }
 
-        self.init(publicKey: PublicKey(unchecked: pubBuffer),
+        self.init(seed: seed,
+                  publicKey: PublicKey(unchecked: pubBuffer),
                   privateKey: PrivateKey(unchecked: privBuffer))
-        
-        self.seed = seed
     }
     
     /// Creates a new Stellar keypair from a public key byte array and a private key byte array.
     ///
-    /// - Parameter publicKey: the public key byte array. Must have a lenght of 32.
-    /// - Parameter privateKey: the private key byte array. Must have a lenght of 64.
+    /// - Parameter publicKey: the public key byte array. Must have a length of 32.
+    /// - Parameter privateKey: the private key byte array. Must have a length of 64: the secret scalar (32 bytes)
+    ///   and the prefix that the signature's nonce is derived from (32 bytes).
     ///
-    /// - Throws Ed25519Error.invalidPublicKeyLength if the lenght of the given byte array != 32
-    /// - Throws Ed25519Error.invalidPrivateKeyLength if the lenght of the given byte array != 64
+    /// - Throws Ed25519Error.invalidPublicKeyLength if the length of the given byte array != 32
+    /// - Throws Ed25519Error.invalidPrivateKeyLength if the length of the given byte array != 64
+    /// - Throws Ed25519Error.invalidPrivateKey if the private key does not belong to the public key
     ///
     public convenience init(publicKey: [UInt8], privateKey: [UInt8]) throws {
         let pub = try PublicKey(publicKey)
         let priv = try PrivateKey(privateKey)
         self.init(publicKey: pub, privateKey: priv)
+        guard self.privateKey != nil else {
+            throw Ed25519Error.invalidPrivateKey
+        }
+    }
+
+    /// Checks that the private key consists of the scalar of the public key and a prefix.
+    private static func belongs(_ privateKey: PrivateKey, to publicKey: PublicKey) -> Bool {
+        // The scalar followed by the public key is another key layout. Its scalar matches the public key,
+        // but its last 32 bytes are public, and the prefix has to be secret.
+        guard !privateKey.bytes.suffix(StellarProtocolConstants.ED25519_PUBLIC_KEY_SIZE).elementsEqual(publicKey.bytes) else {
+            return false
+        }
+
+        // Adding the scalar zero keeps the private key's scalar and returns its public key. The function
+        // overwrites the private key it gets, the prefix included, so it gets a copy.
+        let zeroScalar = [UInt8](repeating: 0, count: 32)
+        var privateKeyCopy = privateKey.bytes
+        var derivedPublicKey = [UInt8](repeating: 0, count: StellarProtocolConstants.ED25519_PUBLIC_KEY_SIZE)
+        ed25519_add_scalar(&derivedPublicKey, &privateKeyCopy, zeroScalar)
+        return derivedPublicKey == publicKey.bytes
     }
     
     /// Sign the provided data with the keypair's private key.
